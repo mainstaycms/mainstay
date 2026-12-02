@@ -11,3 +11,8 @@ packages:
 # a postinstall script. pnpm blocks those unless named here.
 allowBuilds:
   esbuild: true
+
+# Pull Storybook's transitive `ws` up to the line that fixes a DoS advisory
+# (ws <8.23.0); nothing here depends on it directly.
+overrides:
+  ws@<8.23.0: '>=8.23.0'

@@ -142,14 +142,17 @@ class ApiController
         return $result === null ? response()->noContent() : response()->json($result, $status);
     }
 
-    /* What to write: an object keyed by the fields' names. */
+    /* What to write: an object keyed by the fields' names. The shape is not
+       judged here -- that would answer an unauthorized caller before the
+       operation authorizes, telling them what to send. A non-object is wrapped
+       so its lone integer key names no field: the write's own validation,
+       which runs only once the operation has authorized, then refuses it as it
+       always did, while an empty object stays the no-op it always was. */
     private function data(Request $request): array
     {
         $data = $request->input('data');
 
-        return is_array($data) && ($data === [] || ! array_is_list($data))
-            ? $data
-            : throw new BadQuery('Send what to write as `data`: an object keyed by the fields\' names.');
+        return is_array($data) ? $data : [$data];
     }
 
     private function json(mixed $value): array

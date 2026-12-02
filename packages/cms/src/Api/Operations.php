@@ -36,7 +36,7 @@ final class Operations
     public const PUBLIC_DEPTH = 1;
 
     /* What a caller with no token is told on being refused. */
-    public const NOBODY = 'Without a token, only the types marked #[PublicRead] can be read, and nothing written.';
+    public const NOBODY = 'Without a token, only public types can be read, and nothing can be written.';
 
     public function __construct(private Mainstay $mainstay, private Payload $payload, private Schema $schema, private Paths $paths) {}
 
