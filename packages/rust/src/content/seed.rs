@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use laravel::db::{Expr, expr};
 use laravel::time::Timestamp;
@@ -22,20 +22,24 @@ pub struct SeedEntry {
     pub id: i64,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
+    /// The values every locale shares.
     pub fields: Map<String, Value>,
+    /// The localized values, by locale. The entry is written in exactly these.
+    pub translations: BTreeMap<String, Map<String, Value>>,
 }
 
 impl SeedFile {
-    /// Reads the file and checks it against the declared types, which it must list as declared.
-    pub fn parse(json: &str, types: &[ContentType]) -> Result<Self, String> {
+    /// Reads the file and checks it against the declared types, which it must list as declared, and
+    /// the configured locales, the only ones an entry may be written in.
+    pub fn parse(json: &str, types: &[ContentType], locales: &[String]) -> Result<Self, String> {
         let seed: Self = serde_json::from_str(json).map_err(|error| error.to_string())?;
 
-        seed.validate(types)?;
+        seed.validate(types, locales)?;
 
         Ok(seed)
     }
 
-    fn validate(&self, types: &[ContentType]) -> Result<(), String> {
+    fn validate(&self, types: &[ContentType], locales: &[String]) -> Result<(), String> {
         let declared: Vec<Value> = types.iter().map(ContentType::contract_form).collect();
 
         if self.types != declared {
@@ -48,7 +52,9 @@ impl SeedFile {
                 .find(|content_type| content_type.handle == handle)
                 .ok_or_else(|| format!("entries of undeclared type `{handle}`"))?;
 
-            entries.iter().try_for_each(|entry| entry.validate(content_type))?;
+            entries
+                .iter()
+                .try_for_each(|entry| entry.validate(content_type, locales))?;
         }
 
         Ok(())
@@ -56,53 +62,71 @@ impl SeedFile {
 }
 
 impl SeedEntry {
-    fn validate(&self, content_type: &ContentType) -> Result<(), String> {
+    fn validate(&self, content_type: &ContentType, locales: &[String]) -> Result<(), String> {
         let describe = |problem: String| format!("{} {}: {problem}", content_type.handle, self.id);
-        let is_declared = |name: &String| content_type.fields_with_title().any(|field| field.name == name);
 
-        if let Some(name) = self.fields.keys().find(|name| !is_declared(name)) {
-            return Err(describe(format!("field `{name}` is not declared")));
+        check_values(&self.fields, content_type, false).map_err(describe)?;
+
+        for (locale, values) in &self.translations {
+            if !locales.contains(locale) {
+                return Err(describe(format!("`{}` is not a content locale", locale.escape_debug())));
+            }
+
+            check_values(values, content_type, true).map_err(|problem| describe(format!("{locale}: {problem}")))?;
         }
 
+        Ok(())
+    }
+}
+
+/// Checks the shared values, or one translation's, against the fields stored in that place.
+fn check_values(values: &Map<String, Value>, content_type: &ContentType, is_localized: bool) -> Result<(), String> {
+    let fields = || {
         content_type
             .fields_with_title()
-            .try_for_each(|field| self.column_value(field).map(drop).map_err(describe))
+            .filter(move |field| field.is_localized == is_localized)
+    };
+
+    if let Some(name) = values.keys().find(|name| !fields().any(|field| field.name == *name)) {
+        let place = if is_localized { "localized" } else { "shared" };
+
+        return Err(format!("`{name}` is not a {place} field"));
     }
 
-    /// The value to store for a field, a null of the column's own type when the entry has none.
-    pub fn column_value(&self, field: Field) -> Result<Expr, String> {
-        let stored = self.fields.get(field.name).filter(|value| !value.is_null());
+    fields().try_for_each(|field| column_value(values, field).map(drop))
+}
 
-        if stored.is_none() && field.is_required {
-            return Err(format!("no {}", field.name));
-        }
+/// The value to store for a field, a null of the column's own type when there is none.
+pub fn column_value(values: &Map<String, Value>, field: Field) -> Result<Expr, String> {
+    let stored = values.get(field.name).filter(|value| !value.is_null());
 
-        let invalid = || format!("{} holds a value its type can't", field.name);
-        let string = |value: &Value| value.as_str().map(str::to_owned);
-
-        Ok(match field.kind {
-            FieldKind::Textarea => expr(read(stored, string).ok_or_else(invalid)?),
-            FieldKind::Text => expr(
-                read(stored, |value| {
-                    string(value).filter(|text| text.chars().count() <= TEXT_MAX_LENGTH)
-                })
-                .ok_or_else(invalid)?,
-            ),
-            FieldKind::Select(options) => expr(
-                read(stored, |value| {
-                    string(value).filter(|text| options.contains(&text.as_str()))
-                })
-                .ok_or_else(invalid)?,
-            ),
-            FieldKind::Integer => expr(read(stored, Value::as_i64).ok_or_else(invalid)?),
-            FieldKind::Number => expr(read(stored, Value::as_f64).ok_or_else(invalid)?),
-            FieldKind::Boolean => expr(read(stored, Value::as_bool).ok_or_else(invalid)?),
-            FieldKind::Date => expr(read(stored, |value| value.as_str()?.parse::<Date>().ok()).ok_or_else(invalid)?),
-            FieldKind::Moment => {
-                expr(read(stored, |value| value.as_str()?.parse::<Timestamp>().ok()).ok_or_else(invalid)?)
-            }
-        })
+    if stored.is_none() && field.is_required {
+        return Err(format!("no {}", field.name));
     }
+
+    let invalid = || format!("{} holds a value its type can't", field.name);
+    let string = |value: &Value| value.as_str().map(str::to_owned);
+
+    Ok(match field.kind {
+        FieldKind::Textarea => expr(read(stored, string).ok_or_else(invalid)?),
+        FieldKind::Text => expr(
+            read(stored, |value| {
+                string(value).filter(|text| text.chars().count() <= TEXT_MAX_LENGTH)
+            })
+            .ok_or_else(invalid)?,
+        ),
+        FieldKind::Select(options) => expr(
+            read(stored, |value| {
+                string(value).filter(|text| options.contains(&text.as_str()))
+            })
+            .ok_or_else(invalid)?,
+        ),
+        FieldKind::Integer => expr(read(stored, Value::as_i64).ok_or_else(invalid)?),
+        FieldKind::Number => expr(read(stored, Value::as_f64).ok_or_else(invalid)?),
+        FieldKind::Boolean => expr(read(stored, Value::as_bool).ok_or_else(invalid)?),
+        FieldKind::Date => expr(read(stored, |value| value.as_str()?.parse::<Date>().ok()).ok_or_else(invalid)?),
+        FieldKind::Moment => expr(read(stored, |value| value.as_str()?.parse::<Timestamp>().ok()).ok_or_else(invalid)?),
+    })
 }
 
 /// `None` when a stored value doesn't convert, `Some(None)` when there is no value.
@@ -124,42 +148,61 @@ mod tests {
         vec![ContentType::new("note", "Note").fields([Field::textarea("text").optional()])]
     }
 
-    fn parse(types: &str, handle: &str, entry_fields: &str) -> Result<SeedFile, String> {
+    fn parse(types: &str, handle: &str, fields: &str, translations: &str) -> Result<SeedFile, String> {
         let json = format!(
-            r#"{{"locale":"en","types":[{types}],"entries":{{"{handle}":[{{"id":1,"createdAt":"2026-01-01T09:00:00Z","updatedAt":"2026-01-01T09:00:00Z","fields":{entry_fields}}}]}}}}"#
+            r#"{{"types":[{types}],"entries":{{"{handle}":[{{"id":1,"createdAt":"2026-01-01T09:00:00Z","updatedAt":"2026-01-01T09:00:00Z","fields":{fields},"translations":{translations}}}]}}}}"#
         );
 
-        SeedFile::parse(&json, &note())
+        SeedFile::parse(&json, &note(), &["en".to_owned(), "nl".to_owned()])
     }
+
+    const HI: &str = r#"{"en":{"title":"Hi"}}"#;
 
     #[test]
     fn a_seed_of_the_declared_types_and_fields_parses() {
-        assert!(parse(TYPE, "note", r#"{"title":"Hi","text":"x"}"#).is_ok());
-        assert!(parse(TYPE, "note", r#"{"title":"Hi"}"#).is_ok());
+        assert!(
+            parse(
+                TYPE,
+                "note",
+                r#"{"text":"x"}"#,
+                r#"{"en":{"title":"Hi"},"nl":{"title":"Hoi"}}"#
+            )
+            .is_ok()
+        );
+        assert!(parse(TYPE, "note", "{}", r#"{"nl":{"title":"Hoi"}}"#).is_ok());
     }
 
     #[test]
     fn a_seed_listing_other_types_is_refused() {
         let other = TYPE.replace("textarea", "text");
 
-        assert!(parse(&other, "note", r#"{"title":"Hi"}"#).is_err());
-        assert!(parse("", "note", r#"{"title":"Hi"}"#).is_err());
+        assert!(parse(&other, "note", "{}", HI).is_err());
+        assert!(parse("", "note", "{}", HI).is_err());
     }
 
     #[test]
-    fn an_entry_needs_its_required_fields_in_their_own_type() {
-        for fields in [r#"{"text":"x"}"#, r#"{"title":null}"#, r#"{"title":1}"#] {
-            assert!(parse(TYPE, "note", fields).is_err(), "{fields}");
+    fn a_translation_needs_its_required_fields_in_their_own_type() {
+        for translation in [r#"{}"#, r#"{"title":null}"#, r#"{"title":1}"#] {
+            let translations = format!(r#"{{"en":{{"title":"Hi"}},"nl":{translation}}}"#);
+
+            assert!(parse(TYPE, "note", "{}", &translations).is_err(), "{translation}");
         }
     }
 
     #[test]
-    fn an_entry_may_not_carry_an_undeclared_field() {
-        assert!(parse(TYPE, "note", r#"{"title":"Hi","extra":1}"#).is_err());
+    fn a_value_belongs_where_its_field_is_stored() {
+        assert!(parse(TYPE, "note", r#"{"title":"Hi"}"#, HI).is_err());
+        assert!(parse(TYPE, "note", "{}", r#"{"en":{"title":"Hi","text":"x"}}"#).is_err());
+        assert!(parse(TYPE, "note", r#"{"extra":1}"#, HI).is_err());
+    }
+
+    #[test]
+    fn a_translation_in_an_unconfigured_locale_is_refused() {
+        assert!(parse(TYPE, "note", "{}", r#"{"de":{"title":"Hallo"}}"#).is_err());
     }
 
     #[test]
     fn entries_of_an_undeclared_type_are_refused() {
-        assert!(parse(TYPE, "ghost", r#"{"title":"Hi"}"#).is_err());
+        assert!(parse(TYPE, "ghost", "{}", HI).is_err());
     }
 }

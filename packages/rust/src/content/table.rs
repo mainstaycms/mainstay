@@ -1,6 +1,6 @@
 //! The tables a content type is stored in, laid out as the PHP package lays them out: a main table
-//! named by the handle, and a `_locales` sibling holding one row per locale of an entry. The sibling
-//! exists even with only the title in it, so a second language reshapes nothing.
+//! named by the handle, and a `_locales` sibling holding one row per locale an entry is written in. The
+//! sibling exists even with only the title in it, so another language reshapes nothing.
 
 use laravel::db::col;
 use laravel::db::schema::Blueprint;

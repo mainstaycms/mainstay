@@ -1,16 +1,15 @@
 use laravel::time::Timestamp;
 use serde_json::{Map, Value, json};
 
-use super::LOCALE;
 use super::content_type::ContentType;
 use super::store::Entry;
 
 /// The entry as the API serves it: every declared field is present, null where nothing is stored.
-pub fn entry_payload(entry: Entry, content_type: &ContentType) -> Value {
+pub fn entry_payload(entry: Entry, content_type: &ContentType, locale: &str) -> Value {
     let mut payload = Map::from_iter([
         ("id".to_owned(), json!(entry.id)),
         ("type".to_owned(), json!(content_type.handle)),
-        ("locale".to_owned(), json!(LOCALE)),
+        ("locale".to_owned(), json!(locale)),
         ("uri".to_owned(), Value::Null),
         ("createdAt".to_owned(), json!(moment(entry.created_at))),
         ("updatedAt".to_owned(), json!(moment(entry.updated_at))),

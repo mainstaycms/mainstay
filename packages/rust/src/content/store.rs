@@ -3,7 +3,6 @@ use laravel::time::Timestamp;
 use laravel::time::civil::Date;
 use serde_json::{Map, Value, json};
 
-use super::LOCALE;
 use super::content_type::ContentType;
 use super::field::{Field, FieldKind};
 use super::listing::{Pagination, SortColumn, SortKey};
@@ -24,14 +23,15 @@ pub struct EntryPage {
 
 pub async fn page_of(
     content_type: &ContentType,
+    locale: &str,
     sort: &[SortKey],
     pagination: Pagination,
 ) -> laravel::Result<EntryPage> {
-    let total = entries_of(content_type).count().await?;
+    let total = entries_of(content_type, locale).count().await?;
     let entries = sort
         .iter()
         .flat_map(|key| orderings(content_type, key))
-        .fold(selected(content_type), |query, order| query.order_by(order))
+        .fold(selected(content_type, locale), |query, order| query.order_by(order))
         .offset(pagination.offset())
         .limit(pagination.per_page)
         .into_query()
@@ -44,8 +44,8 @@ pub async fn page_of(
     Ok(EntryPage { entries, total })
 }
 
-pub async fn find(content_type: &ContentType, id: i64) -> laravel::Result<Option<Entry>> {
-    selected(content_type)
+pub async fn find(content_type: &ContentType, locale: &str, id: i64) -> laravel::Result<Option<Entry>> {
+    selected(content_type, locale)
         .filter(col(format!("{}.id", content_type.main_table())).eq(id))
         .into_query()
         .select()
@@ -55,14 +55,14 @@ pub async fn find(content_type: &ContentType, id: i64) -> laravel::Result<Option
         .transpose()
 }
 
-/// The type's entries that exist in the locale served.
-fn entries_of(content_type: &ContentType) -> Builder {
+/// The type's entries written in the locale; there is no fallback to another.
+fn entries_of(content_type: &ContentType, locale: &str) -> Builder {
     db::table(content_type.main_table())
         .join(content_type.locales_table(), content_type.locales_join())
-        .filter(col(format!("{}.locale", content_type.locales_table())).eq(LOCALE))
+        .filter(col(format!("{}.locale", content_type.locales_table())).eq(locale))
 }
 
-fn selected(content_type: &ContentType) -> Builder {
+fn selected(content_type: &ContentType, locale: &str) -> Builder {
     let main = content_type.main_table();
     let stamps = ["id", "created_at", "updated_at"].map(|column| format!("{main}.{column}"));
     let columns: Vec<String> = stamps
@@ -74,7 +74,7 @@ fn selected(content_type: &ContentType) -> Builder {
         )
         .collect();
 
-    entries_of(content_type).select(columns)
+    entries_of(content_type, locale).select(columns)
 }
 
 fn entry(content_type: &ContentType, row: &AnyRow) -> laravel::Result<Entry> {

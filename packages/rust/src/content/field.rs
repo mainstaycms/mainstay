@@ -94,6 +94,10 @@ impl Field {
             form["options"] = json!(options);
         }
 
+        if self.is_localized {
+            form["localized"] = json!(true);
+        }
+
         form
     }
 

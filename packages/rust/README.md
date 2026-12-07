@@ -1,7 +1,7 @@
 # Mainstay for Rust
 
-Slice 1 of Mainstay as a native app on [Laravel for Rust](https://laravel.com/rust/docs): the
-read-only content API of `contract/` (types, entries, listing with sort and pagination), stored in
+Slices 1 and 2b of Mainstay as a native app on [Laravel for Rust](https://laravel.com/rust/docs): the
+read-only content API of `contract/` (types, entries, listing with sort and pagination, content locales), stored in
 PostgreSQL, MySQL or SQLite. The contract is in `../../contract`; this app passes its black-box
 suite.
 
@@ -21,12 +21,18 @@ ContentType::new("blog_post", "Blog Post").fields([
 A field is required and shared by every locale unless it says `.optional()` or `.localized()`.
 `title` is implicit, required and localized. An invalid declaration stops the app as it boots.
 
+## Locales
+
+The content locales are `en`, the default, and `nl`; `MAINSTAY_LOCALES=en,nl` changes them, the
+default first (`src/config/content.rs`). `?locale=` picks the one the entry routes read, and one
+that is not configured is a 422. There is no fallback: an entry is only there in the locales it is
+written in.
+
 ## Storage
 
 As in the PHP package, each type has two tables: one named by its handle (`id`, the shared fields,
 `created_at`, `updated_at`) and `<handle>_locales` (`parent_id`, `locale`, the localized fields;
-unique on `parent_id` + `locale`). Columns are the snake_case of the field names. The one locale
-served is `en`. Fields are not indexed; add indexes when a type grows large enough to need them.
+unique on `parent_id` + `locale`). Columns are the snake_case of the field names. Fields are not indexed; add indexes when a type grows large enough to need them.
 
 `mainstay:sync` creates the tables and columns that are missing. It never drops or retypes
 anything: where an existing column doesn't match its declaration (type or nullability, a field that
@@ -56,7 +62,8 @@ sqlite://storage/app/database.sqlite?mode=rwc
 ```
 
 `db:seed` replaces every entry with those of `MAINSTAY_SEED_FILE` (default
-`../../contract/fixtures/seed.json`), and refuses a file whose type list is not the one declared.
+`../../contract/fixtures/seed.json`), and refuses a file whose type list is not the one declared or that writes an entry in a locale
+that is not configured.
 The framework answers only the `APP_URL` host outside the `local` and `testing` environments, so
 set `APP_ENV=local` or a matching `APP_URL` when reaching the app by another host name.
 

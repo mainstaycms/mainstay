@@ -183,10 +183,10 @@ async fn a_textarea_value_past_64_kilobytes_is_kept_whole(app: Application) -> l
     let now = laravel::now().timestamp();
 
     db::table("note")
-        .insert(values! { id: 9000, text: text.clone(), created_at: now, updated_at: now })
+        .insert(values! { id: 9000, created_at: now, updated_at: now })
         .await?;
     db::table("note_locales")
-        .insert(values! { parent_id: 9000, locale: "en", title: "Long" })
+        .insert(values! { parent_id: 9000, locale: "en", title: "Long", text: text.clone() })
         .await?;
 
     app.get(format!("{ENTRIES}/note/9000"))
