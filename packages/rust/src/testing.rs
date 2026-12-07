@@ -1,5 +1,8 @@
 use laravel::Application;
+use laravel::db::seeder;
 use laravel::foundation::ApplicationBuilder;
+
+use crate::content::{self, sync};
 
 /// Create a fresh application for tests, reading `.env.testing` or `.env` with the overrides below.
 pub fn create() -> Application {
@@ -17,5 +20,11 @@ pub fn configure() -> ApplicationBuilder {
             ("SESSION_DRIVER", "memory"),
         ])
         .refresh_database()
-        .seed_once(crate::seeders::database)
+        .seed_once(synced_and_seeded)
+}
+
+#[seeder]
+async fn synced_and_seeded() -> laravel::Result<()> {
+    sync::sync(content::types()).await?;
+    crate::seeders::database().await
 }

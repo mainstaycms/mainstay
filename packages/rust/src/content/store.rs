@@ -1,100 +1,130 @@
-use laravel::db;
+use laravel::db::{self, AnyRow, Builder, Order, col, expr};
+use laravel::time::Timestamp;
+use laravel::time::civil::Date;
+use serde_json::{Map, Value, json};
 
-use super::field::{FieldDeclaration, FieldKind};
+use super::LOCALE;
+use super::content_type::ContentType;
+use super::field::{Field, FieldKind};
 use super::listing::{Pagination, SortColumn, SortKey};
-use super::refusal::Refusal;
-use super::type_declaration::TypeDeclaration;
-use crate::models::{Entry, EntryType};
+use super::table::column_name;
+
+pub struct Entry {
+    pub id: i64,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+    /// Every field of the type by name, null where nothing is stored.
+    pub fields: Map<String, Value>,
+}
 
 pub struct EntryPage {
     pub entries: Vec<Entry>,
     pub total: u64,
 }
 
-pub async fn page_of(type_handle: &str, sort: &[SortKey], pagination: Pagination) -> laravel::Result<EntryPage> {
-    let of_type = Entry::query().filter(Entry::entry_type.eq(type_handle));
-    let total = of_type.count().await?;
-
+pub async fn page_of(
+    content_type: &ContentType,
+    sort: &[SortKey],
+    pagination: Pagination,
+) -> laravel::Result<EntryPage> {
+    let total = entries_of(content_type).count().await?;
     let entries = sort
         .iter()
-        .flat_map(orderings)
-        .fold(of_type, |query, order| query.order_by(order))
+        .flat_map(|key| orderings(content_type, key))
+        .fold(selected(content_type), |query, order| query.order_by(order))
         .offset(pagination.offset())
         .limit(pagination.per_page)
-        .get()
-        .await?;
+        .into_query()
+        .select()
+        .await?
+        .iter()
+        .map(|row| entry(content_type, row))
+        .collect::<laravel::Result<_>>()?;
 
     Ok(EntryPage { entries, total })
 }
 
-pub async fn find(type_handle: &str, entry_id: i64) -> laravel::Result<Option<Entry>> {
-    Entry::query()
-        .filter(Entry::entry_type.eq(type_handle))
-        .filter(Entry::entry_id.eq(entry_id))
-        .first()
-        .await
-}
-
-/// The orderings one sort key stands for, in the order they apply.
-fn orderings(key: &SortKey) -> Vec<db::Order> {
-    let is_descending = key.is_descending;
-
-    match &key.column {
-        SortColumn::Id => vec![directed(Entry::entry_id.asc(), Entry::entry_id.desc(), is_descending)],
-        SortColumn::CreatedAt => vec![directed(
-            Entry::created_at.asc(),
-            Entry::created_at.desc(),
-            is_descending,
-        )],
-        SortColumn::UpdatedAt => vec![directed(
-            Entry::updated_at.asc(),
-            Entry::updated_at.desc(),
-            is_descending,
-        )],
-        SortColumn::Field(field) => field_orderings(field, is_descending),
-    }
-}
-
-fn directed(ascending: db::Order, descending: db::Order, is_descending: bool) -> db::Order {
-    if is_descending { descending } else { ascending }
-}
-
-/// Postgres sorts nulls first when descending, so absent values get their own leading key to stay
-/// last in either direction.
-fn field_orderings(field: &FieldDeclaration, is_descending: bool) -> Vec<db::Order> {
-    let name = field.name.as_str();
-    let is_absent = db::raw!("(\"fields\" ->> {name}) is null");
-
-    vec![
-        is_absent.into(),
-        directed(stored_value(field).into(), stored_value(field).desc(), is_descending),
-    ]
-}
-
-/// The stored JSON scalar as the SQL type that orders like the field does. Text names no collation:
-/// the contract leaves its order to the database.
-fn stored_value(field: &FieldDeclaration) -> db::Raw {
-    let name = field.name.as_str();
-
-    match field.kind {
-        FieldKind::Integer => db::raw!("(\"fields\" ->> {name})::bigint"),
-        FieldKind::Number => db::raw!("(\"fields\" ->> {name})::double precision"),
-        FieldKind::Boolean => db::raw!("(\"fields\" ->> {name})::boolean"),
-        FieldKind::Text | FieldKind::Textarea | FieldKind::Date | FieldKind::Moment | FieldKind::Select => {
-            db::raw!("(\"fields\" ->> {name})")
-        }
-    }
-}
-
-pub async fn declared_type(handle: &str) -> laravel::Result<TypeDeclaration> {
-    // Postgres cannot store a NUL in text, so such a handle would fail the lookup instead of missing.
-    if handle.contains('\0') {
-        return Err(Refusal::not_found(format!("there is no type `{}`", handle.escape_debug())).into());
-    }
-
-    let entry_type = EntryType::find(handle.to_owned())
+pub async fn find(content_type: &ContentType, id: i64) -> laravel::Result<Option<Entry>> {
+    selected(content_type)
+        .filter(col(format!("{}.id", content_type.main_table())).eq(id))
+        .into_query()
+        .select()
         .await?
-        .ok_or_else(|| Refusal::not_found(format!("there is no type `{handle}`")))?;
+        .first()
+        .map(|row| entry(content_type, row))
+        .transpose()
+}
 
-    Ok(entry_type.declaration())
+/// The type's entries that exist in the locale served.
+fn entries_of(content_type: &ContentType) -> Builder {
+    db::table(content_type.main_table())
+        .join(content_type.locales_table(), content_type.locales_join())
+        .filter(col(format!("{}.locale", content_type.locales_table())).eq(LOCALE))
+}
+
+fn selected(content_type: &ContentType) -> Builder {
+    let main = content_type.main_table();
+    let stamps = ["id", "created_at", "updated_at"].map(|column| format!("{main}.{column}"));
+    let columns: Vec<String> = stamps
+        .into_iter()
+        .chain(
+            content_type
+                .fields_with_title()
+                .map(|field| content_type.qualified(field)),
+        )
+        .collect();
+
+    entries_of(content_type).select(columns)
+}
+
+fn entry(content_type: &ContentType, row: &AnyRow) -> laravel::Result<Entry> {
+    let fields = content_type
+        .fields_with_title()
+        .map(|field| Ok((field.name.to_owned(), value(field, row)?)))
+        .collect::<laravel::Result<_>>()?;
+
+    Ok(Entry {
+        id: row.try_get("id")?,
+        created_at: row.try_get("created_at")?,
+        updated_at: row.try_get("updated_at")?,
+        fields,
+    })
+}
+
+fn value(field: Field, row: &AnyRow) -> laravel::Result<Value> {
+    let column = column_name(field);
+    let column = column.as_str();
+
+    Ok(match field.kind {
+        FieldKind::Text | FieldKind::Textarea | FieldKind::Select(_) => json!(row.try_get::<Option<String>>(column)?),
+        FieldKind::Integer => json!(row.try_get::<Option<i64>>(column)?),
+        FieldKind::Number => json!(row.try_get::<Option<f64>>(column)?),
+        FieldKind::Boolean => json!(row.try_get::<Option<bool>>(column)?),
+        FieldKind::Date => json!(row.try_get::<Option<Date>>(column)?.map(|date| date.to_string())),
+        FieldKind::Moment => json!(row.try_get::<Option<Timestamp>>(column)?.map(super::payload::moment)),
+    })
+}
+
+/// The orderings one sort key stands for, in the order they apply. Text names no collation: the
+/// contract leaves its order to the database.
+fn orderings(content_type: &ContentType, key: &SortKey) -> Vec<Order> {
+    let main = content_type.main_table();
+    let (column, can_be_absent) = match key.column {
+        SortColumn::Id => (format!("{main}.id"), false),
+        SortColumn::CreatedAt => (format!("{main}.created_at"), false),
+        SortColumn::UpdatedAt => (format!("{main}.updated_at"), false),
+        SortColumn::Field(field) => (content_type.qualified(field), !field.is_required),
+    };
+    let directed = if key.is_descending {
+        col(&column).desc()
+    } else {
+        col(&column).asc()
+    };
+
+    if !can_be_absent {
+        return vec![directed];
+    }
+
+    // Databases disagree on where nulls sort, so a leading key puts them last in either direction...
+    vec![expr(col(&column).is_null()).asc(), directed]
 }

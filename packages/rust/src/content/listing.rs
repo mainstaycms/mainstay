@@ -1,6 +1,6 @@
-use super::field::FieldDeclaration;
+use super::content_type::ContentType;
+use super::field::Field;
 use super::refusal::Refusal;
-use super::type_declaration::TypeDeclaration;
 
 pub const DEFAULT_PER_PAGE: u64 = 15;
 pub const MOST_PER_PAGE: u64 = 100;
@@ -66,7 +66,7 @@ pub enum SortColumn {
     Id,
     CreatedAt,
     UpdatedAt,
-    Field(FieldDeclaration),
+    Field(Field),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -77,7 +77,7 @@ pub struct SortKey {
 
 /// Reads the raw `sort` query value against a type, ending with `id` ascending unless `id` is
 /// already a key, so a page never repeats or skips a row.
-pub fn parse_sort(raw: Option<&str>, declaration: &TypeDeclaration) -> Result<Vec<SortKey>, Refusal> {
+pub fn parse_sort(raw: Option<&str>, content_type: &ContentType) -> Result<Vec<SortKey>, Refusal> {
     let mut keys: Vec<(String, SortKey)> = Vec::new();
 
     for item in raw
@@ -91,7 +91,7 @@ pub fn parse_sort(raw: Option<&str>, declaration: &TypeDeclaration) -> Result<Ve
             None => (item, false),
         };
 
-        let column = sortable_column(name, declaration)
+        let column = sortable_column(name, content_type)
             .ok_or_else(|| Refusal::unprocessable(format!("cannot sort by `{name}`")))?;
 
         if keys.iter().any(|(taken, _)| taken == name) {
@@ -113,12 +113,12 @@ pub fn parse_sort(raw: Option<&str>, declaration: &TypeDeclaration) -> Result<Ve
     Ok(keys)
 }
 
-fn sortable_column(name: &str, declaration: &TypeDeclaration) -> Option<SortColumn> {
+fn sortable_column(name: &str, content_type: &ContentType) -> Option<SortColumn> {
     match name {
         "id" => Some(SortColumn::Id),
         "createdAt" => Some(SortColumn::CreatedAt),
         "updatedAt" => Some(SortColumn::UpdatedAt),
-        _ => declaration
+        _ => content_type
             .fields_with_title()
             .find(|field| field.name == name)
             .map(SortColumn::Field),
@@ -128,19 +128,9 @@ fn sortable_column(name: &str, declaration: &TypeDeclaration) -> Option<SortColu
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::content::field::FieldKind;
 
-    fn article() -> TypeDeclaration {
-        TypeDeclaration {
-            handle: "article".to_owned(),
-            label: "Article".to_owned(),
-            fields: vec![FieldDeclaration {
-                name: "views".to_owned(),
-                kind: FieldKind::Integer,
-                required: true,
-                options: None,
-            }],
-        }
+    fn article() -> ContentType {
+        ContentType::new("article", "Article").fields([Field::integer("views")])
     }
 
     fn parse(page: Option<&str>, per_page: Option<&str>) -> Result<Pagination, Refusal> {
@@ -156,7 +146,7 @@ mod tests {
                     SortColumn::Id => "id".to_owned(),
                     SortColumn::CreatedAt => "createdAt".to_owned(),
                     SortColumn::UpdatedAt => "updatedAt".to_owned(),
-                    SortColumn::Field(field) => field.name,
+                    SortColumn::Field(field) => field.name.to_owned(),
                 };
                 (name, key.is_descending)
             })

@@ -1,7 +1,42 @@
+use std::sync::LazyLock;
+
+pub mod content_type;
 pub mod field;
 pub mod listing;
 pub mod payload;
 pub mod refusal;
 pub mod seed;
 pub mod store;
-pub mod type_declaration;
+pub mod sync;
+pub mod table;
+
+use content_type::ContentType;
+use refusal::Refusal;
+
+pub const LOCALE: &str = "en";
+
+/// The declared types, in declaration order.
+///
+/// # Panics
+///
+/// Panics on the first call when a declaration is invalid; the app makes that call as it boots.
+pub fn types() -> &'static [ContentType] {
+    static TYPES: LazyLock<Vec<ContentType>> = LazyLock::new(|| {
+        let types = crate::content_types::declare();
+
+        if let Err(problem) = content_type::validate_all(&types) {
+            panic!("invalid content types: {problem}");
+        }
+
+        types
+    });
+
+    &TYPES
+}
+
+pub fn declared_type(handle: &str) -> Result<&'static ContentType, Refusal> {
+    types()
+        .iter()
+        .find(|content_type| content_type.handle == handle)
+        .ok_or_else(|| Refusal::not_found(format!("there is no type `{}`", handle.escape_debug())))
+}

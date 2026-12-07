@@ -1,21 +1,15 @@
 use laravel::prelude::*;
 use serde_json::{Value, json};
 
-use crate::content::store::declared_type;
-use crate::models::EntryType;
+use crate::content::content_type::ContentType;
+use crate::content::{self, declared_type};
 
-pub async fn index() -> laravel::Result<Json<Value>> {
-    let descriptions: Vec<Value> = EntryType::in_declaration_order()
-        .await?
-        .iter()
-        .map(|entry_type| entry_type.declaration().description())
-        .collect();
+pub async fn index() -> Json<Value> {
+    let descriptions: Vec<Value> = content::types().iter().map(ContentType::description).collect();
 
-    Ok(Json(json!({ "data": descriptions })))
+    Json(json!({ "data": descriptions }))
 }
 
 pub async fn show(Params(handle): Params<String>) -> laravel::Result<Json<Value>> {
-    let declaration = declared_type(&handle).await?;
-
-    Ok(Json(declaration.description()))
+    Ok(Json(declared_type(&handle)?.description()))
 }

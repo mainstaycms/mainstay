@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 use crate::content::listing::{Pagination, parse_sort};
 use crate::content::payload::entry_payload;
 use crate::content::refusal::Refusal;
-use crate::content::store::{self, declared_type};
+use crate::content::{declared_type, store};
 
 #[laravel::query]
 pub struct ListingParameters {
@@ -18,15 +18,15 @@ pub async fn index(
     Params(handle): Params<String>,
     Query(parameters): Query<ListingParameters>,
 ) -> laravel::Result<Json<Value>> {
-    let declaration = declared_type(&handle).await?;
+    let content_type = declared_type(&handle)?;
     let pagination = Pagination::parse(parameters.page.as_deref(), parameters.per_page.as_deref())?;
-    let sort = parse_sort(parameters.sort.as_deref(), &declaration)?;
+    let sort = parse_sort(parameters.sort.as_deref(), content_type)?;
 
-    let page = store::page_of(&handle, &sort, pagination).await?;
+    let page = store::page_of(content_type, &sort, pagination).await?;
     let payloads: Vec<Value> = page
         .entries
-        .iter()
-        .map(|entry| entry_payload(entry, &declaration))
+        .into_iter()
+        .map(|entry| entry_payload(entry, content_type))
         .collect();
 
     Ok(Json(json!({
@@ -41,14 +41,14 @@ pub async fn index(
 }
 
 pub async fn show(Params((handle, id)): Params<(String, String)>) -> laravel::Result<Json<Value>> {
-    let declaration = declared_type(&handle).await?;
+    let content_type = declared_type(&handle)?;
     let entry_id = parse_entry_id(&id)?;
 
-    let entry = store::find(&handle, entry_id)
+    let entry = store::find(content_type, entry_id)
         .await?
         .ok_or_else(|| Refusal::not_found(format!("there is no {handle} with id {id}")))?;
 
-    Ok(Json(entry_payload(&entry, &declaration)))
+    Ok(Json(entry_payload(entry, content_type)))
 }
 
 /// Only plain digits name an entry; Rust's integer parser would also take a leading `+`.

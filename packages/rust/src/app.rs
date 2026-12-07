@@ -1,6 +1,7 @@
 use laravel::Application;
 use laravel::foundation::ApplicationBuilder;
 
+use crate::content;
 use crate::http::api_errors;
 use crate::http::middleware::valid_path_encoding::refuse_malformed_path_encoding;
 use crate::routes;
@@ -10,6 +11,9 @@ pub(crate) const API_PREFIX: &str = "/api/mainstay";
 laravel::db::migrations!(fn migrations = "database/migrations");
 
 pub fn configure() -> ApplicationBuilder {
+    // Declared in code, so an invalid type stops the app as it boots rather than on its first request...
+    content::types();
+
     Application::configure()
         .with_migrations(migrations())
         .with_schema(laravel::db::schema!("database/schema"))

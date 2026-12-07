@@ -2,39 +2,63 @@
 
 Slice 1 of Mainstay as a native app on [Laravel for Rust](https://laravel.com/rust/docs): the
 read-only content API of `contract/` (types, entries, listing with sort and pagination), stored in
-Postgres. The contract is in `../../contract`; this app passes its black-box suite.
+PostgreSQL, MySQL or SQLite. The contract is in `../../contract`; this app passes its black-box
+suite.
 
-## Storage design
+## Declaring content types
 
-Two tables, whatever types are declared:
+Types are declared in code, in `src/content_types.rs`, which a real site replaces with its own:
 
-- `entry_types`: one row per declared type (`handle` primary key, `label`, `position` for
-  declaration order, `fields` as jsonb holding the declared field list).
-- `entries`: one row per entry (`entry_type`, `entry_id`, `fields` jsonb, `created_at`,
-  `updated_at`; unique on `entry_type` + `entry_id`).
+```rust
+ContentType::new("blog_post", "Blog Post").fields([
+    Field::text("slug"),
+    Field::integer("words").optional(),
+    Field::textarea("summary").optional().localized(),
+    Field::select("status", &["draft", "live"]),
+]),
+```
 
-Why a jsonb `fields` column and not a table or columns per type: a type is data here, so declaring
-one must not need a migration, and the contract's scalar fields are all JSON scalars. Ids are
-unique per type, not across types, which the composite unique key models directly (the table's own
-`id` is only a surrogate). Sorting casts the stored value to the SQL type of the field
-(`bigint`, `double precision`, `boolean`, or text under the database's own collation),
-with absent values forced last by a leading `is null` key. The cost is that sorts on a field are
-not indexed; add an expression index per sortable field when a type grows large enough to need it.
-Later slices that need relations or media will add tables of their own beside these.
+A field is required and shared by every locale unless it says `.optional()` or `.localized()`.
+`title` is implicit, required and localized. An invalid declaration stops the app as it boots.
+
+## Storage
+
+As in the PHP package, each type has two tables: one named by its handle (`id`, the shared fields,
+`created_at`, `updated_at`) and `<handle>_locales` (`parent_id`, `locale`, the localized fields;
+unique on `parent_id` + `locale`). Columns are the snake_case of the field names. The one locale
+served is `en`. Fields are not indexed; add indexes when a type grows large enough to need them.
+
+`mainstay:sync` creates the tables and columns that are missing. It never drops or retypes
+anything: where an existing column doesn't match its declaration (type or nullability, a field that
+moved between the two tables, a required field that rows already there have no value for) it names
+every mismatch, changes nothing and exits non-zero. A column that is no longer declared is left
+alone; a required one still refuses rows that don't fill it. Renaming a field adds a new column.
+On PostgreSQL and SQLite the changes are made in one transaction, so a sync that fails part way
+changes nothing and can be run again. MySQL commits each schema statement at once, so there it keeps
+what it already did, and a half-made table may then need repair by hand.
 
 ## Running
 
 ```
 cp .env.example .env            # DATABASE_URL, APP_ENV=local
-laravel migrate:fresh --seed    # or: cargo run -- migrate:fresh --seed
+laravel mainstay:sync           # or: cargo run -- mainstay:sync
+laravel db:seed                 # the contract's entries
 laravel serve --port 8080       # API under /api/mainstay
-cargo test                      # needs DATABASE_URL pointing at a Postgres server
+cargo test                      # needs DATABASE_URL; the user must be able to create databases
 ```
 
-`db:seed` replaces every type and entry with `MAINSTAY_SEED_FILE` (default
-`../../contract/fixtures/seed.json`). The framework answers only the `APP_URL` host outside the
-`local` and `testing` environments, so set `APP_ENV=local` or a matching `APP_URL` when reaching
-the app by another host name.
+The driver is chosen by the scheme of `DATABASE_URL`:
+
+```
+postgres://postgres@127.0.0.1/mainstay
+mysql://root@127.0.0.1/mainstay
+sqlite://storage/app/database.sqlite?mode=rwc
+```
+
+`db:seed` replaces every entry with those of `MAINSTAY_SEED_FILE` (default
+`../../contract/fixtures/seed.json`), and refuses a file whose type list is not the one declared.
+The framework answers only the `APP_URL` host outside the `local` and `testing` environments, so
+set `APP_ENV=local` or a matching `APP_URL` when reaching the app by another host name.
 
 Contract suite, from the repository root:
 

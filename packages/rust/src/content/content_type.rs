@@ -1,8 +1,7 @@
 use laravel::prelude::*;
-use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::field::{FieldDeclaration, FieldKind};
+use super::field::{Field, FieldKind, TEXT_MAX_LENGTH};
 
 const RESERVED_FIELD_NAMES: [&str; 15] = [
     "id",
@@ -38,33 +37,60 @@ const RESERVED_HANDLES: [&str; 13] = [
 ];
 const RESERVED_HANDLE_PREFIX: &str = "mainstay_";
 const RESERVED_HANDLE_SUFFIXES: [&str; 2] = ["_locales", "_entries"];
+// MySQL refuses identifiers past 64 characters, and a handle's longest index name adds 15...
+const LONGEST_HANDLE: usize = 48;
+const LONGEST_COLUMN: usize = 63;
 
-/// A content type as declared in the contract's type format. The implicit `title` is not listed.
-#[derive(Clone, Debug, PartialEq, Deserialize)]
-pub struct TypeDeclaration {
-    pub handle: String,
-    pub label: String,
-    pub fields: Vec<FieldDeclaration>,
+/// A content type. The implicit `title` is not among its declared fields.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ContentType {
+    pub handle: &'static str,
+    pub label: &'static str,
+    pub declared_fields: Vec<Field>,
 }
 
-impl TypeDeclaration {
-    pub fn validate(&self) -> Result<(), String> {
-        validate_handle(&self.handle)?;
+impl ContentType {
+    pub fn new(handle: &'static str, label: &'static str) -> Self {
+        Self {
+            handle,
+            label,
+            declared_fields: Vec::new(),
+        }
+    }
 
-        for (position, field) in self.fields.iter().enumerate() {
+    pub fn fields(mut self, fields: impl IntoIterator<Item = Field>) -> Self {
+        self.declared_fields.extend(fields);
+        self
+    }
+
+    /// `title` first, then the declared fields, which is the order of every payload.
+    pub fn fields_with_title(&self) -> impl Iterator<Item = Field> {
+        std::iter::once(Field::title()).chain(self.declared_fields.iter().copied())
+    }
+
+    pub fn validate(&self) -> Result<(), String> {
+        validate_handle(self.handle)?;
+
+        for (position, field) in self.declared_fields.iter().enumerate() {
             validate_field(field)?;
 
-            if self.fields[..position].iter().any(|earlier| earlier.name == field.name) {
-                return Err(format!("field `{}` is declared twice", field.name));
+            let is_taken = self.declared_fields[..position]
+                .iter()
+                .any(|earlier| earlier.name.snake() == field.name.snake());
+
+            if is_taken {
+                return Err(format!("field `{}` is stored in a column already taken", field.name));
             }
         }
 
         Ok(())
     }
 
-    /// `title` first, then the declared fields, which is the order of every payload.
-    pub fn fields_with_title(&self) -> impl Iterator<Item = FieldDeclaration> {
-        std::iter::once(FieldDeclaration::title()).chain(self.fields.iter().cloned())
+    /// The type as the contract's type format writes it.
+    pub fn contract_form(&self) -> Value {
+        let fields: Vec<Value> = self.declared_fields.iter().map(Field::contract_form).collect();
+
+        json!({ "handle": self.handle, "label": self.label, "fields": fields })
     }
 
     pub fn description(&self) -> Value {
@@ -79,19 +105,34 @@ impl TypeDeclaration {
     }
 
     fn input_schema(&self) -> Value {
-        let (properties, names): (serde_json::Map<String, Value>, Vec<String>) = self
+        let (properties, names): (serde_json::Map<String, Value>, Vec<&str>) = self
             .fields_with_title()
-            .map(|field| ((field.name.clone(), field.json_schema()), field.name))
+            .map(|field| ((field.name.to_owned(), field.json_schema()), field.name))
             .unzip();
 
         json!({
             "type": "object",
-            "title": studly_case(&self.handle),
+            "title": studly_case(self.handle),
             "properties": properties,
             "required": names,
             "additionalProperties": false,
         })
     }
+}
+
+pub fn validate_all(types: &[ContentType]) -> Result<(), String> {
+    for (position, content_type) in types.iter().enumerate() {
+        content_type.validate()?;
+
+        if types[..position]
+            .iter()
+            .any(|earlier| earlier.handle == content_type.handle)
+        {
+            return Err(format!("type `{}` is declared twice", content_type.handle));
+        }
+    }
+
+    Ok(())
 }
 
 fn studly_case(handle: &str) -> String {
@@ -114,6 +155,10 @@ fn validate_handle(handle: &str) -> Result<(), String> {
         return Err(format!("handle `{handle}` is not lower snake_case"));
     }
 
+    if handle.len() > LONGEST_HANDLE {
+        return Err(format!("handle `{handle}` is longer than {LONGEST_HANDLE} characters"));
+    }
+
     let is_reserved = RESERVED_HANDLES.contains(&handle)
         || handle.starts_with(RESERVED_HANDLE_PREFIX)
         || RESERVED_HANDLE_SUFFIXES.iter().any(|suffix| handle.ends_with(suffix));
@@ -125,8 +170,8 @@ fn validate_handle(handle: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn validate_field(field: &FieldDeclaration) -> Result<(), String> {
-    let name = &field.name;
+fn validate_field(field: &Field) -> Result<(), String> {
+    let name = field.name;
     let mut characters = name.chars();
     let starts_with_letter = characters.next().is_some_and(|first| first.is_ascii_lowercase());
     let is_camel_case = characters.all(|c| c.is_ascii_alphanumeric());
@@ -139,40 +184,41 @@ fn validate_field(field: &FieldDeclaration) -> Result<(), String> {
         return Err(format!("field name `{name}` is reserved"));
     }
 
-    let has_options = field.options.as_ref().is_some_and(|options| !options.is_empty());
-
-    match (field.kind == FieldKind::Select, has_options) {
-        (true, false) => Err(format!("select field `{name}` lists no options")),
-        (false, true) => Err(format!("field `{name}` is not a select but lists options")),
-        _ => Ok(()),
+    if name.snake().len() > LONGEST_COLUMN {
+        return Err(format!("field name `{name}` is too long for a column"));
     }
+
+    if field.kind == FieldKind::Select(&[]) {
+        return Err(format!("select field `{name}` lists no options"));
+    }
+
+    if let FieldKind::Select(options) = field.kind
+        && options.iter().any(|option| option.chars().count() > TEXT_MAX_LENGTH)
+    {
+        return Err(format!(
+            "select field `{name}` has an option longer than {TEXT_MAX_LENGTH} characters"
+        ));
+    }
+
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn declare(handle: &str, field_names: &[&str]) -> TypeDeclaration {
-        let fields = field_names
-            .iter()
-            .map(|name| FieldDeclaration {
-                name: (*name).to_owned(),
-                kind: FieldKind::Text,
-                required: false,
-                options: None,
-            })
-            .collect();
-
-        TypeDeclaration {
-            handle: handle.to_owned(),
-            label: "Label".to_owned(),
-            fields,
-        }
+    fn declare(handle: &'static str, field_names: &[&'static str]) -> ContentType {
+        ContentType::new(handle, "Label").fields(field_names.iter().map(|name| Field::text(name).optional()))
     }
 
     #[test]
     fn a_well_formed_declaration_is_valid() {
         assert_eq!(declare("blog_post", &["slug", "readingMinutes"]).validate(), Ok(()));
+    }
+
+    #[test]
+    fn the_sites_own_declarations_are_valid() {
+        assert_eq!(validate_all(&crate::content_types::declare()), Ok(()));
     }
 
     #[test]
@@ -195,6 +241,7 @@ mod tests {
             "mainstay_x",
             "post_locales",
             "post_entries",
+            "a_handle_far_too_long_to_name_the_indexes_of_its_tables",
         ] {
             assert!(declare(handle, &[]).validate().is_err(), "{handle} should be refused");
         }
@@ -208,19 +255,28 @@ mod tests {
     }
 
     #[test]
-    fn a_field_name_is_declared_once() {
+    fn a_field_and_a_type_are_declared_once() {
         assert!(declare("post", &["slug", "slug"]).validate().is_err());
+        assert!(validate_all(&[declare("post", &[]), declare("post", &[])]).is_err());
     }
 
     #[test]
-    fn a_select_needs_options_and_nothing_else_has_them() {
-        let mut select = declare("post", &["status"]);
-        select.fields[0].kind = FieldKind::Select;
-        assert!(select.validate().is_err());
+    fn a_select_needs_options() {
+        let select = ContentType::new("post", "Post").fields([Field::select("status", &[])]);
 
-        let mut text = declare("post", &["status"]);
-        text.fields[0].options = Some(vec!["draft".to_owned()]);
-        assert!(text.validate().is_err());
+        assert!(select.validate().is_err());
+    }
+
+    #[test]
+    fn a_select_option_must_fit_its_column() {
+        let select = |length| {
+            let option: &'static str = "é".repeat(length).leak();
+
+            ContentType::new("post", "Post").fields([Field::select("status", vec![option].leak())])
+        };
+
+        assert_eq!(select(255).validate(), Ok(()));
+        assert!(select(256).validate().is_err());
     }
 
     #[test]

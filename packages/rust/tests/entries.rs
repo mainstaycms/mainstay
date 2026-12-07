@@ -1,3 +1,4 @@
+use laravel::db::{self, values};
 use laravel::testing::prelude::*;
 
 const ENTRIES: &str = "/api/mainstay/entries";
@@ -154,6 +155,44 @@ async fn a_malformed_listing_query_is_unprocessable(app: Application) -> laravel
             .assert_unprocessable()
             .assert_json_path_where("message", |message: String| !message.is_empty());
     }
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn every_kind_of_value_is_served_as_its_json_type(app: Application) -> laravel::Result<()> {
+    app.get(format!("{ENTRIES}/article/102"))
+        .await
+        .assert_ok()
+        .assert_json_path("createdAt", "2026-01-01T09:00:00Z")
+        .assert_json_path("views", 20)
+        .assert_json_path("rating", json!(1.5))
+        .assert_json_path("featured", json!(false))
+        .assert_json_path("publishedOn", "2026-03-02");
+    app.get(format!("{ENTRIES}/article/101"))
+        .await
+        .assert_ok()
+        .assert_json_path("publishedAt", "2026-02-01T08:30:00Z");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_textarea_value_past_64_kilobytes_is_kept_whole(app: Application) -> laravel::Result<()> {
+    let text = "a".repeat(70_000);
+    let now = laravel::now().timestamp();
+
+    db::table("note")
+        .insert(values! { id: 9000, text: text.clone(), created_at: now, updated_at: now })
+        .await?;
+    db::table("note_locales")
+        .insert(values! { parent_id: 9000, locale: "en", title: "Long" })
+        .await?;
+
+    app.get(format!("{ENTRIES}/note/9000"))
+        .await
+        .assert_ok()
+        .assert_json_path("text", text);
 
     Ok(())
 }
