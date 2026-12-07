@@ -1,0 +1,24 @@
+use laravel::errors::Status;
+
+/// What the content API answers when it declines a request. The wording is for the client, so it
+/// is carried in the message instead of left to the framework's status text.
+#[derive(Debug, PartialEq, thiserror::Error, Status)]
+pub enum Refusal {
+    #[error("{0}")]
+    #[status(404)]
+    NotFound(String),
+
+    #[error("{0}")]
+    #[status(422)]
+    Unprocessable(String),
+}
+
+impl Refusal {
+    pub fn not_found(message: impl Into<String>) -> Self {
+        Self::NotFound(message.into())
+    }
+
+    pub fn unprocessable(message: impl Into<String>) -> Self {
+        Self::Unprocessable(message.into())
+    }
+}
