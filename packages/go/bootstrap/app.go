@@ -3,16 +3,15 @@ package bootstrap
 import (
 	laravel "go.laravel.com"
 	"go.laravel.com/config"
+	"go.laravel.com/db"
+	"go.laravel.com/db/mysql"
 	"go.laravel.com/db/postgres"
+	"go.laravel.com/db/sqlite"
 
 	"mainstay/commands"
-	"mainstay/database/migrations"
-	"mainstay/database/schema"
 	"mainstay/middleware"
 	"mainstay/routes"
 	"mainstay/services"
-
-	"go.laravel.com/db"
 )
 
 const apiPrefix = "/api/mainstay"
@@ -29,9 +28,9 @@ func Options() laravel.Options {
 			m.Global.Append(middleware.RejectMalformedPath{APIPrefix: apiPrefix})
 		},
 
-		Drivers:    []db.Driver{postgres.Driver},
-		Migrations: migrations.All,
-		Schema:     schema.Dumps,
+		// The scheme of DATABASE_URL picks one. Content tables come from
+		// mainstay:sync, so there are no migrations.
+		Drivers: []db.Driver{postgres.Driver, mysql.Driver, sqlite.Driver},
 
 		Commands: commands.All,
 

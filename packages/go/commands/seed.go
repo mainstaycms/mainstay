@@ -9,13 +9,14 @@ import (
 
 	"mainstay/actions"
 	"mainstay/content"
+	"mainstay/services"
 )
 
-// Seed loads a seed file in the contract's format, replacing the content.
+// Seed loads the entries of a seed file in the contract's format.
 type Seed struct{}
 
 func (*Seed) Name() string        { return "mainstay:seed" }
-func (*Seed) Description() string { return "Replace every type and entry with those of a seed file" }
+func (*Seed) Description() string { return "Replace every entry with those of a seed file" }
 
 func (*Seed) Arguments() []laravel.Argument {
 	return []laravel.Argument{{Name: "file", Description: "Path of the seed JSON file", Required: true}}
@@ -27,15 +28,16 @@ func (*Seed) Run(ctx context.Context, c *console.Console) error {
 		return err
 	}
 
-	seed, err := content.ParseSeed(data)
+	types := services.From(ctx).Types
+	entries, err := content.ParseSeed(data, types)
 	if err != nil {
 		return err
 	}
-	if err := actions.LoadSeed(ctx, seed); err != nil {
+	if err := actions.LoadSeed(ctx, types, entries); err != nil {
 		return err
 	}
 
-	c.Successf("Seeded %d types.", len(seed.Types))
+	c.Successf("Seeded %d types.", len(types))
 
 	return nil
 }

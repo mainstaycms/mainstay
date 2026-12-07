@@ -1,16 +1,21 @@
 package content
 
-import "fmt"
-
-// Order is one ORDER BY expression with its bound values. Names reach SQL only
-// as bound values or as columns this file writes, never as text.
+// Order is one column of an ORDER BY. Its names come from the declaration,
+// never from the request.
 type Order struct {
-	SQL  string
-	Args []any
+	Table, Column string
+	Descending    bool
+	// Nullable columns sort their nulls last, whichever the direction.
+	Nullable bool
 }
 
-// Orders turns a sort into ORDER BY expressions. Null sorts last whichever the
-// direction, text follows the database's collation, and entries tied on every key
+const (
+	idColumn        = "id"
+	createdAtColumn = "created_at"
+	updatedAtColumn = "updated_at"
+)
+
+// Orders turns a sort into the columns to order by. Entries tied on every key
 // stay in id order.
 func (t Type) Orders(sort []SortKey) []Order {
 	orders := make([]Order, 0, len(sort)+1)
@@ -21,39 +26,26 @@ func (t Type) Orders(sort []SortKey) []Order {
 		sortsByID = sortsByID || key.Name == IDKey
 	}
 	if !sortsByID {
-		orders = append(orders, Order{SQL: "number asc"})
+		orders = append(orders, Order{Table: t.Table(), Column: idColumn})
 	}
 
 	return orders
 }
 
 func (t Type) order(key SortKey) Order {
-	direction := "asc"
-	if key.Descending {
-		direction = "desc"
-	}
+	order := Order{Table: t.Table(), Descending: key.Descending}
 
 	switch key.Name {
 	case IDKey:
-		return Order{SQL: "number " + direction}
+		order.Column = idColumn
 	case CreatedAtKey:
-		return Order{SQL: "created_at " + direction}
+		order.Column = createdAtColumn
 	case UpdatedAtKey:
-		return Order{SQL: "updated_at " + direction}
+		order.Column = updatedAtColumn
+	default:
+		field, _ := t.Field(key.Name)
+		order.Table, order.Column, order.Nullable = t.TableOf(field), field.Column(), !field.Required
 	}
 
-	field, _ := t.Field(key.Name)
-
-	return Order{SQL: fmt.Sprintf("%s %s nulls last", fieldExpression(field.Type), direction), Args: []any{key.Name}}
-}
-
-func fieldExpression(fieldType FieldType) string {
-	switch fieldType {
-	case Integer, Number:
-		return "(fields ->> ?)::numeric"
-	case Boolean:
-		return "(fields ->> ?)::boolean"
-	}
-
-	return "(fields ->> ?)"
+	return order
 }

@@ -15,9 +15,9 @@ var everyKind = Type{Handle: "thing", Label: "Thing", Fields: []Field{
 	{Name: "note", Type: Text},
 }}
 
-func valuesOf(t *testing.T, document string) Values {
+func valuesOf(t *testing.T, document string) map[string]json.RawMessage {
 	t.Helper()
-	var values Values
+	var values map[string]json.RawMessage
 	if err := json.Unmarshal([]byte(document), &values); err != nil {
 		t.Fatal(err)
 	}
@@ -25,15 +25,15 @@ func valuesOf(t *testing.T, document string) Values {
 	return values
 }
 
-func TestValidateValuesAcceptsEveryKind(t *testing.T) {
+func TestDecodeValuesAcceptsEveryKind(t *testing.T) {
 	values := valuesOf(t, `{"title":"A","count":3,"ratio":1.5,"done":false,"day":"2026-03-02","at":"2026-02-01T08:30:00Z","mood":"calm"}`)
 
-	if err := everyKind.ValidateValues(values); err != nil {
+	if _, err := everyKind.DecodeValues(values); err != nil {
 		t.Error(err)
 	}
 }
 
-func TestValidateValuesRefuses(t *testing.T) {
+func TestDecodeValuesRefuses(t *testing.T) {
 	refused := map[string]string{
 		"missing title":      `{"count":1}`,
 		"missing required":   `{"title":"A"}`,
@@ -45,6 +45,7 @@ func TestValidateValuesRefuses(t *testing.T) {
 		"bad date":           `{"title":"A","count":1,"day":"2026-13-01"}`,
 		"offset moment":      `{"title":"A","count":1,"at":"2026-02-01T08:30:00+01:00"}`,
 		"fractional moment":  `{"title":"A","count":1,"at":"2026-02-01T08:30:00.5Z"}`,
+		"nul byte":           `{"title":"a\u0000b","count":1}`,
 		"other option":       `{"title":"A","count":1,"mood":"sad"}`,
 		"blank optional":     `{"title":"A","count":1,"note":"  "}`,
 		"long text":          `{"title":"A","count":1,"note":"` + longText + `"}`,
@@ -52,7 +53,7 @@ func TestValidateValuesRefuses(t *testing.T) {
 
 	for name, document := range refused {
 		t.Run(name, func(t *testing.T) {
-			if err := everyKind.ValidateValues(valuesOf(t, document)); err == nil {
+			if _, err := everyKind.DecodeValues(valuesOf(t, document)); err == nil {
 				t.Error("want an error")
 			}
 		})

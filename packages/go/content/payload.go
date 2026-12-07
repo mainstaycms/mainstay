@@ -7,28 +7,41 @@ const (
 	DefaultLocale = "en"
 )
 
+// Entry is one stored entry. Values holds its fields by name: a string, int64,
+// float64, bool, date.Date or time.Time, and nil where nothing is stored.
+type Entry struct {
+	ID        int64
+	CreatedAt time.Time
+	UpdatedAt time.Time
+	Values    map[string]any
+}
+
 // Payload is an entry as the API serves it.
 type Payload map[string]any
 
 // PayloadOf builds the served form of an entry: its envelope, then every field
 // of the type, null where nothing is stored.
-func (t Type) PayloadOf(number int64, createdAt, updatedAt time.Time, values Values) Payload {
+func (t Type) PayloadOf(entry Entry) Payload {
 	payload := Payload{
-		"id":        number,
+		"id":        entry.ID,
 		"type":      t.Handle,
 		"locale":    DefaultLocale,
 		"uri":       nil,
-		"createdAt": createdAt.UTC().Format(momentLayout),
-		"updatedAt": updatedAt.UTC().Format(momentLayout),
+		"createdAt": formatMoment(entry.CreatedAt),
+		"updatedAt": formatMoment(entry.UpdatedAt),
 	}
 
 	for _, field := range t.FieldsWithTitle() {
-		if raw, stored := values[field.Name]; stored {
-			payload[field.Name] = raw
-		} else {
-			payload[field.Name] = nil
+		value := entry.Values[field.Name]
+		if moment, isMoment := value.(time.Time); isMoment {
+			value = formatMoment(moment)
 		}
+		payload[field.Name] = value
 	}
 
 	return payload
+}
+
+func formatMoment(moment time.Time) string {
+	return moment.UTC().Format(momentLayout)
 }

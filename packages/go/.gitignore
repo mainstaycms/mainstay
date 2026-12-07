@@ -1,3 +1,4 @@
 /mainstay
 .env
 /storage/framework/air
+/storage/*.sqlite*

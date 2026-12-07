@@ -20,7 +20,11 @@ const seedDocument = `{
     {"handle": "article", "label": "Article", "fields": [
       {"name": "views", "type": "integer", "required": true},
       {"name": "rating", "type": "number", "required": false},
-      {"name": "status", "type": "select", "required": true, "options": ["draft", "live"]}
+      {"name": "status", "type": "select", "required": true, "options": ["draft", "live"]},
+      {"name": "done", "type": "boolean", "required": false},
+      {"name": "day", "type": "date", "required": false},
+      {"name": "at", "type": "moment", "required": false},
+      {"name": "body", "type": "textarea", "required": false}
     ]},
     {"handle": "blog_post", "label": "Blog Post", "fields": []},
     {"handle": "note", "label": "Note", "fields": []}
@@ -28,11 +32,11 @@ const seedDocument = `{
   "entries": {
     "article": [
       {"id": 101, "createdAt": "2026-01-01T09:00:00Z", "updatedAt": "2026-01-05T12:00:00Z",
-       "fields": {"title": "zed", "views": 5, "status": "live", "rating": 2.5}},
+       "fields": {"title": "zed", "views": 5, "status": "live", "rating": 2.5, "done": true, "day": "2026-03-02", "at": "2026-02-01T08:30:00Z", "body": "one\ntwo"}},
       {"id": 102, "createdAt": "2026-01-01T09:00:00Z", "updatedAt": "2026-01-06T12:00:00Z",
        "fields": {"title": "mïke", "views": 9, "status": "draft"}},
       {"id": 103, "createdAt": "2026-01-01T09:01:00Z", "updatedAt": "2026-01-07T12:00:00Z",
-       "fields": {"title": "alpha", "views": 5, "status": "live", "rating": 1}}
+       "fields": {"title": "alpha", "views": 5, "status": "live", "rating": 1, "done": false, "day": "2026-03-01", "at": "2026-02-02T08:30:00Z"}}
     ],
     "blog_post": [
       {"id": 101, "createdAt": "2026-01-01T09:00:00Z", "updatedAt": "2026-01-01T09:00:00Z", "fields": {"title": "Other"}}
@@ -44,11 +48,11 @@ func seededClient(t *testing.T) *laraveltest.Client {
 	t.Helper()
 	client := tests.New(t)
 
-	seed, err := content.ParseSeed([]byte(seedDocument))
+	entries, err := content.ParseSeed([]byte(seedDocument), tests.Types)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := actions.LoadSeed(client.Context(), seed); err != nil {
+	if err := actions.LoadSeed(client.Context(), tests.Types, entries); err != nil {
 		t.Fatal(err)
 	}
 
@@ -102,6 +106,13 @@ func TestAnEntryHasEveryFieldNullWhereUnset(t *testing.T) {
 		"id": 102, "type": "article", "locale": "en", "uri": nil,
 		"createdAt": "2026-01-01T09:00:00Z", "updatedAt": "2026-01-06T12:00:00Z",
 		"title": "mïke", "views": 9, "rating": nil, "status": "draft",
+		"done": nil, "day": nil, "at": nil, "body": nil,
+	})
+	client.GetJSON(apiRoot + "/entries/article/101").AssertOK().AssertExactJSON(map[string]any{
+		"id": 101, "type": "article", "locale": "en", "uri": nil,
+		"createdAt": "2026-01-01T09:00:00Z", "updatedAt": "2026-01-05T12:00:00Z",
+		"title": "zed", "views": 5, "rating": 2.5, "status": "live",
+		"done": true, "day": "2026-03-02", "at": "2026-02-01T08:30:00Z", "body": "one\ntwo",
 	})
 }
 
@@ -140,6 +151,10 @@ func TestSortOrdersTextAndPutsNullLast(t *testing.T) {
 		"sort=rating":        {"alpha", "zed", "mïke"},
 		"sort=-rating":       {"zed", "alpha", "mïke"},
 		"sort=views,title":   {"alpha", "zed", "mïke"},
+		"sort=done":          {"alpha", "zed", "mïke"},
+		"sort=-done":         {"zed", "alpha", "mïke"},
+		"sort=day":           {"alpha", "zed", "mïke"},
+		"sort=-at":           {"alpha", "zed", "mïke"},
 		"sort=views,-title":  {"zed", "alpha", "mïke"},
 		"sort=-id":           {"alpha", "mïke", "zed"},
 		"sort=-createdAt":    {"alpha", "zed", "mïke"},

@@ -4,78 +4,76 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"time"
 )
 
-// Seed is the fixture format every Mainstay app loads: types, and entries by
-// type handle with their ids and stamps fixed.
-type Seed struct {
+// The seed is the fixture format every Mainstay app loads: types, and entries
+// by type handle with their ids and stamps fixed.
+type seedFile struct {
 	Locale  string                 `json:"locale"`
 	Types   []Type                 `json:"types"`
-	Entries map[string][]SeedEntry `json:"entries"`
+	Entries map[string][]seedEntry `json:"entries"`
 }
 
-type SeedEntry struct {
-	ID        int64     `json:"id"`
-	CreatedAt time.Time `json:"createdAt"`
-	UpdatedAt time.Time `json:"updatedAt"`
-	Fields    Values    `json:"fields"`
+type seedEntry struct {
+	ID        int64                      `json:"id"`
+	CreatedAt time.Time                  `json:"createdAt"`
+	UpdatedAt time.Time                  `json:"updatedAt"`
+	Fields    map[string]json.RawMessage `json:"fields"`
 }
 
-// ParseSeed decodes a seed file and refuses one the content model would not
-// store: a bad type, an entry for no type, an entry its type rejects.
-func ParseSeed(data []byte) (Seed, error) {
-	var seed Seed
+// ParseSeed reads the entries of a seed file, by type handle. The types are
+// declared in code, so the file's type list must be the declared one, and every
+// entry must be one its type accepts.
+func ParseSeed(data []byte, declared Types) (map[string][]Entry, error) {
+	var seed seedFile
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&seed); err != nil {
-		return Seed{}, fmt.Errorf("reading the seed: %w", err)
+		return nil, fmt.Errorf("reading the seed: %w", err)
 	}
 
-	return seed, seed.validate()
-}
-
-func (s Seed) validate() error {
-	if s.Locale != DefaultLocale {
-		return fmt.Errorf("seed locale %q, want %q", s.Locale, DefaultLocale)
+	if seed.Locale != DefaultLocale {
+		return nil, fmt.Errorf("seed locale %q, want %q", seed.Locale, DefaultLocale)
+	}
+	if !reflect.DeepEqual(seed.Types, []Type(declared)) {
+		return nil, fmt.Errorf("the seed's types are not the declared ones:\nseed     %+v\ndeclared %+v", seed.Types, declared)
 	}
 
-	types := map[string]Type{}
-	for _, declared := range s.Types {
-		if err := declared.Validate(); err != nil {
-			return err
-		}
-		if _, repeated := types[declared.Handle]; repeated {
-			return fmt.Errorf("seed declares type %s twice", declared.Handle)
-		}
-		types[declared.Handle] = declared
-	}
-
-	for handle, entries := range s.Entries {
-		declared, known := types[handle]
+	entries := map[string][]Entry{}
+	for handle, seeded := range seed.Entries {
+		contentType, known := declared.Find(handle)
 		if !known {
-			return fmt.Errorf("seed has entries of undeclared type %s", handle)
+			return nil, fmt.Errorf("seed has entries of undeclared type %s", handle)
 		}
-		if err := validateSeedEntries(declared, entries); err != nil {
-			return err
+
+		decoded, err := decodeSeedEntries(contentType, seeded)
+		if err != nil {
+			return nil, err
 		}
+		entries[handle] = decoded
 	}
 
-	return nil
+	return entries, nil
 }
 
-func validateSeedEntries(declared Type, entries []SeedEntry) error {
+func decodeSeedEntries(declared Type, seeded []seedEntry) ([]Entry, error) {
 	ids := map[int64]bool{}
-	for _, entry := range entries {
+	entries := make([]Entry, len(seeded))
+
+	for index, entry := range seeded {
 		if entry.ID < 1 || ids[entry.ID] {
-			return fmt.Errorf("type %s entry id %d is not a unique positive id", declared.Handle, entry.ID)
+			return nil, fmt.Errorf("type %s entry id %d is not a unique positive id", declared.Handle, entry.ID)
 		}
 		ids[entry.ID] = true
 
-		if err := declared.ValidateValues(entry.Fields); err != nil {
-			return fmt.Errorf("entry %d: %w", entry.ID, err)
+		values, err := declared.DecodeValues(entry.Fields)
+		if err != nil {
+			return nil, fmt.Errorf("entry %d: %w", entry.ID, err)
 		}
+		entries[index] = Entry{ID: entry.ID, CreatedAt: entry.CreatedAt, UpdatedAt: entry.UpdatedAt, Values: values}
 	}
 
-	return nil
+	return entries, nil
 }

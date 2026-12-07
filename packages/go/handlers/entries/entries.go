@@ -7,10 +7,11 @@ import (
 
 	"mainstay/actions"
 	"mainstay/content"
+	"mainstay/handlers"
 )
 
 func Index(r *web.Request) *web.Response {
-	declared, err := actions.FindType(r, r.PathValue("type"))
+	declared, err := handlers.RouteType(r)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -28,27 +29,27 @@ func Index(r *web.Request) *web.Response {
 
 	payloads := make([]content.Payload, len(entries))
 	for index, entry := range entries {
-		payloads[index] = entry.Payload(declared)
+		payloads[index] = declared.PayloadOf(entry)
 	}
 
 	return web.JSON(map[string]any{"data": payloads, "meta": listing.Meta(total)})
 }
 
 func Show(r *web.Request) *web.Response {
-	declared, err := actions.FindType(r, r.PathValue("type"))
+	declared, err := handlers.RouteType(r)
 	if err != nil {
 		return web.Fail(err)
 	}
 
-	number, err := r.PathInt("id")
+	id, err := r.PathInt("id")
 	if err != nil {
 		return web.Fail(err)
 	}
 
-	entry, err := actions.FindEntry(r, declared, number)
+	entry, err := actions.FindEntry(r, declared, id)
 	if err != nil {
 		return web.Fail(err)
 	}
 
-	return web.JSON(entry.Payload(declared))
+	return web.JSON(declared.PayloadOf(entry))
 }

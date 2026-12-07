@@ -1,32 +1,28 @@
+// Package actions reads and writes content in the database.
 package actions
 
 import (
 	"context"
 	"fmt"
 	"net/http"
+	"reflect"
+	"strconv"
+	"time"
 
+	"go.laravel.com/date"
 	"go.laravel.com/db"
-	"go.laravel.com/model"
 	"go.laravel.com/web"
 
 	"mainstay/content"
-	"mainstay/models"
 )
 
-// LoadSeed replaces every type and entry with the seed's, ids and stamps as
-// given, in one transaction.
-func LoadSeed(ctx context.Context, seed content.Seed) error {
+// LoadSeed replaces every entry of the declared types with the seed's, ids and
+// stamps as given, in one transaction.
+func LoadSeed(ctx context.Context, types content.Types, entries map[string][]content.Entry) error {
 	return db.Transaction(ctx, func(ctx context.Context) error {
-		if _, err := model.Query[models.Entry]().Delete(ctx); err != nil {
-			return fmt.Errorf("clearing entries: %w", err)
-		}
-		if _, err := model.Query[models.Type]().Delete(ctx); err != nil {
-			return fmt.Errorf("clearing types: %w", err)
-		}
-
-		for _, declared := range seed.Types {
-			if err := storeSeedType(ctx, declared, seed.Entries[declared.Handle]); err != nil {
-				return err
+		for _, declared := range types {
+			if err := replaceEntries(ctx, declared, entries[declared.Handle]); err != nil {
+				return fmt.Errorf("seeding %s: %w", declared.Handle, err)
 			}
 		}
 
@@ -34,73 +30,51 @@ func LoadSeed(ctx context.Context, seed content.Seed) error {
 	})
 }
 
-func storeSeedType(ctx context.Context, declared content.Type, entries []content.SeedEntry) error {
-	stored := models.Type{Handle: declared.Handle, Label: declared.Label, Fields: db.NewJSON(declared.Fields)}
-	if err := model.Create(ctx, &stored); err != nil {
-		return fmt.Errorf("storing type %s: %w", declared.Handle, err)
+func replaceEntries(ctx context.Context, declared content.Type, entries []content.Entry) error {
+	for _, table := range []string{declared.LocalesTable(), declared.Table()} {
+		if _, err := db.Table(table).Delete(ctx); err != nil {
+			return err
+		}
 	}
 
 	for _, entry := range entries {
-		stored := models.Entry{
-			TypeHandle: declared.Handle,
-			Number:     entry.ID,
-			Fields:     db.NewJSON(entry.Fields),
-			CreatedAt:  entry.CreatedAt,
-			UpdatedAt:  entry.UpdatedAt,
+		shared := db.Values{"id": entry.ID, "created_at": entry.CreatedAt, "updated_at": entry.UpdatedAt}
+		localized := db.Values{"parent_id": entry.ID, "locale": content.DefaultLocale}
+		for _, field := range declared.FieldsWithTitle() {
+			row := shared
+			if field.Localized {
+				row = localized
+			}
+			row[field.Column()] = entry.Values[field.Name]
 		}
-		if err := model.Create(ctx, &stored); err != nil {
-			return fmt.Errorf("storing %s entry %d: %w", declared.Handle, entry.ID, err)
+
+		if err := db.Table(declared.Table()).Insert(ctx, shared); err != nil {
+			return fmt.Errorf("entry %d: %w", entry.ID, err)
+		}
+		if err := db.Table(declared.LocalesTable()).Insert(ctx, localized); err != nil {
+			return fmt.Errorf("entry %d: %w", entry.ID, err)
 		}
 	}
 
 	return nil
 }
 
-// DeclaredTypes lists every type in declaration order.
-func DeclaredTypes(ctx context.Context) ([]content.Type, error) {
-	stored, err := model.Query[models.Type]().OrderBy("id").Get(ctx)
-	if err != nil {
-		return nil, err
-	}
-
-	declared := make([]content.Type, len(stored))
-	for index, row := range stored {
-		declared[index] = row.Declaration()
-	}
-
-	return declared, nil
-}
-
-// FindType answers 404 for a handle no type has.
-func FindType(ctx context.Context, handle string) (content.Type, error) {
-	if !content.IsHandle(handle) {
-		return content.Type{}, web.Errorf(http.StatusNotFound, "There is no type %q.", handle)
-	}
-
-	stored, err := model.Query[models.Type]().WhereEq("handle", handle).First(ctx)
-	if db.IsNotFound(err) {
-		return content.Type{}, web.Errorf(http.StatusNotFound, "There is no type %q.", handle)
-	}
-	if err != nil {
-		return content.Type{}, err
-	}
-
-	return stored.Declaration(), nil
-}
-
 // FindEntry answers 404 where the type has no entry with that id.
-func FindEntry(ctx context.Context, declared content.Type, number int64) (models.Entry, error) {
-	entry, err := entriesOf(declared).WhereEq("number", number).First(ctx)
-	if db.IsNotFound(err) {
-		return models.Entry{}, web.Errorf(http.StatusNotFound, "The type %s has no entry %d.", declared.Handle, number)
+func FindEntry(ctx context.Context, declared content.Type, id int64) (content.Entry, error) {
+	entries, err := readEntries(ctx, declared, entriesOf(declared).Where(declared.Table()+".id", "=", id))
+	if err != nil {
+		return content.Entry{}, err
+	}
+	if len(entries) == 0 {
+		return content.Entry{}, web.Errorf(http.StatusNotFound, "The type %s has no entry %d.", declared.Handle, id)
 	}
 
-	return entry, err
+	return entries[0], nil
 }
 
 // EntriesPage returns one page of a type's entries in the listing's order, and
 // how many entries the type has.
-func EntriesPage(ctx context.Context, declared content.Type, listing content.Listing) ([]models.Entry, int, error) {
+func EntriesPage(ctx context.Context, declared content.Type, listing content.Listing) ([]content.Entry, int, error) {
 	total, err := entriesOf(declared).Count(ctx)
 	if err != nil {
 		return nil, 0, err
@@ -108,13 +82,95 @@ func EntriesPage(ctx context.Context, declared content.Type, listing content.Lis
 
 	page := entriesOf(declared)
 	for _, order := range declared.Orders(listing.Sort) {
-		page = page.OrderByRaw(order.SQL, order.Args...)
+		page = orderBy(page, db.From(ctx).Dialect(), order)
 	}
-	entries, err := page.Limit(listing.PerPage).Offset(listing.Offset()).Get(ctx)
+	entries, err := readEntries(ctx, declared, page.Limit(listing.PerPage).Offset(listing.Offset()))
 
 	return entries, total, err
 }
 
-func entriesOf(declared content.Type) *model.Builder[models.Entry] {
-	return model.Query[models.Entry]().WhereEq("type_handle", declared.Handle)
+// The databases disagree on where null sorts, and MySQL has no "nulls last",
+// so whether the value is null is ordered by first.
+func orderBy(query *db.Query, dialect db.Dialect, order content.Order) *db.Query {
+	column := dialect.Quote(order.Table + "." + order.Column)
+	if order.Nullable {
+		query = query.OrderByRaw(column + " is null")
+	}
+	if order.Descending {
+		return query.OrderByRaw(column + " desc")
+	}
+
+	return query.OrderByRaw(column + " asc")
+}
+
+func entriesOf(declared content.Type) *db.Query {
+	table, locales := declared.Table(), declared.LocalesTable()
+
+	return db.Table(table).
+		Join(locales, locales+".parent_id", "=", table+".id").
+		Where(locales+".locale", "=", content.DefaultLocale)
+}
+
+// readEntries scans into a struct built from the declaration, so the framework
+// reads each column as its Go type on every database.
+func readEntries(ctx context.Context, declared content.Type, query *db.Query) ([]content.Entry, error) {
+	fields := declared.FieldsWithTitle()
+	table := declared.Table()
+
+	columns := []string{table + ".id", table + ".created_at", table + ".updated_at"}
+	row := []reflect.StructField{
+		{Name: "ID", Type: reflect.TypeFor[int64](), Tag: `db:"id"`},
+		{Name: "CreatedAt", Type: reflect.TypeFor[time.Time](), Tag: `db:"created_at"`},
+		{Name: "UpdatedAt", Type: reflect.TypeFor[time.Time](), Tag: `db:"updated_at"`},
+	}
+	envelope := len(row)
+	for index, field := range fields {
+		columns = append(columns, declared.TableOf(field)+"."+field.Column())
+		row = append(row, reflect.StructField{
+			Name: "Field" + strconv.Itoa(index),
+			Type: scanType(field.Type),
+			Tag:  reflect.StructTag(`db:"` + field.Column() + `"`),
+		})
+	}
+
+	rows := reflect.New(reflect.SliceOf(reflect.StructOf(row)))
+	if err := query.Select(columns...).GetInto(ctx, rows.Interface()); err != nil {
+		return nil, err
+	}
+
+	entries := make([]content.Entry, rows.Elem().Len())
+	for position := range entries {
+		scanned := rows.Elem().Index(position)
+		entries[position] = content.Entry{
+			ID:        scanned.Field(0).Int(),
+			CreatedAt: scanned.Field(1).Interface().(time.Time),
+			UpdatedAt: scanned.Field(2).Interface().(time.Time),
+			Values:    map[string]any{},
+		}
+		for index, field := range fields {
+			if value := scanned.Field(envelope + index); !value.IsNil() {
+				entries[position].Values[field.Name] = value.Elem().Interface()
+			}
+		}
+	}
+
+	return entries, nil
+}
+
+// scanType is a pointer for every field, so a null reads as nil.
+func scanType(fieldType content.FieldType) reflect.Type {
+	switch fieldType {
+	case content.Integer:
+		return reflect.TypeFor[*int64]()
+	case content.Number:
+		return reflect.TypeFor[*float64]()
+	case content.Boolean:
+		return reflect.TypeFor[*bool]()
+	case content.Date:
+		return reflect.TypeFor[*date.Date]()
+	case content.Moment:
+		return reflect.TypeFor[*time.Time]()
+	}
+
+	return reflect.TypeFor[*string]()
 }

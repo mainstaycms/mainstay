@@ -6,15 +6,20 @@ API of `contract/api.openapi.yaml` (read-only entries, public read, scalar field
 
 ## Run it
 
+`DATABASE_URL` picks the database: `postgres://`, `mysql://` or `sqlite:`.
+
 ```
-DATABASE_URL=postgres://postgres@127.0.0.1/mainstay SERVER_PORT=8080 APP_URL=http://127.0.0.1:8080 \
-  go run . migrate --force
+DATABASE_URL=sqlite:storage/database.sqlite SERVER_PORT=8080 APP_URL=http://127.0.0.1:8080 \
+  go run . mainstay:sync
 go run . mainstay:seed ../../contract/fixtures/seed.json
 go run .
 ```
 
-Tests (`go test ./...`) need a Postgres that `DATABASE_URL` names; the framework makes its own
-`_test_N` databases beside it.
+(with the same environment for all three, or a `.env` file).
+
+Tests (`go test ./...`) run on the database `DATABASE_URL` names. On PostgreSQL and MySQL the
+framework makes its own `_test_N` databases beside it, so the user must be allowed to create
+databases; on SQLite they run in memory.
 
 The contract suite, from the repository root:
 
@@ -22,26 +27,44 @@ The contract suite, from the repository root:
 MAINSTAY_BASE_URL=http://127.0.0.1:8080/api/mainstay pnpm exec vitest run --config contract/suite/vitest.config.ts
 ```
 
+## Content types
+
+A type is a Go struct. This site's are in `site/types.go`, which a real site replaces:
+
+```go
+var Types = content.NewTypes(
+	content.MustDeclare[BlogPost](),
+)
+
+type BlogPost struct {
+	Slug    string     `json:"slug"`
+	Summary *string    `json:"summary" cms:"textarea,localized"`
+	Status  string     `json:"status" options:"draft,live"`
+	SentAt  *time.Time `json:"sentAt"`
+}
+```
+
+The struct's name gives the handle (`blog_post`) and label (`Blog Post`); the `json` tag names
+the field. `string` is text, `int`/`int64` integer, `float64` number, `bool` boolean,
+`date.Date` date, `time.Time` moment. A pointer is optional. `cms:"textarea"` is unbounded text,
+`options:"a,b"` a select, `cms:"localized"` a value per locale. `title` is implicit, required
+and localized. A declaration no app could store panics at startup.
+
 ## How content is stored
 
-Types are declared in the contract's type format (`handle`, `label`, `fields`), validated by
-`content.Type.Validate`, and kept in the `types` table. All entries of every type are kept in one
-`entries` table:
+A table per type, as in PHP: `<handle>` with `id`, a column per shared field, `created_at` and
+`updated_at`, and `<handle>_locales` with `id`, `parent_id`, `locale` (unique together with
+`parent_id`) and a column per localized field. Columns are the field names in snake_case. The one
+locale is `en`. There are no migrations.
 
-| column | holds |
-| --- | --- |
-| `id` | the table's own key |
-| `type_handle`, `number` | the type and the id the API serves, unique together (ids are unique per type) |
-| `fields` | a `jsonb` object of the entry's scalar fields, as the JSON they were given in |
-| `created_at`, `updated_at` | the stamps |
+`mainstay:sync` creates the tables and columns the declarations lack. It never drops anything:
+a type or field no longer declared keeps its table or column. Before changing anything it compares
+every existing column's type and nullability, and the locales table's unique index and foreign
+key, and fails naming each difference. It also refuses a required field added to a table that has
+rows, and a field whose `localized` changed. PostgreSQL and SQLite apply a sync in one
+transaction; on MySQL a statement that fails leaves the earlier ones applied, and a half-made table may then need repair by hand.
 
-Why one table with a `jsonb` document: a new type needs no migration, so types stay data and later
-slices can add them at runtime; every slice-1 field is a JSON scalar, so one column holds any of them;
-and the values keep their exact JSON form (an integer stays `20`, a decimal `1.5`).
+`mainstay:seed` loads the entries of a seed file, replacing those there, and refuses a file whose
+type list is not the declared one.
 
-What it costs: no database-level type or null constraints on field values, so `content.Type.ValidateValues`
-guards every write (the seed loader today). Sorting casts the field in SQL (`(fields ->> 'views')::numeric`,
-`::boolean`, text under the database's own collation, `nulls last`) with the field name bound, never
-interpolated, after the name has been checked against the declared fields. That is an unindexed
-sort; add an expression index per hot sort key when a type grows past what a scan serves. Fields that
-are not scalar (relations, blocks) will need rows of their own, as the contract says.
+A sort on a field is unindexed. Text order is the database's collation.

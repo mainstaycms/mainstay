@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode/utf8"
 )
 
 type FieldType string
@@ -31,12 +32,45 @@ type Field struct {
 	Type     FieldType `json:"type"`
 	Required bool      `json:"required"`
 	Options  []string  `json:"options,omitempty"`
+	// Localized keeps the value per locale, in the type's locales table.
+	Localized bool `json:"localized,omitempty"`
 }
 
 type Type struct {
 	Handle string  `json:"handle"`
 	Label  string  `json:"label"`
 	Fields []Field `json:"fields"`
+}
+
+const (
+	// PostgreSQL cuts names at 63 bytes, and the longest built from a handle
+	// adds 15, as in <handle>_locales_unique...
+	maxHandleLength = 48
+	maxColumnLength = 63
+)
+
+// Types is every content type of a site, in declaration order.
+type Types []Type
+
+// NewTypes collects declarations, and panics where two share a handle.
+func NewTypes(declared ...Type) Types {
+	for index, candidate := range declared {
+		if _, repeated := Types(declared[:index]).Find(candidate.Handle); repeated {
+			panic(fmt.Sprintf("content: type %s is declared twice", candidate.Handle))
+		}
+	}
+
+	return declared
+}
+
+func (types Types) Find(handle string) (Type, bool) {
+	for _, declared := range types {
+		if declared.Handle == handle {
+			return declared, true
+		}
+	}
+
+	return Type{}, false
 }
 
 var (
@@ -57,9 +91,33 @@ var (
 	}
 )
 
+// Table holds one row per entry, with the values every locale shares.
+func (t Type) Table() string {
+	return t.Handle
+}
+
+// LocalesTable holds one row per entry and locale.
+func (t Type) LocalesTable() string {
+	return t.Handle + "_locales"
+}
+
+// TableOf is the table that keeps a field's column.
+func (t Type) TableOf(field Field) string {
+	if field.Localized {
+		return t.LocalesTable()
+	}
+
+	return t.Table()
+}
+
+// Column is the field's column name.
+func (f Field) Column() string {
+	return snakeCase(f.Name)
+}
+
 // FieldsWithTitle is the declared fields behind the implicit required title.
 func (t Type) FieldsWithTitle() []Field {
-	return append([]Field{{Name: TitleField, Type: Text, Required: true}}, t.Fields...)
+	return append([]Field{{Name: TitleField, Type: Text, Required: true, Localized: true}}, t.Fields...)
 }
 
 func (t Type) Field(name string) (Field, bool) {
@@ -95,15 +153,12 @@ func (t Type) Validate() error {
 	return nil
 }
 
-// IsHandle says whether a string has the shape of a type handle.
-func IsHandle(candidate string) bool {
-	return handlePattern.MatchString(candidate)
-}
-
 func validateHandle(handle string) error {
 	switch {
-	case !IsHandle(handle):
+	case !handlePattern.MatchString(handle):
 		return fmt.Errorf("type handle %q is not lower snake_case", handle)
+	case len(handle) > maxHandleLength:
+		return fmt.Errorf("type handle %q is longer than %d characters", handle, maxHandleLength)
 	case slices.Contains(reservedHandles, handle),
 		strings.HasPrefix(handle, "mainstay_"),
 		strings.HasSuffix(handle, "_locales"),
@@ -120,8 +175,12 @@ func validateField(handle string, field Field) error {
 	switch {
 	case !namePattern.MatchString(field.Name):
 		return fmt.Errorf("%s is not camelCase", where)
-	case slices.Contains(reservedNames, snakeCase(field.Name)):
+	case slices.Contains(reservedNames, field.Column()):
 		return fmt.Errorf("%s is a reserved name", where)
+	case len(field.Column()) > maxColumnLength:
+		return fmt.Errorf("%s is longer than a column name may be", where)
+	case slices.ContainsFunc(field.Options, func(option string) bool { return utf8.RuneCountInString(option) > MaxTextLength }):
+		return fmt.Errorf("%s has an option longer than %d characters", where, MaxTextLength)
 	case !slices.Contains(fieldTypes, field.Type):
 		return fmt.Errorf("%s has unknown type %q", where, field.Type)
 	case field.Type == Select && len(field.Options) == 0:

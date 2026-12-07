@@ -94,22 +94,25 @@ func TestMetaCountsAnEmptyTypeAsOnePage(t *testing.T) {
 
 func TestOrdersEndWithIDUnlessSortedByIt(t *testing.T) {
 	byViews := articles.Orders([]SortKey{{"views", true}})
-	if got := byViews[len(byViews)-1].SQL; got != "number asc" {
-		t.Errorf("last order %q, want the id tiebreak", got)
+	if got := byViews[len(byViews)-1]; got != (Order{Table: "article", Column: "id"}) {
+		t.Errorf("last order %+v, want the id tiebreak", got)
 	}
 
 	byID := articles.Orders([]SortKey{{"id", true}})
-	if len(byID) != 1 || byID[0].SQL != "number desc" {
-		t.Errorf("got %+v, want only number desc", byID)
+	if want := []Order{{Table: "article", Column: "id", Descending: true}}; !reflect.DeepEqual(byID, want) {
+		t.Errorf("got %+v, want %+v", byID, want)
 	}
 }
 
-func TestOrdersPutNullLastAndBindTheFieldName(t *testing.T) {
-	orders := articles.Orders([]SortKey{{"publishedAt", true}})
+func TestOrdersNameTheTableThatKeepsTheColumn(t *testing.T) {
+	orders := articles.Orders([]SortKey{{"publishedAt", true}, {"title", false}})
 
-	want := Order{SQL: "(fields ->> ?) desc nulls last", Args: []any{"publishedAt"}}
-	if !reflect.DeepEqual(orders[0], want) {
-		t.Errorf("got %+v, want %+v", orders[0], want)
+	want := []Order{
+		{Table: "article", Column: "published_at", Descending: true, Nullable: true},
+		{Table: "article_locales", Column: "title"},
+	}
+	if !reflect.DeepEqual(orders[:2], want) {
+		t.Errorf("got %+v, want %+v", orders[:2], want)
 	}
 }
 

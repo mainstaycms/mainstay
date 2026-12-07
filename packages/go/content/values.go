@@ -8,138 +8,151 @@ import (
 	"math"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 	"unicode/utf8"
+
+	"go.laravel.com/date"
 )
 
 const (
 	MaxTextLength = 255
-	dateLayout    = "2006-01-02"
 	momentLayout  = "2006-01-02T15:04:05Z"
 )
 
-// Values holds an entry's fields as the exact JSON they were given in.
-type Values map[string]json.RawMessage
-
 var jsonNull = []byte("null")
 
-// ValidateValues checks an entry's fields against its type: no unknown field,
-// every required one set, each of its field's type.
-func (t Type) ValidateValues(values Values) error {
-	for name := range values {
+// DecodeValues checks an entry's JSON fields against its type (no unknown
+// field, every required one set, each of its field's type) and returns them as
+// the values that are stored.
+func (t Type) DecodeValues(raw map[string]json.RawMessage) (map[string]any, error) {
+	for name := range raw {
 		if _, declared := t.Field(name); !declared {
-			return fmt.Errorf("type %s has no field %s", t.Handle, name)
+			return nil, fmt.Errorf("type %s has no field %s", t.Handle, name)
 		}
 	}
 
+	values := map[string]any{}
 	for _, field := range t.FieldsWithTitle() {
-		if err := field.validateValue(values[field.Name]); err != nil {
-			return fmt.Errorf("type %s field %s: %w", t.Handle, field.Name, err)
+		value, err := field.decode(raw[field.Name])
+		if err != nil {
+			return nil, fmt.Errorf("type %s field %s: %w", t.Handle, field.Name, err)
 		}
+		values[field.Name] = value
 	}
 
-	return nil
+	return values, nil
 }
 
-func (f Field) validateValue(raw json.RawMessage) error {
+func (f Field) decode(raw json.RawMessage) (any, error) {
 	if len(raw) == 0 || bytes.Equal(raw, jsonNull) {
 		if f.Required {
-			return errors.New("is required")
+			return nil, errors.New("is required")
 		}
 
-		return nil
+		return nil, nil
 	}
 
 	switch f.Type {
 	case Text, Textarea:
-		return f.validateString(raw)
+		return f.decodeText(raw)
 	case Select:
-		return f.validateOption(raw)
+		return f.decodeOption(raw)
 	case Integer:
-		_, err := strconv.ParseInt(string(raw), 10, 64)
-
-		return err
+		return strconv.ParseInt(string(raw), 10, 64)
 	case Number:
-		return validateFinite(raw)
+		return decodeFinite(raw)
 	case Boolean:
-		return validateBoolean(raw)
+		return decodeBoolean(raw)
 	case Date:
-		return validateTime(raw, dateLayout)
+		return decodeDate(raw)
 	case Moment:
-		return validateTime(raw, momentLayout)
+		return decodeMoment(raw)
 	}
 
-	return fmt.Errorf("has unknown type %q", f.Type)
+	return nil, fmt.Errorf("has unknown type %q", f.Type)
 }
 
-func (f Field) validateString(raw json.RawMessage) error {
+func (f Field) decodeText(raw json.RawMessage) (string, error) {
 	text, err := decodeString(raw)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if f.Type == Text && utf8.RuneCountInString(text) > MaxTextLength {
-		return fmt.Errorf("is longer than %d characters", MaxTextLength)
+		return "", fmt.Errorf("is longer than %d characters", MaxTextLength)
 	}
 	if !f.Required && isBlank(text) {
-		return errors.New("is blank, which reads as null")
+		return "", errors.New("is blank, which reads as null")
 	}
 
-	return nil
+	return text, nil
 }
 
-func (f Field) validateOption(raw json.RawMessage) error {
+func (f Field) decodeOption(raw json.RawMessage) (string, error) {
 	option, err := decodeString(raw)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if !slices.Contains(f.Options, option) {
-		return fmt.Errorf("%q is not one of %v", option, f.Options)
+		return "", fmt.Errorf("%q is not one of %v", option, f.Options)
 	}
 
-	return nil
+	return option, nil
 }
 
-func validateFinite(raw json.RawMessage) error {
+func decodeFinite(raw json.RawMessage) (float64, error) {
 	number, err := strconv.ParseFloat(string(raw), 64)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	if math.IsInf(number, 0) || math.IsNaN(number) {
-		return errors.New("is not finite")
+		return 0, errors.New("is not finite")
 	}
 
-	return nil
+	return number, nil
 }
 
-func validateBoolean(raw json.RawMessage) error {
+func decodeBoolean(raw json.RawMessage) (bool, error) {
 	if string(raw) != "true" && string(raw) != "false" {
-		return errors.New("is not true or false")
+		return false, errors.New("is not true or false")
 	}
 
-	return nil
+	return string(raw) == "true", nil
 }
 
-func validateTime(raw json.RawMessage, layout string) error {
+func decodeDate(raw json.RawMessage) (date.Date, error) {
 	text, err := decodeString(raw)
 	if err != nil {
-		return err
-	}
-	parsed, err := time.Parse(layout, text)
-	if err != nil {
-		return err
-	}
-	// time.Parse tolerates fractional seconds the layout leaves out...
-	if parsed.Format(layout) != text {
-		return fmt.Errorf("%q is not in the form %s", text, layout)
+		return date.Date{}, err
 	}
 
-	return nil
+	return date.Parse(text)
+}
+
+func decodeMoment(raw json.RawMessage) (time.Time, error) {
+	text, err := decodeString(raw)
+	if err != nil {
+		return time.Time{}, err
+	}
+	moment, err := time.Parse(momentLayout, text)
+	if err != nil {
+		return time.Time{}, err
+	}
+	// time.Parse tolerates fractional seconds the layout leaves out...
+	if moment.Format(momentLayout) != text {
+		return time.Time{}, fmt.Errorf("%q is not in the form %s", text, momentLayout)
+	}
+
+	return moment, nil
 }
 
 func decodeString(raw json.RawMessage) (string, error) {
 	var text string
 	if err := json.Unmarshal(raw, &text); err != nil {
 		return "", errors.New("is not a string")
+	}
+	if strings.ContainsRune(text, 0) {
+		return "", errors.New("holds a NUL byte, which PostgreSQL cannot store")
 	}
 
 	return text, nil

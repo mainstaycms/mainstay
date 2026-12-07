@@ -1,6 +1,12 @@
 package content
 
-import "testing"
+import (
+	"reflect"
+	"testing"
+	"time"
+
+	"go.laravel.com/date"
+)
 
 func TestValidateRefusesBadDeclarations(t *testing.T) {
 	declarations := map[string]Type{
@@ -61,5 +67,49 @@ func TestDescribeMakesOptionalFieldsNullable(t *testing.T) {
 	}
 	if len(description.Input.Required) != 2 {
 		t.Errorf("required %v, want title and mood", description.Input.Required)
+	}
+}
+
+type BlogEntry struct {
+	Summary *string    `json:"summary" cms:"textarea,localized"`
+	ReadAt  *time.Time `json:"readAt"`
+	On      date.Date  `json:"on"`
+	Mood    string     `json:"mood" options:"calm,wild"`
+}
+
+func TestMustDeclareReadsAStruct(t *testing.T) {
+	want := Type{Handle: "blog_entry", Label: "Blog Entry", Fields: []Field{
+		{Name: "summary", Type: Textarea, Localized: true},
+		{Name: "readAt", Type: Moment},
+		{Name: "on", Type: Date, Required: true},
+		{Name: "mood", Type: Select, Required: true, Options: []string{"calm", "wild"}},
+	}}
+
+	if got := MustDeclare[BlogEntry](); !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+}
+
+func TestMustDeclarePanicsOnWhatNoFieldHolds(t *testing.T) {
+	for name, declare := range map[string]func() Type{
+		"no json tag": MustDeclare[struct{ Name string }],
+		"slice": MustDeclare[struct {
+			Tags []string `json:"tags"`
+		}],
+		"textarea integer": MustDeclare[struct {
+			Count int `json:"count" cms:"textarea"`
+		}],
+		"unknown flag": MustDeclare[struct {
+			Name string `json:"name" cms:"locallized"`
+		}],
+	} {
+		t.Run(name, func(t *testing.T) {
+			defer func() {
+				if recover() == nil {
+					t.Error("want a panic")
+				}
+			}()
+			declare()
+		})
 	}
 }
