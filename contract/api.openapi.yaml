@@ -205,7 +205,15 @@ components:
   parameters:
     Type: { name: type, in: path, required: true, schema: { type: string } }
     Id: { name: id, in: path, required: true, schema: { type: integer } }
-    Locale: { name: locale, in: query, schema: { type: string } }
+    Locale:
+      name: locale
+      in: query
+      description: >
+        The content locale to read or write in, matched exactly after trimming. Absent or empty is the
+        app's default (the first content locale). A value that is not a content locale is a 422. There
+        is no fallback: what is not written in the locale is left out of a listing and its total, and
+        is a 404 on its own. See content-model.md, "Locales".
+      schema: { type: string }
     Depth: { name: depth, in: query, schema: { type: integer } }
   requestBodies:
     Write:

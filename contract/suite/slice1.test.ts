@@ -1,51 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { get, type Answer } from './client.ts'
-import { descriptionOf, entriesOf, locale, normalizedDescription, pageOf, payloadOf, sortedEntries, types, withoutIgnoredKeys, type Json, type Payload } from './seed.ts'
-
-const DEFAULT_PER_PAGE = 15
-const MOST_PER_PAGE = 100
-
-const expectJson = (answer: Answer, status: number) => {
-  expect(answer.status).toBe(status)
-  expect(answer.contentType).toMatch(/^application\/json\b/)
-}
-
-/* A malformed id never reaches an operation, so what words its 404 is the router's. */
-const expectRefusal = (answer: Answer, status: number, { messageIsWorded = true } = {}) => {
-  expectJson(answer, status)
-  const body = answer.body as Payload
-  expect(Object.keys(body)).toEqual(['message'])
-  expect(typeof body.message).toBe('string')
-  if (messageIsWorded) expect(body.message).not.toBe('')
-}
-
-const expectedPage = (handle: string, { sort = [] as string[], page = 1, perPage = DEFAULT_PER_PAGE, titleOrder = undefined as string[] | undefined } = {}) => {
-  const total = entriesOf(handle).length
-  return {
-    data: pageOf(sortedEntries(handle, sort, titleOrder), page, perPage).map((entry) => payloadOf(handle, entry)),
-    meta: { page, perPage, total, lastPage: Math.max(1, Math.ceil(total / perPage)) },
-  }
-}
-
-const listing = async (handle: string, query: string) => get(`/entries/${handle}${query}`)
-
-const expectListing = (answer: Answer, expected: ReturnType<typeof expectedPage>) => {
-  expectJson(answer, 200)
-  expect(Object.keys(answer.body as Payload).sort()).toEqual(['data', 'meta'])
-  expect(withoutIgnoredKeys(answer.body)).toEqual(expected)
-}
-
-/* The order the database under test gives titles, which every other sort by title must agree with. */
-const titleOrderOf = async (handle: string): Promise<string[]> => {
-  const answer = await listing(handle, `?sort=title&perPage=${MOST_PER_PAGE}`)
-  expectJson(answer, 200)
-  return (answer.body as { data: Payload[] }).data.map((payload) => payload.title as string)
-}
-
-const expectSortedListing = async (handle: string, sort: string[], titleOrder?: string[]) => {
-  const answer = await listing(handle, `?sort=${sort.join(',')}&perPage=${MOST_PER_PAGE}`)
-  expectListing(answer, expectedPage(handle, { sort, perPage: MOST_PER_PAGE, titleOrder }))
-}
+import { get } from './client.ts'
+import { DEFAULT_PER_PAGE, MOST_PER_PAGE, expectedPage, expectJson, expectListing, expectRefusal, expectSortedListing, listing, titleOrderOf } from './expect.ts'
+import { defaultLocale, descriptionOf, entriesOf, normalizedDescription, payloadOf, types, withoutIgnoredKeys, type Json, type Payload } from './seed.ts'
 
 describe('GET /', () => {
   it('names the app and its version', async () => {
@@ -290,7 +246,7 @@ describe('GET /entries/{type}/{id}', () => {
 
   it('reads every entry as locale en with no uri', async () => {
     const payload = (await get('/entries/article/101')).body as Payload
-    expect(payload.locale).toBe(locale)
+    expect(payload.locale).toBe(defaultLocale)
     expect(payload.uri).toBeNull()
     expect(payload.type).toBe('article')
   })

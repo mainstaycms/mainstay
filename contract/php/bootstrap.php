@@ -1,0 +1,43 @@
+<?php
+
+/* A Laravel app made of Testbench's skeleton, the CMS and the fixture types: nothing else is a site's. */
+
+use Contract\Article;
+use Contract\BlogPost;
+use Contract\Note;
+use Mainstay\Mainstay;
+use Mainstay\MainstayServiceProvider;
+use Orchestra\Testbench\Foundation\Application;
+
+use function Orchestra\Testbench\default_skeleton_path;
+
+require __DIR__.'/../../vendor/autoload.php';
+require __DIR__.'/Types.php';
+
+$app = Application::create(
+    basePath: default_skeleton_path(),
+    options: ['load_environment_variables' => false, 'extra' => ['providers' => [MainstayServiceProvider::class]]],
+);
+
+$app->make(Mainstay::class)->types([Article::class, BlogPost::class, Note::class]);
+
+/* SQLite in this folder unless DATABASE_URL names a server, as the Rust and Go apps are told. */
+$url = getenv('DATABASE_URL') ?: null;
+$driver = match ($url === null ? null : parse_url($url, PHP_URL_SCHEME)) {
+    null => 'sqlite',
+    'postgres' => 'pgsql',
+    'mysql' => 'mysql',
+};
+
+$app['config']->set([
+    'app.debug' => false,
+    'app.key' => 'base64:'.base64_encode(str_repeat('k', 32)),
+    'app.locale' => 'en',
+    'mainstay.locales' => ['en' => '/', 'nl' => '/nl'],
+    'mainstay.schema.sync' => true,
+    'database.default' => $driver,
+    "database.connections.{$driver}.url" => $url,
+    'database.connections.sqlite.database' => __DIR__.'/database.sqlite',
+]);
+
+return $app;

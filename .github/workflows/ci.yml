@@ -251,6 +251,83 @@ jobs:
       - name: Admin bundles are up to date
         run: git diff --exit-code -- packages/cms/dist packages/page-builder/dist packages/ai/dist packages/chat/dist packages/seo/dist
 
+  # PHP is the reference the contract suite is written against, served by the
+  # fixture app in contract/php. Its payloads hold `content`, a rich-text field
+  # the contract does not have yet, which the suite is told to leave out.
+  contract-php:
+    name: PHP contract (${{ matrix.db }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - db: pgsql
+            url: postgres://postgres:secret@127.0.0.1:5432/mainstay
+          - db: mysql
+            url: mysql://root:secret@127.0.0.1:3306/mainstay
+          - db: sqlite
+            url: ''
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_DB: mainstay
+          POSTGRES_PASSWORD: secret
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_DATABASE: mainstay
+          MYSQL_ROOT_PASSWORD: secret
+        ports: ['3306:3306']
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 --silent"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DATABASE_URL: ${{ matrix.url }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: '8.4'
+          extensions: pdo_pgsql, pdo_mysql
+          coverage: none
+
+      - uses: ramsey/composer-install@65e4f84970763564f46a70b8a54b90d033b3bdda # 4.0.0
+
+      - name: Sync the schema and load the contract seed
+        run: php contract/php/prepare.php
+
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      # One step, so the server lives exactly as long as the suite needs it.
+      - name: Contract suite
+        run: |
+          php -S 127.0.0.1:8080 contract/php/server.php &
+          trap 'kill $!' EXIT
+          curl -fsS --retry 60 --retry-delay 1 --retry-connrefused http://127.0.0.1:8080/api/mainstay > /dev/null
+          pnpm exec vitest run --config contract/suite/vitest.config.ts
+        env:
+          MAINSTAY_BASE_URL: http://127.0.0.1:8080/api/mainstay
+          MAINSTAY_IGNORE_KEYS: content
+
   # The Rust and Go apps are native and share no code with the PHP package, so
   # each proves itself twice: its own tests, then the black-box suite in
   # contract/ that holds every app to the same API. The job runs inside the

@@ -1,11 +1,10 @@
-# Content model, slice 1
+# Content model, slices 1 and 2b
 
-The language-neutral model of what every Mainstay app serves in slice 1: read-only entries, public
-read, scalar fields only. Read off the PHP package (`packages/cms/src`); citations are `file:line`
+The language-neutral model of what every Mainstay app serves: read-only entries, public read,
+scalar fields only (slice 1), in more than one content locale (slice 2b, "Locales"). Read off the PHP package (`packages/cms/src`); citations are `file:line`
 there. Out of scope and so unspecified: tokens, writes, drafts, relations, media, blocks, rich
-text, globals, taxonomies, locales beyond one, `depth`, `where`, `/schema`, `/path`, MCP. An app
-may ignore a query parameter it does not know (`where`, `locale`, `depth`); the suite never sends
-one.
+text, globals, taxonomies, `depth`, `where`, `/schema`, `/path`, MCP. An app may ignore a query
+parameter it does not know (`where`, `depth`); the suite never sends one.
 
 ## Routes
 
@@ -29,11 +28,11 @@ A type is declared by
   it from the class name with `Str::snake` (`ContentType.php:38-41`).
 - `label`: the singular, human name (`Operations.php:170`, `Navigation.php:158-166`: the class name as a
   headline, so `BlogPost` is "Blog Post"). Declared outright here so no app has to inflect.
-- `fields`: a list of `{name, type, required}` (plus `options` for `select`). A declaration in code
-  may also mark a field localized, which decides its table and nothing a slice-1 response shows.
+- `fields`: a list of `{name, type, required}` (plus `options` for `select`, and `localized: true`
+  for a field that differs between locales, `Field.php:88`). Any field type may be localized.
 
-Every type also has an implicit field `title`, `text`, required, which a declaration does not
-list (`Entry.php:30-31`). Slice 1 has only entry types: `shape` is always `"entry"`.
+Every type also has an implicit field `title`, `text`, required and localized, which a declaration
+does not list (`Entry.php:30-31`). Slice 1 has only entry types: `shape` is always `"entry"`.
 
 A field `name` is camelCase `[a-z][A-Za-z0-9]*`, in Rust and Go at most 63 characters once
 snake_cased. Names are unique within a type and may not be
@@ -109,7 +108,7 @@ Keys, in this order, then the fields in declaration order with `title` first (`P
 
 - `id`: integer, unique within a type, not across types.
 - `type`: the handle.
-- `locale`: the one locale, `en` (`config/mainstay.php:63`), the same on every entry.
+- `locale`: the locale read, `en` or `nl`, see "Locales" (`Payload.php:30`).
 - `uri`: `null`, since no slice-1 type is routed (`Payload.php:31`, `ContentStore.php:1106`).
 - `createdAt`, `updatedAt`: moments, never null for a stored entry (`Payload.php:34-38`).
 - Every field is present, null where optional and unset; none is ever left out.
@@ -117,9 +116,41 @@ Keys, in this order, then the fields in declaration order with `title` first (`P
 JSON key order is not part of the contract. A key not listed here is a failure: the suite compares
 payloads whole.
 
+## Locales
+
+The content locales are `en`, the default, and `nl` (`mainstay.locales`, `config/mainstay.php:63`,
+`Mainstay.php:701`; the first is the default). `?locale=` picks the one both `/entries` routes read
+(`ApiController.php:52`, `59`).
+
+- Absent or empty is `en`. PHP's own default is the application's locale, `App::getLocale()`
+  (`ContentStore.php:1610-1623`), which the reference app sets to `en`; no request header changes it,
+  `Accept-Language` included.
+- The value is trimmed first, as `sort` is (`TrimStrings`, then `ConvertEmptyStringsToNull`,
+  `Foundation/Configuration/Middleware.php:523-524`), so `%20nl%20` and `%C2%A0nl` are `nl` and `%20`
+  alone is `en`.
+- Otherwise it is exactly `en` or `nl`, or a 422: `de`, `EN`, `Nl`, `nl-NL`, `en_US`, `en,nl`, `*`,
+  `0` and `null` are refused. This holds whatever there is to read: an empty type, a page past the
+  last.
+- `/`, `/types` and `/types/{type}` ignore `locale`, unknown values too. A description says nothing
+  about locales: no `localized` key, and labels are not translated.
+
+An entry has one value of each shared field and, per locale it is written in, one value of each
+localized field (`ContentSchema.php:130-150`: two tables, one row per entry and locale). It exists in
+a locale only if it is written in it; it may be written in `nl` and not in `en`. There is no fallback
+(`ContentStore.php:1712-1743`, an inner join on the locale's row):
+
+- A listing holds only the entries written in the locale, and `total` and `lastPage` count only
+  those. A type with none is one empty page.
+- `/entries/{type}/{id}` for an entry not written in the locale is a 404, `en` included.
+- A localized field the translation leaves unset is `null`, whatever another locale holds.
+- `id`, `createdAt`, `updatedAt` and every shared field are the same in every locale. `locale` in the
+  payload is the locale read.
+- Sorting is over the entries of the locale. A localized field sorts by that locale's value, null
+  last, under every rule below; ties still fall to `id`.
+
 ## Listing
 
-`GET /entries/{type}?sort=&page=&perPage=`
+`GET /entries/{type}?sort=&page=&perPage=&locale=`
 
 - `page`: whole number at least 1, default 1 (`ApiController.php:50`, `Operations.php:69-71`).
 - `perPage`: whole number from 1 to 100, default 15 (`ApiController.php:51`,
@@ -139,7 +170,7 @@ payloads whole.
   all four).
 - Response: `{"data":[...],"meta":{"page":int,"perPage":int,"total":int,"lastPage":int}}`
   (`Operations.php:75-78`). `perPage` is the size asked for or defaulted, `total` the entries of the
-  type, `lastPage` is `max(1, ceil(total / perPage))`, so an empty type is one empty page.
+  type in the locale read, `lastPage` is `max(1, ceil(total / perPage))`, so an empty type is one empty page.
 
 ### Sort
 
@@ -199,13 +230,15 @@ non-empty.
 | 404 | `/types/{type}` or `/entries/{type}...` for a handle no type has (`Operations.php:155-164`) |
 | 404 | a `{type}` holding a NUL byte (`%00`, `a%00b`) is a handle no type has, the same refusal and a worded message (`Operations.php:155-164`) |
 | 400 | a path segment that is not valid UTF-8 (`%ff`, `a%ffb`, `%c3`), whichever route: refused before routing by Laravel's `ValidatePathEncoding` (`Http/Middleware/ValidatePathEncoding.php:20-29`). The message is the framework's (`Malformed URL.`) and the suite does not look at it |
-| 404 | `/entries/{type}/{id}` where the type has no entry with that id, including an id that belongs to another type (`Operations.php:81-86`) |
+| 404 | `/entries/{type}/{id}` where the type has no entry with that id in the locale read, including an id that belongs to another type (`Operations.php:81-86`) |
 | 404 | `{id}` is not `[0-9]+`: `abc`, `-1`, `1.5`, `1e2`, `+101` never match the route (`routes/api.php:27`). The message here is the router's and the suite does not look at it |
 | 422 | `page`, `perPage` or `sort` malformed or out of range, as above (`Operations.php:65-71`, `ApiController.php:183`, `ContentStore.php`) |
+| 422 | `locale` that is not a content locale, on either `/entries` route (`ContentStore.php:1610-1623`) |
 
 One fault at a time: where a request has several (an unknown type and `perPage=0`), which status
 wins is unspecified. PHP's own order is parse whole numbers, then the `perPage` cap, then `page`,
-then the type lookup, then `perPage` below 1 and sorting (`Operations.php:65-73`).
+then the type lookup, then `perPage` below 1, the locale and sorting, then the entry
+(`Operations.php:65-73`, `ContentStore.php:142-153`).
 
 Slice 1 has no token and no private type, so no 401 and no 403 (`Operations.php:39`,
 `ApiController.php:130-133`).
@@ -224,6 +257,16 @@ Slice 1 has no token and no private type, so no 401 and no 403 (`Operations.php:
 5. `sort` given as an array (`sort[]=a`) is a 500 in PHP (`ApiController.php:49`); unspecified.
 6. Which of several faults is reported first, as above.
 7. A very large id (past `PHP_INT_MAX`) is a PHP type error; unspecified.
-8. `GET /entries/{type}` reads `where`, `locale` and `depth`; slice 1 apps need not.
+8. `GET /entries/{type}` reads `where` and `depth`; apps need not.
 9. PHP's `input.title` is the class name; here it is the handle in StudlyCase, which is the same
     for every type PHP names after its handle.
+10. `locale` given as an array (`locale[]=nl`) is a 500 in PHP (`ApiController.php:52`); unspecified.
+11. `locale` that is not valid UTF-8 (`%ff`) is a 500 in PHP, as `sort=%ff` is: the refusal repeats
+    the value and cannot be encoded as JSON. A bug rather than a rule; unspecified.
+12. A parameter given twice (`locale=nl&locale=en`): PHP takes the last; unspecified.
+13. Which characters are trimmed from `locale` beyond ASCII whitespace and the two spaces `sort` is
+    tested with: PHP also strips NUL and some invisible characters; unspecified.
+14. The app's own locale as the default: PHP follows `App::getLocale()`, so a host whose middleware
+    sets it reads in that language, and one that is no content locale is a 422 with no `locale`
+    sent. Here the default is the first content locale.
+15. Where each locale is served (`mainstay.locales` bases) shows only in `uri`, which is null here.

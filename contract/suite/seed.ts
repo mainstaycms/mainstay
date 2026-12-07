@@ -6,6 +6,7 @@ export interface FieldDeclaration {
   name: string
   type: FieldType
   required: boolean
+  localized?: boolean
   options?: string[]
 }
 
@@ -15,17 +16,20 @@ export interface TypeDeclaration {
   fields: FieldDeclaration[]
 }
 
+type Values = Record<string, string | number | boolean>
+
+/* An entry as one locale reads it: the shared fields and that locale's, together. */
 export interface SeedEntry {
   id: number
   createdAt: string
   updatedAt: string
-  fields: Record<string, string | number | boolean>
+  fields: Values
 }
 
 interface Seed {
-  locale: string
+  locales: string[]
   types: TypeDeclaration[]
-  entries: Record<string, SeedEntry[]>
+  entries: Record<string, (SeedEntry & { translations: Record<string, Values> })[]>
 }
 
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json }
@@ -33,9 +37,15 @@ export type Payload = Record<string, Json>
 
 const seed: Seed = JSON.parse(readFileSync(new URL('../fixtures/seed.json', import.meta.url), 'utf8'))
 
-export const locale = seed.locale
+export const locales = seed.locales
+export const defaultLocale = locales[0]!
 export const types = seed.types
-export const entriesOf = (handle: string): SeedEntry[] => seed.entries[handle] ?? []
+
+/* The entries written in the locale; there is no fallback, so the others are not there. */
+export const entriesOf = (handle: string, locale = defaultLocale): SeedEntry[] =>
+  (seed.entries[handle] ?? []).flatMap(({ translations, fields, ...entry }) =>
+    translations[locale] ? [{ ...entry, fields: { ...fields, ...translations[locale] } }] : [],
+  )
 
 const titleField: FieldDeclaration = { name: 'title', type: 'text', required: true }
 
@@ -57,7 +67,7 @@ export const withoutIgnoredKeys = <T extends Json>(value: T): T => {
   return Object.fromEntries(kept.map(([key, item]) => [key, withoutIgnoredKeys(item)])) as T
 }
 
-export const payloadOf = (handle: string, entry: SeedEntry): Payload => {
+export const payloadOf = (handle: string, entry: SeedEntry, locale = defaultLocale): Payload => {
   const fields = Object.fromEntries(fieldsOf(typeNamed(handle)).map(({ name }) => [name, entry.fields[name] ?? null]))
   return { id: entry.id, type: handle, locale, uri: null, createdAt: entry.createdAt, updatedAt: entry.updatedAt, ...fields }
 }
@@ -128,7 +138,7 @@ const sortValue = (entry: SeedEntry, key: string, titleOrder?: string[]): SortVa
 
 /* `-key` is descending, an absent value sorts last either way, and what ties
    on every key is left in id order unless id is itself a key. */
-export const sortedEntries = (handle: string, sort: string[], titleOrder?: string[]): SeedEntry[] => {
+export const sortedEntries = (handle: string, sort: string[], titleOrder?: string[], locale = defaultLocale): SeedEntry[] => {
   const keys = sort.map((key) => ({ name: key.replace(/^-/, ''), direction: key.startsWith('-') ? -1 : 1 }))
   const compare = (left: SeedEntry, right: SeedEntry): number => {
     for (const { name, direction } of keys) {
@@ -142,7 +152,7 @@ export const sortedEntries = (handle: string, sort: string[], titleOrder?: strin
     }
     return left.id - right.id
   }
-  return [...entriesOf(handle)].sort(compare)
+  return entriesOf(handle, locale).sort(compare)
 }
 
 export const pageOf = <T>(items: T[], page: number, perPage: number): T[] => items.slice((page - 1) * perPage, page * perPage)

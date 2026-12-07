@@ -10,8 +10,8 @@ export interface Answer {
   body: Json
 }
 
-export const get = async (path: string): Promise<Answer> => {
-  const response = await fetch(baseUrl + path, { headers: { Accept: 'application/json' } })
+export const get = async (path: string, headers: Record<string, string> = {}): Promise<Answer> => {
+  const response = await fetch(baseUrl + path, { headers: { Accept: 'application/json', ...headers } })
   const text = await response.text()
   return { status: response.status, contentType: response.headers.get('content-type') ?? '', body: text === '' ? null : JSON.parse(text) }
 }
