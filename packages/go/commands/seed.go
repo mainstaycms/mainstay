@@ -29,7 +29,7 @@ func (*Seed) Run(ctx context.Context, c *console.Console) error {
 	}
 
 	types := services.From(ctx).Types
-	entries, err := content.ParseSeed(data, types)
+	entries, err := content.ParseSeed(data, services.From(ctx).Locales, types)
 	if err != nil {
 		return err
 	}

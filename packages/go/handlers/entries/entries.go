@@ -22,14 +22,19 @@ func Index(r *web.Request) *web.Response {
 		return web.Abortf(http.StatusUnprocessableEntity, "%s", err)
 	}
 
-	entries, total, err := actions.EntriesPage(r, declared, listing)
+	locale, err := handlers.QueryLocale(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	entries, total, err := actions.EntriesPage(r, declared, locale, listing)
 	if err != nil {
 		return web.Fail(err)
 	}
 
 	payloads := make([]content.Payload, len(entries))
 	for index, entry := range entries {
-		payloads[index] = declared.PayloadOf(entry)
+		payloads[index] = declared.PayloadOf(locale, entry)
 	}
 
 	return web.JSON(map[string]any{"data": payloads, "meta": listing.Meta(total)})
@@ -46,10 +51,15 @@ func Show(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	entry, err := actions.FindEntry(r, declared, id)
+	locale, err := handlers.QueryLocale(r)
 	if err != nil {
 		return web.Fail(err)
 	}
 
-	return web.JSON(declared.PayloadOf(entry))
+	entry, err := actions.FindEntry(r, declared, locale, id)
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	return web.JSON(declared.PayloadOf(locale, entry))
 }

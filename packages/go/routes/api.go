@@ -11,7 +11,7 @@ import (
 )
 
 func API(route *routing.Router, cfg *config.Config) {
-	route = route.Middleware(middleware.RejectSemicolonQuery{})
+	route = route.Middleware(middleware.RejectUnreadableQuery{})
 
 	route.Get("/", about.Show)
 

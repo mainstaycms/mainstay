@@ -5,14 +5,15 @@ import (
 	"testing"
 )
 
+// Localized throughout, so they decode together with the title.
 var everyKind = Type{Handle: "thing", Label: "Thing", Fields: []Field{
-	{Name: "count", Type: Integer, Required: true},
-	{Name: "ratio", Type: Number},
-	{Name: "done", Type: Boolean},
-	{Name: "day", Type: Date},
-	{Name: "at", Type: Moment},
-	{Name: "mood", Type: Select, Options: []string{"calm", "wild"}},
-	{Name: "note", Type: Text},
+	{Name: "count", Type: Integer, Required: true, Localized: true},
+	{Name: "ratio", Type: Number, Localized: true},
+	{Name: "done", Type: Boolean, Localized: true},
+	{Name: "day", Type: Date, Localized: true},
+	{Name: "at", Type: Moment, Localized: true},
+	{Name: "mood", Type: Select, Options: []string{"calm", "wild"}, Localized: true},
+	{Name: "note", Type: Text, Localized: true},
 }}
 
 func valuesOf(t *testing.T, document string) map[string]json.RawMessage {
@@ -28,7 +29,7 @@ func valuesOf(t *testing.T, document string) map[string]json.RawMessage {
 func TestDecodeValuesAcceptsEveryKind(t *testing.T) {
 	values := valuesOf(t, `{"title":"A","count":3,"ratio":1.5,"done":false,"day":"2026-03-02","at":"2026-02-01T08:30:00Z","mood":"calm"}`)
 
-	if _, err := everyKind.DecodeValues(values); err != nil {
+	if _, err := everyKind.DecodeValues(values, true); err != nil {
 		t.Error(err)
 	}
 }
@@ -53,7 +54,7 @@ func TestDecodeValuesRefuses(t *testing.T) {
 
 	for name, document := range refused {
 		t.Run(name, func(t *testing.T) {
-			if _, err := everyKind.DecodeValues(valuesOf(t, document)); err == nil {
+			if _, err := everyKind.DecodeValues(valuesOf(t, document), true); err == nil {
 				t.Error("want an error")
 			}
 		})

@@ -180,10 +180,10 @@ func TestTheSiteDeclaresTheContractTypes(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := content.ParseSeed(data, site.Types); err != nil {
+	if _, err := content.ParseSeed(data, site.Locales, site.Types); err != nil {
 		t.Error(err)
 	}
-	if _, err := content.ParseSeed(data, tests.Types); err == nil {
+	if _, err := content.ParseSeed(data, site.Locales, tests.Types); err == nil {
 		t.Error("want a seed of other types refused")
 	}
 }

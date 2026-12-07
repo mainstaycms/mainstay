@@ -15,7 +15,9 @@ import (
 	"mainstay/services"
 )
 
-// Types are the tests' own, so they hold whatever the site declares.
+// Locales and Types are the tests' own, so they hold whatever the site declares.
+var Locales = content.NewLocales("en", "nl")
+
 var Types = content.NewTypes(
 	content.MustDeclare[Article](),
 	content.MustDeclare[BlogPost](),
@@ -27,9 +29,9 @@ type Article struct {
 	Rating *float64   `json:"rating"`
 	Status string     `json:"status" options:"draft,live"`
 	Done   *bool      `json:"done"`
-	Day    *date.Date `json:"day"`
+	Day    *date.Date `json:"day" cms:"localized"`
 	At     *time.Time `json:"at"`
-	Body   *string    `json:"body" cms:"textarea"`
+	Body   *string    `json:"body" cms:"textarea,localized"`
 }
 
 type BlogPost struct{}
@@ -57,6 +59,7 @@ func New(t testing.TB, with ...laraveltest.Option) *laraveltest.Client {
 
 	client := laraveltest.New(t, options, with...)
 	services.From(client.Context()).Types = Types
+	services.From(client.Context()).Locales = Locales
 
 	return client
 }

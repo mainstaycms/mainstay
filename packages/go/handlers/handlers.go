@@ -20,3 +20,14 @@ func RouteType(r *web.Request) (content.Type, error) {
 
 	return declared, nil
 }
+
+// QueryLocale is the content locale the query asks for, and a 422 for one the
+// site does not have.
+func QueryLocale(r *web.Request) (string, error) {
+	locale, err := services.From(r).Locales.Resolve(r.URL.Query().Get("locale"))
+	if err != nil {
+		return "", web.Errorf(http.StatusUnprocessableEntity, "%s", err)
+	}
+
+	return locale, nil
+}

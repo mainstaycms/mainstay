@@ -2,12 +2,7 @@ package content
 
 import "time"
 
-const (
-	// Entries are served in this one locale, until locales are a slice.
-	DefaultLocale = "en"
-)
-
-// Entry is one stored entry. Values holds its fields by name: a string, int64,
+// Entry is one stored entry as read in one locale. Values holds its fields by name: a string, int64,
 // float64, bool, date.Date or time.Time, and nil where nothing is stored.
 type Entry struct {
 	ID        int64
@@ -19,13 +14,13 @@ type Entry struct {
 // Payload is an entry as the API serves it.
 type Payload map[string]any
 
-// PayloadOf builds the served form of an entry: its envelope, then every field
-// of the type, null where nothing is stored.
-func (t Type) PayloadOf(entry Entry) Payload {
+// PayloadOf builds the served form of an entry read in a locale: its envelope,
+// then every field of the type, null where nothing is stored.
+func (t Type) PayloadOf(locale string, entry Entry) Payload {
 	payload := Payload{
 		"id":        entry.ID,
 		"type":      t.Handle,
-		"locale":    DefaultLocale,
+		"locale":    locale,
 		"uri":       nil,
 		"createdAt": formatMoment(entry.CreatedAt),
 		"updatedAt": formatMoment(entry.UpdatedAt),

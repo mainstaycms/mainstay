@@ -2,19 +2,19 @@ package middleware
 
 import (
 	"net/http"
-	"strings"
+	"net/url"
 
 	"go.laravel.com/web"
 )
 
-// RejectSemicolonQuery refuses a query string with a ';'. net/url drops such a
-// pair silently, so sort=title;drop would read as no sort at all instead of
-// as the unknown key it is.
-type RejectSemicolonQuery struct{}
+// RejectUnreadableQuery refuses a query string net/url cannot read whole: it
+// drops a pair holding a ';' or a bad escape silently, so sort=title;drop or
+// locale=%zz would read as not given instead of as the unknown value it is.
+type RejectUnreadableQuery struct{}
 
-func (RejectSemicolonQuery) Handle(r *web.Request, next web.Next) *web.Response {
-	if strings.Contains(r.URL.RawQuery, ";") {
-		return web.Abortf(http.StatusUnprocessableEntity, "the query string may not contain ';'")
+func (RejectUnreadableQuery) Handle(r *web.Request, next web.Next) *web.Response {
+	if _, err := url.ParseQuery(r.URL.RawQuery); err != nil {
+		return web.Abortf(http.StatusUnprocessableEntity, "the query string may not contain ';' or a malformed escape")
 	}
 
 	return next(r)

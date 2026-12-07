@@ -4,8 +4,10 @@ package actions
 import (
 	"context"
 	"fmt"
+	"maps"
 	"net/http"
 	"reflect"
+	"slices"
 	"strconv"
 	"time"
 
@@ -18,7 +20,7 @@ import (
 
 // LoadSeed replaces every entry of the declared types with the seed's, ids and
 // stamps as given, in one transaction.
-func LoadSeed(ctx context.Context, types content.Types, entries map[string][]content.Entry) error {
+func LoadSeed(ctx context.Context, types content.Types, entries map[string][]content.SeedEntry) error {
 	return db.Transaction(ctx, func(ctx context.Context) error {
 		for _, declared := range types {
 			if err := replaceEntries(ctx, declared, entries[declared.Handle]); err != nil {
@@ -30,7 +32,7 @@ func LoadSeed(ctx context.Context, types content.Types, entries map[string][]con
 	})
 }
 
-func replaceEntries(ctx context.Context, declared content.Type, entries []content.Entry) error {
+func replaceEntries(ctx context.Context, declared content.Type, entries []content.SeedEntry) error {
 	for _, table := range []string{declared.LocalesTable(), declared.Table()} {
 		if _, err := db.Table(table).Delete(ctx); err != nil {
 			return err
@@ -38,20 +40,7 @@ func replaceEntries(ctx context.Context, declared content.Type, entries []conten
 	}
 
 	for _, entry := range entries {
-		shared := db.Values{"id": entry.ID, "created_at": entry.CreatedAt, "updated_at": entry.UpdatedAt}
-		localized := db.Values{"parent_id": entry.ID, "locale": content.DefaultLocale}
-		for _, field := range declared.FieldsWithTitle() {
-			row := shared
-			if field.Localized {
-				row = localized
-			}
-			row[field.Column()] = entry.Values[field.Name]
-		}
-
-		if err := db.Table(declared.Table()).Insert(ctx, shared); err != nil {
-			return fmt.Errorf("entry %d: %w", entry.ID, err)
-		}
-		if err := db.Table(declared.LocalesTable()).Insert(ctx, localized); err != nil {
+		if err := insertEntry(ctx, declared, entry); err != nil {
 			return fmt.Errorf("entry %d: %w", entry.ID, err)
 		}
 	}
@@ -59,28 +48,55 @@ func replaceEntries(ctx context.Context, declared content.Type, entries []conten
 	return nil
 }
 
-// FindEntry answers 404 where the type has no entry with that id.
-func FindEntry(ctx context.Context, declared content.Type, id int64) (content.Entry, error) {
-	entries, err := readEntries(ctx, declared, entriesOf(declared).Where(declared.Table()+".id", "=", id))
+func insertEntry(ctx context.Context, declared content.Type, entry content.SeedEntry) error {
+	shared := db.Values{"id": entry.ID, "created_at": entry.CreatedAt, "updated_at": entry.UpdatedAt}
+	for _, field := range declared.FieldsWithTitle() {
+		if !field.Localized {
+			shared[field.Column()] = entry.Values[field.Name]
+		}
+	}
+	if err := db.Table(declared.Table()).Insert(ctx, shared); err != nil {
+		return err
+	}
+
+	for _, locale := range slices.Sorted(maps.Keys(entry.Translations)) {
+		localized := db.Values{"parent_id": entry.ID, "locale": locale}
+		for _, field := range declared.FieldsWithTitle() {
+			if field.Localized {
+				localized[field.Column()] = entry.Translations[locale][field.Name]
+			}
+		}
+		if err := db.Table(declared.LocalesTable()).Insert(ctx, localized); err != nil {
+			return fmt.Errorf("locale %s: %w", locale, err)
+		}
+	}
+
+	return nil
+}
+
+// FindEntry answers 404 where the type has no entry with that id written in the
+// locale.
+func FindEntry(ctx context.Context, declared content.Type, locale string, id int64) (content.Entry, error) {
+	entries, err := readEntries(ctx, declared, entriesOf(declared, locale).Where(declared.Table()+".id", "=", id))
 	if err != nil {
 		return content.Entry{}, err
 	}
 	if len(entries) == 0 {
-		return content.Entry{}, web.Errorf(http.StatusNotFound, "The type %s has no entry %d.", declared.Handle, id)
+		return content.Entry{}, web.Errorf(http.StatusNotFound, "The type %s has no entry %d in %s.", declared.Handle, id, locale)
 	}
 
 	return entries[0], nil
 }
 
 // EntriesPage returns one page of a type's entries in the listing's order, and
-// how many entries the type has.
-func EntriesPage(ctx context.Context, declared content.Type, listing content.Listing) ([]content.Entry, int, error) {
-	total, err := entriesOf(declared).Count(ctx)
+// how many entries the type has, both of those written in the locale.
+func EntriesPage(ctx context.Context, declared content.Type, locale string, listing content.Listing) ([]content.Entry, int, error) {
+	total, err := entriesOf(declared, locale).Count(ctx)
 	if err != nil {
 		return nil, 0, err
 	}
 
-	page := entriesOf(declared)
+	page := entriesOf(declared, locale)
 	for _, order := range declared.Orders(listing.Sort) {
 		page = orderBy(page, db.From(ctx).Dialect(), order)
 	}
@@ -103,12 +119,12 @@ func orderBy(query *db.Query, dialect db.Dialect, order content.Order) *db.Query
 	return query.OrderByRaw(column + " asc")
 }
 
-func entriesOf(declared content.Type) *db.Query {
+func entriesOf(declared content.Type, locale string) *db.Query {
 	table, locales := declared.Table(), declared.LocalesTable()
 
 	return db.Table(table).
 		Join(locales, locales+".parent_id", "=", table+".id").
-		Where(locales+".locale", "=", content.DefaultLocale)
+		Where(locales+".locale", "=", locale)
 }
 
 // readEntries scans into a struct built from the declaration, so the framework

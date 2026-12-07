@@ -3,6 +3,7 @@ package feature_test
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 	"testing"
 
 	"go.laravel.com/laraveltest"
@@ -15,16 +16,16 @@ import (
 const apiRoot = "/api/mainstay"
 
 const seedDocument = `{
-  "locale": "en",
+  "locales": ["en", "nl"],
   "types": [
     {"handle": "article", "label": "Article", "fields": [
       {"name": "views", "type": "integer", "required": true},
       {"name": "rating", "type": "number", "required": false},
       {"name": "status", "type": "select", "required": true, "options": ["draft", "live"]},
       {"name": "done", "type": "boolean", "required": false},
-      {"name": "day", "type": "date", "required": false},
+      {"name": "day", "type": "date", "required": false, "localized": true},
       {"name": "at", "type": "moment", "required": false},
-      {"name": "body", "type": "textarea", "required": false}
+      {"name": "body", "type": "textarea", "required": false, "localized": true}
     ]},
     {"handle": "blog_post", "label": "Blog Post", "fields": []},
     {"handle": "note", "label": "Note", "fields": []}
@@ -32,14 +33,20 @@ const seedDocument = `{
   "entries": {
     "article": [
       {"id": 101, "createdAt": "2026-01-01T09:00:00Z", "updatedAt": "2026-01-05T12:00:00Z",
-       "fields": {"title": "zed", "views": 5, "status": "live", "rating": 2.5, "done": true, "day": "2026-03-02", "at": "2026-02-01T08:30:00Z", "body": "one\ntwo"}},
+       "fields": {"views": 5, "status": "live", "rating": 2.5, "done": true, "at": "2026-02-01T08:30:00Z"},
+       "translations": {"en": {"title": "zed", "day": "2026-03-02", "body": "one\ntwo"}, "nl": {"title": "aap"}}},
       {"id": 102, "createdAt": "2026-01-01T09:00:00Z", "updatedAt": "2026-01-06T12:00:00Z",
-       "fields": {"title": "mïke", "views": 9, "status": "draft"}},
+       "fields": {"views": 9, "status": "draft"},
+       "translations": {"en": {"title": "mïke"}}},
       {"id": 103, "createdAt": "2026-01-01T09:01:00Z", "updatedAt": "2026-01-07T12:00:00Z",
-       "fields": {"title": "alpha", "views": 5, "status": "live", "rating": 1, "done": false, "day": "2026-03-01", "at": "2026-02-02T08:30:00Z"}}
+       "fields": {"views": 5, "status": "live", "rating": 1, "done": false, "at": "2026-02-02T08:30:00Z"},
+       "translations": {"en": {"title": "alpha", "day": "2026-03-01"}}},
+      {"id": 104, "createdAt": "2026-01-01T09:02:00Z", "updatedAt": "2026-01-08T12:00:00Z",
+       "fields": {"views": 1, "status": "live"},
+       "translations": {"nl": {"title": "noot", "day": "2026-04-01"}}}
     ],
     "blog_post": [
-      {"id": 101, "createdAt": "2026-01-01T09:00:00Z", "updatedAt": "2026-01-01T09:00:00Z", "fields": {"title": "Other"}}
+      {"id": 101, "createdAt": "2026-01-01T09:00:00Z", "updatedAt": "2026-01-01T09:00:00Z", "fields": {}, "translations": {"en": {"title": "Other"}}}
     ]
   }
 }`
@@ -48,7 +55,7 @@ func seededClient(t *testing.T) *laraveltest.Client {
 	t.Helper()
 	client := tests.New(t)
 
-	entries, err := content.ParseSeed([]byte(seedDocument), tests.Types)
+	entries, err := content.ParseSeed([]byte(seedDocument), tests.Locales, tests.Types)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -164,6 +171,51 @@ func TestSortOrdersTextAndPutsNullLast(t *testing.T) {
 		got := titlesOf(t, []byte(body))
 		if fmt.Sprint(got) != fmt.Sprint(want) {
 			t.Errorf("%s: got %v, want %v", query, got, want)
+		}
+	}
+}
+
+func TestALocaleReadsOnlyWhatIsWrittenInItWithoutFallback(t *testing.T) {
+	client := seededClient(t)
+
+	client.GetJSON(apiRoot+"/entries/article?locale=%20nl%20").AssertOK().
+		AssertJSONPath("meta.total", 2).
+		AssertJSONPath("data.0.title", "aap").
+		AssertJSONPath("data.1.id", 104)
+	client.GetJSON(apiRoot+"/entries/article?locale=nl&sort=day").AssertOK().AssertJSONPath("data.0.id", 104)
+	client.GetJSON(apiRoot + "/entries/article/101?locale=nl").AssertOK().AssertExactJSON(map[string]any{
+		"id": 101, "type": "article", "locale": "nl", "uri": nil,
+		"createdAt": "2026-01-01T09:00:00Z", "updatedAt": "2026-01-05T12:00:00Z",
+		"title": "aap", "views": 5, "rating": 2.5, "status": "live",
+		"done": true, "day": nil, "at": "2026-02-01T08:30:00Z", "body": nil,
+	})
+	client.GetJSON(apiRoot + "/entries/article/102?locale=nl").AssertStatus(404)
+	client.GetJSON(apiRoot + "/entries/article/104").AssertStatus(404)
+}
+
+func TestAnUnknownLocaleIsRefusedByEntriesAndIgnoredByTypes(t *testing.T) {
+	client := seededClient(t)
+
+	for _, locale := range []string{"de", "NL", "%ff", "%zz", "nl;en"} {
+		for _, path := range []string{"/entries/note", "/entries/article/101"} {
+			client.GetJSON(apiRoot + path + "?locale=" + locale).AssertStatus(422).AssertExactJSONStructure([]string{"message"})
+		}
+	}
+	client.GetJSON(apiRoot + "/types/note?locale=de").AssertOK()
+}
+
+func TestASeedNamingAnotherLocaleOrMisplacingAFieldIsRefused(t *testing.T) {
+	for name, replacement := range map[string][2]string{
+		"unknown locale":        {`"nl": {"title": "aap"}`, `"de": {"title": "aap"}`},
+		"other locale list":     {`"locales": ["en", "nl"]`, `"locales": ["nl", "en"]`},
+		"shared in translation": {`"nl": {"title": "aap"}`, `"nl": {"title": "aap", "views": 1}`},
+		"localized in fields":   {`"fields": {"views": 9,`, `"fields": {"title": "x", "views": 9,`},
+		"no translation":        {`{"en": {"title": "mïke"}}`, `{}`},
+		"untitled translation":  {`"nl": {"title": "aap"}`, `"nl": {}`},
+	} {
+		broken := strings.Replace(seedDocument, replacement[0], replacement[1], 1)
+		if _, err := content.ParseSeed([]byte(broken), tests.Locales, tests.Types); err == nil {
+			t.Errorf("%s: want an error", name)
 		}
 	}
 }

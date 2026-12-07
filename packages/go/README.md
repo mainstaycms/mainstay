@@ -1,7 +1,7 @@
 # Mainstay, Go
 
-Slice 1 of Mainstay as a native app on [Laravel for Go](https://laravel.com/go/docs): the content
-API of `contract/api.openapi.yaml` (read-only entries, public read, scalar fields), mounted at
+Slices 1 and 2b of Mainstay as a native app on [Laravel for Go](https://laravel.com/go/docs): the content
+API of `contract/api.openapi.yaml` (read-only entries, public read, scalar fields, locales), mounted at
 `/api/mainstay`. It passes the black-box suite in `contract/suite`.
 
 ## Run it
@@ -26,6 +26,12 @@ The contract suite, from the repository root:
 ```
 MAINSTAY_BASE_URL=http://127.0.0.1:8080/api/mainstay pnpm exec vitest run --config contract/suite/vitest.config.ts
 ```
+
+## Locales
+
+The content locales are `site.Locales` in `site/types.go`, the default first: `en` and `nl`.
+`?locale=` picks the one an entry is read in; an entry exists only in the locales it is written in,
+with no fallback.
 
 ## Content types
 
@@ -54,8 +60,8 @@ and localized. A declaration no app could store panics at startup.
 
 A table per type, as in PHP: `<handle>` with `id`, a column per shared field, `created_at` and
 `updated_at`, and `<handle>_locales` with `id`, `parent_id`, `locale` (unique together with
-`parent_id`) and a column per localized field. Columns are the field names in snake_case. The one
-locale is `en`. There are no migrations.
+`parent_id`) and a column per localized field. Columns are the field names in snake_case. There
+are no migrations.
 
 `mainstay:sync` creates the tables and columns the declarations lack. It never drops anything:
 a type or field no longer declared keeps its table or column. Before changing anything it compares
@@ -65,6 +71,6 @@ rows, and a field whose `localized` changed. PostgreSQL and SQLite apply a sync 
 transaction; on MySQL a statement that fails leaves the earlier ones applied, and a half-made table may then need repair by hand.
 
 `mainstay:seed` loads the entries of a seed file, replacing those there, and refuses a file whose
-type list is not the declared one.
+locale or type list is not the declared one.
 
 A sort on a field is unindexed. Text order is the database's collation.

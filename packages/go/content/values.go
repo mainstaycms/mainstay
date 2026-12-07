@@ -22,18 +22,25 @@ const (
 
 var jsonNull = []byte("null")
 
-// DecodeValues checks an entry's JSON fields against its type (no unknown
-// field, every required one set, each of its field's type) and returns them as
-// the values that are stored.
-func (t Type) DecodeValues(raw map[string]json.RawMessage) (map[string]any, error) {
+// DecodeValues checks JSON fields against either the localized or the shared
+// fields of a type (no other field, every required one set, each of its field's
+// type) and returns them as the values that are stored.
+func (t Type) DecodeValues(raw map[string]json.RawMessage, localized bool) (map[string]any, error) {
 	for name := range raw {
-		if _, declared := t.Field(name); !declared {
+		field, declared := t.Field(name)
+		if !declared {
 			return nil, fmt.Errorf("type %s has no field %s", t.Handle, name)
+		}
+		if field.Localized != localized {
+			return nil, fmt.Errorf("type %s field %s: localized is %t", t.Handle, name, field.Localized)
 		}
 	}
 
 	values := map[string]any{}
 	for _, field := range t.FieldsWithTitle() {
+		if field.Localized != localized {
+			continue
+		}
 		value, err := field.decode(raw[field.Name])
 		if err != nil {
 			return nil, fmt.Errorf("type %s field %s: %w", t.Handle, field.Name, err)
