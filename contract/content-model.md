@@ -24,16 +24,19 @@ Every response is JSON with `Content-Type: application/json`. Requests send `Acc
 
 A type is declared by
 
-- `handle`: the name in URLs and in `payload.type`. Lower snake_case, `[a-z][a-z0-9_]*`. PHP derives
+- `handle`: the name in URLs and in `payload.type`. Lower snake_case, `[a-z][a-z0-9_]*`; Rust and Go
+  allow at most 48 characters, so that table and index names fit the databases. PHP derives
   it from the class name with `Str::snake` (`ContentType.php:38-41`).
 - `label`: the singular, human name (`Operations.php:170`, `Navigation.php:158-166`: the class name as a
   headline, so `BlogPost` is "Blog Post"). Declared outright here so no app has to inflect.
-- `fields`: a list of `{name, type, required}` (plus `options` for `select`).
+- `fields`: a list of `{name, type, required}` (plus `options` for `select`). A declaration in code
+  may also mark a field localized, which decides its table and nothing a slice-1 response shows.
 
 Every type also has an implicit field `title`, `text`, required, which a declaration does not
 list (`Entry.php:30-31`). Slice 1 has only entry types: `shape` is always `"entry"`.
 
-A field `name` is camelCase `[a-z][A-Za-z0-9]*`. Names are unique within a type and may not be
+A field `name` is camelCase `[a-z][A-Za-z0-9]*`, in Rust and Go at most 63 characters once
+snake_cased. Names are unique within a type and may not be
 reserved. Reserved (`ContentSchema.php:84-88`, `Schema.php:46-50`, `Payload.php:26-40`), compared after
 snake_casing the name: `id`, `type`, `locale`, `uri`, `created_at`, `updated_at`, `deleted_at`,
 `site_id`, `parent_id`, `owner_id`, `published_by`, `template`, `missing`; and `title` (implicit)
@@ -60,13 +63,15 @@ the listed names, so a type moves between apps.
 | `select` | one of the field's `options`, a string | `{"type":"string","enum":[...options]}` | `Select.php` |
 
 Why this set: each is a single column holding a JSON scalar, needs nothing else to read (no
-second row, no loaded neighbour, no stored tree), and orders totally, so every one can be
+rows of its own, no loaded neighbour, no stored tree), and orders totally, so every one can be
 sorted on. `Number` is two types here because PHP picks integer or float from the property's
 PHP type (`Number.php:77-83`), which a declaration in another language needs said outright.
 `select` is included although slice 1 has no write to validate it against, because a closed list
 of strings is as scalar as text. Left out: `richText`, `content` (documents), `image` (a media
 row), `relation`, `terms` (rows of their own), `blocks` (a stored tree). PHP's JSON-kept fields
 cannot be sorted either way (`ContentStore.php:1946-1948`).
+
+PHP's own `textarea` column holds at most 64 KB on MySQL, so a longer value is unspecified there.
 
 Moments are UTC to the second, `Z`, never an offset and never fractional seconds
 (`Date.php:174-177`). Apps store and compare them as instants. A `date` is a calendar day with no

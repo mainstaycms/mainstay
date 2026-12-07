@@ -255,11 +255,23 @@ jobs:
   # each proves itself twice: its own tests, then the black-box suite in
   # contract/ that holds every app to the same API. The job runs inside the
   # toolchain's official image rather than through a setup action, which is why
-  # Postgres is reached by its service name and publishes no port.
+  # the database servers are reached by their service names and publish no port.
+  # Both run once per database they support; the SQLite leg leaves the two
+  # servers idle. Neither app, nor its framework, supports SQL Server.
   rust:
-    name: Rust
+    name: Rust (${{ matrix.db }})
     runs-on: ubuntu-latest
     container: rust:1.99
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - db: pgsql
+            url: postgres://postgres:secret@postgres:5432/mainstay
+          - db: mysql
+            url: mysql://root:secret@mysql:3306/mainstay
+          - db: sqlite
+            url: sqlite://storage/app/database.sqlite?mode=rwc
     services:
       postgres:
         image: postgres:18
@@ -271,9 +283,21 @@ jobs:
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
+      # Pinged over TCP: the server that initialises the data directory answers
+      # on the socket before anything can reach it from another container.
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_DATABASE: mainstay
+          MYSQL_ROOT_PASSWORD: secret
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 --silent"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
     env:
       APP_ENV: local
-      DATABASE_URL: postgres://postgres:secret@postgres:5432/mainstay
+      DATABASE_URL: ${{ matrix.url }}
     defaults:
       run:
         working-directory: packages/rust
@@ -291,8 +315,10 @@ jobs:
 
       - run: cargo test --locked
 
-      - name: Migrate and load the contract seed
-        run: cargo run --locked -- migrate:fresh --seed
+      - name: Sync the schema and load the contract seed
+        run: |
+          cargo run --locked -- mainstay:sync
+          cargo run --locked -- db:seed
 
       # For the contract suite alone. Node comes first, unlike in the JavaScript
       # job: pnpm's action installs with npm, which these images do not have. So
@@ -318,9 +344,19 @@ jobs:
           MAINSTAY_BASE_URL: http://127.0.0.1:8080/api/mainstay
 
   go:
-    name: Go
+    name: Go (${{ matrix.db }})
     runs-on: ubuntu-latest
     container: golang:1.27
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - db: pgsql
+            url: postgres://postgres:secret@postgres:5432/mainstay
+          - db: mysql
+            url: mysql://root:secret@mysql:3306/mainstay
+          - db: sqlite
+            url: sqlite:storage/database.sqlite
     services:
       postgres:
         image: postgres:18
@@ -332,11 +368,23 @@ jobs:
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
+      # Pinged over TCP: the server that initialises the data directory answers
+      # on the socket before anything can reach it from another container.
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_DATABASE: mainstay
+          MYSQL_ROOT_PASSWORD: secret
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 --silent"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
     env:
       APP_ENV: local
       APP_URL: http://127.0.0.1:8080
       SERVER_PORT: '8080'
-      DATABASE_URL: postgres://postgres:secret@postgres:5432/mainstay
+      DATABASE_URL: ${{ matrix.url }}
     defaults:
       run:
         working-directory: packages/go
@@ -361,9 +409,9 @@ jobs:
       # to read a checkout owned by another user than the container's.
       - run: go build -buildvcs=false -o /tmp/mainstay .
 
-      - name: Migrate and load the contract seed
+      - name: Sync the schema and load the contract seed
         run: |
-          /tmp/mainstay migrate --force
+          /tmp/mainstay mainstay:sync
           /tmp/mainstay mainstay:seed ../../contract/fixtures/seed.json
 
       # For the contract suite alone. Node comes first, unlike in the JavaScript

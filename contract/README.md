@@ -30,9 +30,23 @@ and type descriptions before comparing. The PHP reference sets `content`.
 ## What each app provides
 
 - Serve the API of `content-model.md` under a prefix, with no authentication.
-- Before the suite runs, hold exactly the types and entries of `fixtures/seed.json`, loaded on
-  boot or by a seed command of the app's own. The file holds `locale`, `types` (handle, label,
+- Declare the types of `fixtures/seed.json` in its own code, and create their tables with its
+  `mainstay:sync`.
+- Before the suite runs, hold exactly the entries of `fixtures/seed.json`, loaded on boot or by a
+  seed command of the app's own, which in Rust and Go loads entries only and refuses a file whose
+  types are not the declared ones. The file holds `locale`, `types` (handle, label,
   fields) and `entries` by type handle, each entry with its fixed `id`, `createdAt`, `updatedAt` and
   `fields`. `title` is implicit and is in every entry's `fields`; a field absent from an entry is
   null. Ids and stamps are stored as given, not generated.
 - The port and prefix are the app's own choice; the suite learns them only from `MAINSTAY_BASE_URL`.
+
+## Databases
+
+The Rust and Go apps run on PostgreSQL, MySQL and SQLite, picked by the scheme of `DATABASE_URL`,
+and CI runs their tests and the suite on all three. SQL Server, which PHP supports, is a stated gap:
+neither framework supports it. MariaDB is not tested.
+
+As in PHP, each type has a table `<handle>` and a sibling `<handle>_locales`, unique on
+`(parent_id, locale)`, and `title` is localized. Rust and Go do not create PHP's `site_id`,
+`owner_id`, `published_by`, `template` or `deleted_at` columns. Their `mainstay:sync` creates missing
+tables and columns, drops and retypes nothing, and fails on a column that differs from the declaration.
