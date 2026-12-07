@@ -1,0 +1,17 @@
+import type { Json } from './seed.ts'
+
+const baseUrl = process.env.MAINSTAY_BASE_URL?.replace(/\/+$/, '')
+
+if (!baseUrl) throw new Error('Set MAINSTAY_BASE_URL to the API root of the app under test, for example http://127.0.0.1:8000/api/mainstay')
+
+export interface Answer {
+  status: number
+  contentType: string
+  body: Json
+}
+
+export const get = async (path: string): Promise<Answer> => {
+  const response = await fetch(baseUrl + path, { headers: { Accept: 'application/json' } })
+  const text = await response.text()
+  return { status: response.status, contentType: response.headers.get('content-type') ?? '', body: text === '' ? null : JSON.parse(text) }
+}

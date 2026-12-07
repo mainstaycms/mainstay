@@ -1,0 +1,575 @@
+{
+  "locale": "en",
+  "types": [
+    {
+      "handle": "article",
+      "label": "Article",
+      "fields": [
+        {
+          "name": "slug",
+          "type": "text",
+          "required": true
+        },
+        {
+          "name": "blurb",
+          "type": "text",
+          "required": false
+        },
+        {
+          "name": "body",
+          "type": "textarea",
+          "required": false
+        },
+        {
+          "name": "views",
+          "type": "integer",
+          "required": true
+        },
+        {
+          "name": "rating",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "featured",
+          "type": "boolean",
+          "required": true
+        },
+        {
+          "name": "reviewed",
+          "type": "boolean",
+          "required": false
+        },
+        {
+          "name": "publishedOn",
+          "type": "date",
+          "required": false
+        },
+        {
+          "name": "publishedAt",
+          "type": "moment",
+          "required": false
+        },
+        {
+          "name": "status",
+          "type": "select",
+          "required": true,
+          "options": [
+            "draft",
+            "live",
+            "archived"
+          ]
+        }
+      ]
+    },
+    {
+      "handle": "blog_post",
+      "label": "Blog Post",
+      "fields": [
+        {
+          "name": "slug",
+          "type": "text",
+          "required": true
+        },
+        {
+          "name": "words",
+          "type": "integer",
+          "required": false
+        },
+        {
+          "name": "pinned",
+          "type": "boolean",
+          "required": true
+        }
+      ]
+    },
+    {
+      "handle": "note",
+      "label": "Note",
+      "fields": [
+        {
+          "name": "text",
+          "type": "textarea",
+          "required": false
+        }
+      ]
+    }
+  ],
+  "entries": {
+    "article": [
+      {
+        "id": 101,
+        "createdAt": "2026-01-01T09:00:00Z",
+        "updatedAt": "2026-01-05T12:00:00Z",
+        "fields": {
+          "title": "Alpha",
+          "slug": "maple",
+          "views": 0,
+          "featured": true,
+          "status": "draft",
+          "publishedAt": "2026-02-01T08:30:00Z"
+        }
+      },
+      {
+        "id": 102,
+        "createdAt": "2026-01-01T09:00:00Z",
+        "updatedAt": "2026-01-06T12:00:00Z",
+        "fields": {
+          "title": "beta",
+          "slug": "cedar",
+          "views": 20,
+          "featured": false,
+          "status": "live",
+          "blurb": "willow",
+          "reviewed": false,
+          "body": "Line one\nLine \"two\" with \\ and ünï 1\n",
+          "rating": 1.5,
+          "publishedOn": "2026-03-02"
+        }
+      },
+      {
+        "id": 103,
+        "createdAt": "2026-01-01T09:01:00Z",
+        "updatedAt": "2026-01-07T12:00:00Z",
+        "fields": {
+          "title": "Gamma",
+          "slug": "quartz",
+          "views": 40,
+          "featured": false,
+          "status": "archived",
+          "blurb": "falcon",
+          "reviewed": true,
+          "rating": 3,
+          "publishedOn": "2026-03-03",
+          "publishedAt": "2026-02-03T10:30:00Z"
+        }
+      },
+      {
+        "id": 104,
+        "createdAt": "2026-01-01T09:01:00Z",
+        "updatedAt": "2026-01-08T12:00:00Z",
+        "fields": {
+          "title": "Same title",
+          "slug": "birch",
+          "views": 10,
+          "featured": false,
+          "status": "draft",
+          "rating": 4.5,
+          "publishedOn": "2026-03-04",
+          "publishedAt": "2026-02-04T08:30:00Z"
+        }
+      },
+      {
+        "id": 105,
+        "createdAt": "2026-01-01T09:02:00Z",
+        "updatedAt": "2026-01-05T12:00:00Z",
+        "fields": {
+          "title": "Zoë's café",
+          "slug": "violet",
+          "views": 30,
+          "featured": false,
+          "status": "live",
+          "blurb": "olive",
+          "reviewed": true,
+          "publishedOn": "2026-03-05",
+          "publishedAt": "2026-02-05T09:30:00Z"
+        }
+      },
+      {
+        "id": 106,
+        "createdAt": "2026-01-01T09:02:00Z",
+        "updatedAt": "2026-01-06T12:00:00Z",
+        "fields": {
+          "title": "Éclair",
+          "slug": "ember",
+          "views": 0,
+          "featured": false,
+          "status": "archived",
+          "blurb": "amber",
+          "reviewed": false,
+          "rating": 2.5
+        }
+      },
+      {
+        "id": 107,
+        "createdAt": "2026-01-01T09:03:00Z",
+        "updatedAt": "2026-01-07T12:00:00Z",
+        "fields": {
+          "title": "日本語の記事",
+          "slug": "tundra",
+          "views": 20,
+          "featured": true,
+          "status": "draft",
+          "body": "Line one\nLine \"two\" with \\ and ünï 6\n",
+          "rating": 4,
+          "publishedOn": "2026-03-07",
+          "publishedAt": "2026-02-01T08:30:00Z"
+        }
+      },
+      {
+        "id": 108,
+        "createdAt": "2026-01-01T09:03:00Z",
+        "updatedAt": "2026-01-08T12:00:00Z",
+        "fields": {
+          "title": "emoji 🎉 party",
+          "slug": "anchor",
+          "views": 40,
+          "featured": false,
+          "status": "live",
+          "blurb": "thistle",
+          "reviewed": false,
+          "rating": 0.5,
+          "publishedOn": "2026-03-01",
+          "publishedAt": "2026-02-02T09:30:00Z"
+        }
+      },
+      {
+        "id": 109,
+        "createdAt": "2026-01-01T09:04:00Z",
+        "updatedAt": "2026-01-05T12:00:00Z",
+        "fields": {
+          "title": "Ünïcode",
+          "slug": "kettle",
+          "views": 10,
+          "featured": false,
+          "status": "archived",
+          "blurb": "falcon",
+          "reviewed": true,
+          "publishedOn": "2026-03-02",
+          "publishedAt": "2026-02-03T10:30:00Z"
+        }
+      },
+      {
+        "id": 110,
+        "createdAt": "2026-01-01T09:04:00Z",
+        "updatedAt": "2026-01-06T12:00:00Z",
+        "fields": {
+          "title": "Same title",
+          "slug": "ginger",
+          "views": 30,
+          "featured": false,
+          "status": "draft",
+          "rating": 3.5,
+          "publishedOn": "2026-03-03"
+        }
+      },
+      {
+        "id": 111,
+        "createdAt": "2026-01-01T09:05:00Z",
+        "updatedAt": "2026-01-07T12:00:00Z",
+        "fields": {
+          "title": "delta",
+          "slug": "wisteria",
+          "views": 0,
+          "featured": false,
+          "status": "live",
+          "blurb": "meadow",
+          "reviewed": true,
+          "rating": 0,
+          "publishedAt": "2026-02-05T09:30:00Z"
+        }
+      },
+      {
+        "id": 112,
+        "createdAt": "2026-01-01T09:05:00Z",
+        "updatedAt": "2026-01-08T12:00:00Z",
+        "fields": {
+          "title": "Echo",
+          "slug": "harbor",
+          "views": 20,
+          "featured": false,
+          "status": "archived",
+          "blurb": "cobalt",
+          "reviewed": false,
+          "body": "Line one\nLine \"two\" with \\ and ünï 11\n",
+          "rating": 1.5,
+          "publishedOn": "2026-03-05",
+          "publishedAt": "2026-02-06T10:30:00Z"
+        }
+      },
+      {
+        "id": 113,
+        "createdAt": "2026-01-02T09:06:00Z",
+        "updatedAt": "2026-01-05T12:00:00Z",
+        "fields": {
+          "title": "Same title",
+          "slug": "pebble",
+          "views": 40,
+          "featured": true,
+          "status": "draft",
+          "publishedOn": "2026-03-06",
+          "publishedAt": "2026-02-01T08:30:00Z"
+        }
+      },
+      {
+        "id": 114,
+        "createdAt": "2026-01-02T09:06:00Z",
+        "updatedAt": "2026-01-06T12:00:00Z",
+        "fields": {
+          "title": "foxtrot",
+          "slug": "fjord",
+          "views": 10,
+          "featured": false,
+          "status": "live",
+          "blurb": "sorrel",
+          "reviewed": false,
+          "rating": 4.5,
+          "publishedOn": "2026-03-07"
+        }
+      },
+      {
+        "id": 115,
+        "createdAt": "2026-01-02T09:07:00Z",
+        "updatedAt": "2026-01-07T12:00:00Z",
+        "fields": {
+          "title": "Golf",
+          "slug": "xenon",
+          "views": 30,
+          "featured": false,
+          "status": "archived",
+          "blurb": "basalt",
+          "reviewed": true,
+          "rating": 1,
+          "publishedOn": "2026-03-01",
+          "publishedAt": "2026-02-03T10:30:00Z"
+        }
+      },
+      {
+        "id": 116,
+        "createdAt": "2026-01-02T09:07:00Z",
+        "updatedAt": "2026-01-08T12:00:00Z",
+        "fields": {
+          "title": "hotel",
+          "slug": "juniper",
+          "views": 0,
+          "featured": false,
+          "status": "draft",
+          "rating": 2.5,
+          "publishedAt": "2026-02-04T08:30:00Z"
+        }
+      },
+      {
+        "id": 117,
+        "createdAt": "2026-01-02T09:08:00Z",
+        "updatedAt": "2026-01-05T12:00:00Z",
+        "fields": {
+          "title": "India",
+          "slug": "onyx",
+          "views": 20,
+          "featured": false,
+          "status": "live",
+          "blurb": "olive",
+          "reviewed": true,
+          "body": "Line one\nLine \"two\" with \\ and ünï 16\n",
+          "publishedOn": "2026-03-03",
+          "publishedAt": "2026-02-05T09:30:00Z"
+        }
+      },
+      {
+        "id": 118,
+        "createdAt": "2026-01-02T09:08:00Z",
+        "updatedAt": "2026-01-06T12:00:00Z",
+        "fields": {
+          "title": "Juliet",
+          "slug": "raven",
+          "views": 40,
+          "featured": false,
+          "status": "archived",
+          "blurb": "indigo",
+          "reviewed": false,
+          "rating": 0.5,
+          "publishedOn": "2026-03-04"
+        }
+      },
+      {
+        "id": 119,
+        "createdAt": "2026-01-02T09:09:00Z",
+        "updatedAt": "2026-01-07T12:00:00Z",
+        "fields": {
+          "title": "kilo",
+          "slug": "dune",
+          "views": 10,
+          "featured": true,
+          "status": "draft",
+          "rating": 2,
+          "publishedOn": "2026-03-05",
+          "publishedAt": "2026-02-01T08:30:00Z"
+        }
+      },
+      {
+        "id": 120,
+        "createdAt": "2026-01-02T09:09:00Z",
+        "updatedAt": "2026-01-08T12:00:00Z",
+        "fields": {
+          "title": "Lima",
+          "slug": "walnut",
+          "views": 30,
+          "featured": false,
+          "status": "live",
+          "blurb": "pollen",
+          "reviewed": false,
+          "rating": 3.5,
+          "publishedOn": "2026-03-06",
+          "publishedAt": "2026-02-02T09:30:00Z"
+        }
+      },
+      {
+        "id": 121,
+        "createdAt": "2026-01-02T09:10:00Z",
+        "updatedAt": "2026-01-05T12:00:00Z",
+        "fields": {
+          "title": "Mike",
+          "slug": "ivory",
+          "views": 0,
+          "featured": false,
+          "status": "archived",
+          "blurb": "heather",
+          "reviewed": true,
+          "publishedAt": "2026-02-03T10:30:00Z"
+        }
+      },
+      {
+        "id": 122,
+        "createdAt": "2026-01-02T09:10:00Z",
+        "updatedAt": "2026-01-06T12:00:00Z",
+        "fields": {
+          "title": "November",
+          "slug": "nectar",
+          "views": 20,
+          "featured": false,
+          "status": "draft",
+          "body": "Line one\nLine \"two\" with \\ and ünï 21\n",
+          "rating": 1.5,
+          "publishedOn": "2026-03-01"
+        }
+      },
+      {
+        "id": 123,
+        "createdAt": "2026-01-02T09:11:00Z",
+        "updatedAt": "2026-01-07T12:00:00Z",
+        "fields": {
+          "title": "Oscar",
+          "slug": "alder",
+          "views": 40,
+          "featured": false,
+          "status": "live",
+          "blurb": "russet",
+          "reviewed": true,
+          "rating": 3,
+          "publishedOn": "2026-03-02",
+          "publishedAt": "2026-02-05T09:30:00Z"
+        }
+      },
+      {
+        "id": 124,
+        "createdAt": "2026-01-02T09:11:00Z",
+        "updatedAt": "2026-01-08T12:00:00Z",
+        "fields": {
+          "title": "Papa",
+          "slug": "saffron",
+          "views": 10,
+          "featured": false,
+          "status": "archived",
+          "blurb": "clover",
+          "reviewed": false,
+          "rating": 4.5,
+          "publishedOn": "2026-03-03",
+          "publishedAt": "2026-02-06T10:30:00Z"
+        }
+      },
+      {
+        "id": 125,
+        "createdAt": "2026-01-03T09:12:00Z",
+        "updatedAt": "2026-01-05T12:00:00Z",
+        "fields": {
+          "title": "Quebec",
+          "slug": "lagoon",
+          "views": 30,
+          "featured": true,
+          "status": "draft",
+          "publishedOn": "2026-03-04",
+          "publishedAt": "2026-02-01T08:30:00Z"
+        }
+      },
+      {
+        "id": 126,
+        "createdAt": "2026-01-03T09:12:00Z",
+        "updatedAt": "2026-01-06T12:00:00Z",
+        "fields": {
+          "title": "Romeo",
+          "slug": "umber",
+          "views": 0,
+          "featured": false,
+          "status": "live",
+          "blurb": "nimbus",
+          "reviewed": false,
+          "rating": 2.5
+        }
+      },
+      {
+        "id": 127,
+        "createdAt": "2026-01-03T09:13:00Z",
+        "updatedAt": "2026-01-07T12:00:00Z",
+        "fields": {
+          "title": "Sierra",
+          "slug": "bramble",
+          "views": 20,
+          "featured": false,
+          "status": "archived",
+          "blurb": "gravel",
+          "reviewed": true,
+          "body": "Line one\nLine \"two\" with \\ and ünï 26\n",
+          "rating": 4,
+          "publishedOn": "2026-03-06",
+          "publishedAt": "2026-02-03T10:30:00Z"
+        }
+      }
+    ],
+    "blog_post": [
+      {
+        "id": 1,
+        "createdAt": "2026-01-02T10:00:00Z",
+        "updatedAt": "2026-01-03T10:00:00Z",
+        "fields": {
+          "title": "Hello",
+          "slug": "hello",
+          "pinned": true,
+          "words": 120
+        }
+      },
+      {
+        "id": 2,
+        "createdAt": "2026-01-02T10:01:00Z",
+        "updatedAt": "2026-01-03T10:01:00Z",
+        "fields": {
+          "title": "Grüße aus Köln",
+          "slug": "gruesse",
+          "pinned": false
+        }
+      },
+      {
+        "id": 3,
+        "createdAt": "2026-01-02T10:02:00Z",
+        "updatedAt": "2026-01-03T10:02:00Z",
+        "fields": {
+          "title": "Привет",
+          "slug": "privet",
+          "pinned": false,
+          "words": 45
+        }
+      },
+      {
+        "id": 4,
+        "createdAt": "2026-01-02T10:03:00Z",
+        "updatedAt": "2026-01-03T10:03:00Z",
+        "fields": {
+          "title": "Hello",
+          "slug": "hello-again",
+          "pinned": true,
+          "words": 0
+        }
+      }
+    ],
+    "note": []
+  }
+}

@@ -1,0 +1,148 @@
+import { readFileSync } from 'node:fs'
+
+export type FieldType = 'text' | 'textarea' | 'integer' | 'number' | 'boolean' | 'date' | 'moment' | 'select'
+
+export interface FieldDeclaration {
+  name: string
+  type: FieldType
+  required: boolean
+  options?: string[]
+}
+
+export interface TypeDeclaration {
+  handle: string
+  label: string
+  fields: FieldDeclaration[]
+}
+
+export interface SeedEntry {
+  id: number
+  createdAt: string
+  updatedAt: string
+  fields: Record<string, string | number | boolean>
+}
+
+interface Seed {
+  locale: string
+  types: TypeDeclaration[]
+  entries: Record<string, SeedEntry[]>
+}
+
+export type Json = null | boolean | number | string | Json[] | { [key: string]: Json }
+export type Payload = Record<string, Json>
+
+const seed: Seed = JSON.parse(readFileSync(new URL('../fixtures/seed.json', import.meta.url), 'utf8'))
+
+export const locale = seed.locale
+export const types = seed.types
+export const entriesOf = (handle: string): SeedEntry[] => seed.entries[handle] ?? []
+
+const titleField: FieldDeclaration = { name: 'title', type: 'text', required: true }
+
+const fieldsOf = (type: TypeDeclaration): FieldDeclaration[] => [titleField, ...type.fields]
+
+const typeNamed = (handle: string): TypeDeclaration => {
+  const type = types.find((candidate) => candidate.handle === handle)
+  if (!type) throw new Error(`seed.json declares no type ${handle}`)
+  return type
+}
+
+/* Keys a reference app may carry beyond slice 1, named by MAINSTAY_IGNORE_KEYS. */
+const ignoredKeys = (process.env.MAINSTAY_IGNORE_KEYS ?? '').split(',').filter(Boolean)
+
+export const withoutIgnoredKeys = <T extends Json>(value: T): T => {
+  if (Array.isArray(value)) return value.map((item) => withoutIgnoredKeys(item)) as T
+  if (value === null || typeof value !== 'object') return value
+  const kept = Object.entries(value).filter(([key]) => !ignoredKeys.includes(key))
+  return Object.fromEntries(kept.map(([key, item]) => [key, withoutIgnoredKeys(item)])) as T
+}
+
+export const payloadOf = (handle: string, entry: SeedEntry): Payload => {
+  const fields = Object.fromEntries(fieldsOf(typeNamed(handle)).map(({ name }) => [name, entry.fields[name] ?? null]))
+  return { id: entry.id, type: handle, locale, uri: null, createdAt: entry.createdAt, updatedAt: entry.updatedAt, ...fields }
+}
+
+const studly = (handle: string): string => handle.split('_').map((word) => word[0]!.toUpperCase() + word.slice(1)).join('')
+
+const jsonSchemaOf = ({ type, required, options }: FieldDeclaration): Payload => {
+  const schemas: Record<FieldType, Payload> = {
+    text: { type: 'string', maxLength: 255 },
+    textarea: { type: 'string' },
+    integer: { type: 'integer' },
+    number: { type: 'number' },
+    boolean: { type: 'boolean' },
+    date: { type: 'string', format: 'date' },
+    moment: { type: 'string', format: 'date-time' },
+    select: { type: 'string', enum: options ?? [] },
+  }
+  const schema = { ...schemas[type] }
+  if (required) return schema
+  schema.type = [schema.type as string, 'null']
+  if (schema.enum) schema.enum = [...(schema.enum as string[]), null]
+  return schema
+}
+
+export const descriptionOf = (handle: string): Payload => {
+  const type = typeNamed(handle)
+  const fields = fieldsOf(type)
+  return {
+    handle,
+    label: type.label,
+    shape: 'entry',
+    routed: false,
+    public: true,
+    input: {
+      type: 'object',
+      title: studly(handle),
+      properties: Object.fromEntries(fields.map((field) => [field.name, jsonSchemaOf(field)])),
+      required: fields.map(({ name }) => name).sort(),
+      additionalProperties: false,
+    },
+  }
+}
+
+/* The description with `input.required` sorted, since its order is not part of the contract,
+   and without the keys a reference app may carry beyond slice 1. */
+export const normalizedDescription = (description: Payload): Payload => {
+  const input = description.input as Payload
+  const required = (input.required as string[]).filter((name) => !ignoredKeys.includes(name)).sort()
+  return { ...description, input: { ...input, required } }
+}
+
+type SortValue = string | number | boolean
+
+/* The strings compared here are the seed's lowercase words and fixed-format dates, chosen so that the
+   collations the suite runs on order them as `<` does. Titles are free text: their order is the database's and is passed in. */
+const compareValues = (left: SortValue, right: SortValue): number => {
+  if (typeof left === 'string' && typeof right === 'string') return left < right ? -1 : Number(left > right)
+  return Number(left) - Number(right)
+}
+
+const sortValue = (entry: SeedEntry, key: string, titleOrder?: string[]): SortValue | null => {
+  if (key === 'id') return entry.id
+  if (key === 'createdAt' || key === 'updatedAt') return entry[key]
+  if (key !== 'title') return entry.fields[key] ?? null
+  if (!titleOrder) throw new Error('a sort by title needs the order the database under test gives titles')
+  return titleOrder.indexOf(entry.fields.title as string)
+}
+
+/* `-key` is descending, an absent value sorts last either way, and what ties
+   on every key is left in id order unless id is itself a key. */
+export const sortedEntries = (handle: string, sort: string[], titleOrder?: string[]): SeedEntry[] => {
+  const keys = sort.map((key) => ({ name: key.replace(/^-/, ''), direction: key.startsWith('-') ? -1 : 1 }))
+  const compare = (left: SeedEntry, right: SeedEntry): number => {
+    for (const { name, direction } of keys) {
+      const leftValue = sortValue(left, name, titleOrder)
+      const rightValue = sortValue(right, name, titleOrder)
+      if (leftValue === null && rightValue === null) continue
+      if (leftValue === null) return 1
+      if (rightValue === null) return -1
+      const difference = compareValues(leftValue, rightValue)
+      if (difference !== 0) return difference * direction
+    }
+    return left.id - right.id
+  }
+  return [...entriesOf(handle)].sort(compare)
+}
+
+export const pageOf = <T>(items: T[], page: number, perPage: number): T[] => items.slice((page - 1) * perPage, page * perPage)

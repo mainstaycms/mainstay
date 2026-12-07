@@ -1,0 +1,238 @@
+openapi: 3.1.0
+info:
+  title: Mainstay content API
+  version: 0.1.0
+  description: |
+    What every Mainstay app (PHP, Rust, Go) serves under its API prefix. Extracted from
+    packages/cms/routes/api.php and Mainstay\Http\ApiController; PHP is the reference until the
+    black-box suite exists, then the suite is. Entry and global payloads are shaped per site by
+    GET /schema (JSON Schema 2020-12), so they are open objects here. The prefix below is the
+    default; PHP makes it configurable (MAINSTAY_API_PREFIX). Routes PHP's plugins add under the
+    prefix (the MCP endpoint, form submissions) are not described here. On any route, a path that
+    is not valid UTF-8 is a 400. Refusals are listed on every operation that can
+    return them, which for 422 and 404 is wider than any one route needs.
+servers:
+  - url: /api/mainstay
+security:
+  - bearer: []
+  - {}
+paths:
+  /:
+    get:
+      summary: Name and version of the app.
+      responses:
+        "200":
+          description: "{name: \"mainstay\", version}"
+        "401": { $ref: "#/components/responses/Refusal" }
+  /schema:
+    get:
+      summary: JSON Schema 2020-12 document of everything the caller may read.
+      responses:
+        "401": { $ref: "#/components/responses/Refusal" }
+        "200": { $ref: "#/components/responses/Object" }
+  /types:
+    get:
+      summary: The types the caller may read.
+      responses:
+        "401": { $ref: "#/components/responses/Refusal" }
+        "200":
+          description: "{data: [type description]}"
+  /types/{type}:
+    get:
+      parameters: [{ $ref: "#/components/parameters/Type" }]
+      responses:
+        "401": { $ref: "#/components/responses/Refusal" }
+        "403": { $ref: "#/components/responses/Refusal" }
+        "422": { $ref: "#/components/responses/Refusal" }
+        "200": { $ref: "#/components/responses/Object" }
+        "404": { $ref: "#/components/responses/Refusal" }
+  /path:
+    get:
+      summary: The entry at a uri; PHP without its site plugin finds none.
+      parameters:
+        - { name: uri, in: query, schema: { type: string } }
+        - { $ref: "#/components/parameters/Locale" }
+        - { $ref: "#/components/parameters/Depth" }
+      responses:
+        "401": { $ref: "#/components/responses/Refusal" }
+        "403": { $ref: "#/components/responses/Refusal" }
+        "422": { $ref: "#/components/responses/Refusal" }
+        "200": { $ref: "#/components/responses/Object" }
+        "404": { $ref: "#/components/responses/Refusal" }
+  /entries/{type}:
+    get:
+      summary: A page of entries.
+      parameters:
+        - { $ref: "#/components/parameters/Type" }
+        - name: where
+          in: query
+          description: JSON object of conditions by field, for example {"status":"live","readingMinutes":{">":3}}.
+          schema: { type: string }
+        - { name: sort, in: query, schema: { type: string } }
+        - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+        - { name: perPage, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 15 } }
+        - { $ref: "#/components/parameters/Locale" }
+        - { $ref: "#/components/parameters/Depth" }
+      responses:
+        "401": { $ref: "#/components/responses/Refusal" }
+        "403": { $ref: "#/components/responses/Refusal" }
+        "404": { $ref: "#/components/responses/Refusal" }
+        "200": { $ref: "#/components/responses/Object" }
+        "422": { $ref: "#/components/responses/Refusal" }
+    post:
+      parameters: [{ $ref: "#/components/parameters/Type" }]
+      requestBody: { $ref: "#/components/requestBodies/Write" }
+      responses:
+        "401": { $ref: "#/components/responses/Refusal" }
+        "403": { $ref: "#/components/responses/Refusal" }
+        "404": { $ref: "#/components/responses/Refusal" }
+        "201": { $ref: "#/components/responses/Object" }
+        "422": { $ref: "#/components/responses/Refusal" }
+  /entries/{type}/{id}:
+    parameters:
+      - { $ref: "#/components/parameters/Type" }
+      - { $ref: "#/components/parameters/Id" }
+    get:
+      parameters:
+        - { $ref: "#/components/parameters/Locale" }
+        - { $ref: "#/components/parameters/Depth" }
+      responses:
+        "401": { $ref: "#/components/responses/Refusal" }
+        "403": { $ref: "#/components/responses/Refusal" }
+        "422": { $ref: "#/components/responses/Refusal" }
+        "200": { $ref: "#/components/responses/Object" }
+        "404": { $ref: "#/components/responses/Refusal" }
+    patch:
+      requestBody: { $ref: "#/components/requestBodies/Write" }
+      responses:
+        "401": { $ref: "#/components/responses/Refusal" }
+        "403": { $ref: "#/components/responses/Refusal" }
+        "200": { $ref: "#/components/responses/Object" }
+        "404": { $ref: "#/components/responses/Refusal" }
+        "422": { $ref: "#/components/responses/Refusal" }
+    delete:
+      summary: Trashes the entry.
+      responses:
+        "401": { $ref: "#/components/responses/Refusal" }
+        "403": { $ref: "#/components/responses/Refusal" }
+        "422": { $ref: "#/components/responses/Refusal" }
+        "204": { description: Trashed. }
+        "404": { $ref: "#/components/responses/Refusal" }
+  /globals/{type}:
+    parameters: [{ $ref: "#/components/parameters/Type" }]
+    get:
+      parameters:
+        - { $ref: "#/components/parameters/Locale" }
+        - { $ref: "#/components/parameters/Depth" }
+      responses:
+        "401": { $ref: "#/components/responses/Refusal" }
+        "403": { $ref: "#/components/responses/Refusal" }
+        "422": { $ref: "#/components/responses/Refusal" }
+        "200": { $ref: "#/components/responses/Object" }
+        "404": { $ref: "#/components/responses/Refusal" }
+    put:
+      requestBody: { $ref: "#/components/requestBodies/Write" }
+      responses:
+        "401": { $ref: "#/components/responses/Refusal" }
+        "403": { $ref: "#/components/responses/Refusal" }
+        "404": { $ref: "#/components/responses/Refusal" }
+        "200": { $ref: "#/components/responses/Object" }
+        "422": { $ref: "#/components/responses/Refusal" }
+  /drafts:
+    get:
+      summary: The draft of an entry.
+      parameters:
+        - { name: type, in: query, schema: { type: string } }
+        - { name: entry, in: query, schema: { type: integer } }
+        - { $ref: "#/components/parameters/Locale" }
+      responses:
+        "401": { $ref: "#/components/responses/Refusal" }
+        "403": { $ref: "#/components/responses/Refusal" }
+        "422": { $ref: "#/components/responses/Refusal" }
+        "200": { $ref: "#/components/responses/Object" }
+        "404": { $ref: "#/components/responses/Refusal" }
+    post:
+      summary: Saves a draft; 204 where the draft is left changing nothing.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [data]
+              properties:
+                type: { type: string }
+                data: { type: object }
+                entry: { type: integer }
+                draft: { type: integer }
+                locale: { type: string }
+      responses:
+        "401": { $ref: "#/components/responses/Refusal" }
+        "403": { $ref: "#/components/responses/Refusal" }
+        "404": { $ref: "#/components/responses/Refusal" }
+        "200": { $ref: "#/components/responses/Object" }
+        "204": { description: Nothing changed. }
+        "422": { $ref: "#/components/responses/Refusal" }
+  /drafts/{id}:
+    parameters: [{ $ref: "#/components/parameters/Id" }]
+    get:
+      parameters: [{ $ref: "#/components/parameters/Locale" }]
+      responses:
+        "401": { $ref: "#/components/responses/Refusal" }
+        "403": { $ref: "#/components/responses/Refusal" }
+        "422": { $ref: "#/components/responses/Refusal" }
+        "200": { $ref: "#/components/responses/Object" }
+        "404": { $ref: "#/components/responses/Refusal" }
+    delete:
+      summary: Discards the draft.
+      responses:
+        "401": { $ref: "#/components/responses/Refusal" }
+        "403": { $ref: "#/components/responses/Refusal" }
+        "422": { $ref: "#/components/responses/Refusal" }
+        "204": { description: Discarded. }
+        "404": { $ref: "#/components/responses/Refusal" }
+  /drafts/{id}/publish:
+    post:
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      responses:
+        "401": { $ref: "#/components/responses/Refusal" }
+        "403": { $ref: "#/components/responses/Refusal" }
+        "422": { $ref: "#/components/responses/Refusal" }
+        "200": { $ref: "#/components/responses/Object" }
+        "404": { $ref: "#/components/responses/Refusal" }
+components:
+  securitySchemes:
+    bearer: { type: http, scheme: bearer, description: "Token of the form mst_ plus 48 characters. No token reads as nobody." }
+  parameters:
+    Type: { name: type, in: path, required: true, schema: { type: string } }
+    Id: { name: id, in: path, required: true, schema: { type: integer } }
+    Locale: { name: locale, in: query, schema: { type: string } }
+    Depth: { name: depth, in: query, schema: { type: integer } }
+  requestBodies:
+    Write:
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data]
+            properties:
+              data: { type: object, description: "Keyed by the fields' names; a list is a 422." }
+              locale: { type: string }
+  responses:
+    Object:
+      description: A JSON object.
+      content:
+        application/json:
+          schema: { type: object }
+    Refusal:
+      description: >
+        Every refusal is JSON with a message. 401 (with WWW-Authenticate: Bearer) for nobody refused,
+        403 for a known caller refused, 404 for a missing type, entry or draft, 422 for a failed write
+        or a bad query (a 422 from validation also carries errors).
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [message]
+            properties:
+              message: { type: string }
+              errors: { type: object }
