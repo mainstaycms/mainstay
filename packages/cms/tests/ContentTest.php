@@ -9,6 +9,7 @@ use Illuminate\Auth\GenericUser;
 use Illuminate\Database\QueryException;
 use Illuminate\Database\RecordNotFoundException;
 use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
@@ -404,6 +405,26 @@ class ContentTest extends DatabaseTestCase
         $this->assertSame(4, $page->total());
         $this->assertSame([$early, $undated], $this->ids($page->items()));
         $this->assertInstanceOf(Post::class, $page->items()[0]);
+    }
+
+    #[Test]
+    public function a_page_too_far_for_an_offset_is_empty(): void
+    {
+        $this->insert();
+        $this->insert();
+
+        $assertEmpty = function (LengthAwarePaginator $page): void {
+            $this->assertSame([], $page->items());
+            $this->assertSame(PHP_INT_MAX, $page->currentPage());
+            $this->assertSame(2, $page->total());
+            $this->assertSame(1, $page->lastPage());
+        };
+
+        $assertEmpty(Mainstay::paginate(Post::class, perPage: 100, page: PHP_INT_MAX));
+        $this->assertSame([], Mainstay::paginate(Post::class, perPage: 100, page: intdiv(PHP_INT_MAX, 100) + 2)->items(), 'The first page whose offset overflows.');
+
+        request()->merge(['page' => (string) PHP_INT_MAX]);
+        $assertEmpty(Mainstay::paginate(Post::class));
     }
 
     #[Test]

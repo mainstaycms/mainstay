@@ -12,6 +12,7 @@ use Illuminate\Database\Query\JoinClause;
 use Illuminate\Database\RecordNotFoundException;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Pagination\Paginator;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\DB;
@@ -149,7 +150,16 @@ class ContentStore
         $this->depth($depth);
         $internal = $this->reads($type, $overrideAccess);
 
-        $entries = $this->select($type, $locale, $where, $sort, $internal, $trashed)->paginate($perPage, page: $page);
+        $query = $this->select($type, $locale, $where, $sort, $internal, $trashed);
+        $page = $page ?: Paginator::resolveCurrentPage();
+
+        /* Laravel's offset, (page - 1) * perPage, overflows out here and can
+           come back round to the first entries. */
+        /** @var Collection<int, object> $none */
+        $none = new Collection;
+        $entries = $page > intdiv(PHP_INT_MAX, $perPage)
+            ? new LengthAwarePaginator($none, $query->getCountForPagination(), $perPage, $page, ['path' => Paginator::resolveCurrentPath()])
+            : $query->paginate($perPage, page: $page);
         $this->attach($type, $entries->items(), locale: $locale);
         $loaded = $this->resolve([$type => $entries->items()], $locale, $overrideAccess, $depth);
 
