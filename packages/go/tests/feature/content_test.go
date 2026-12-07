@@ -1,0 +1,204 @@
+package feature_test
+
+import (
+	"encoding/json"
+	"fmt"
+	"testing"
+
+	"go.laravel.com/laraveltest"
+
+	"mainstay/actions"
+	"mainstay/content"
+	"mainstay/tests"
+)
+
+const apiRoot = "/api/mainstay"
+
+const seedDocument = `{
+  "locale": "en",
+  "types": [
+    {"handle": "article", "label": "Article", "fields": [
+      {"name": "views", "type": "integer", "required": true},
+      {"name": "rating", "type": "number", "required": false},
+      {"name": "status", "type": "select", "required": true, "options": ["draft", "live"]}
+    ]},
+    {"handle": "blog_post", "label": "Blog Post", "fields": []},
+    {"handle": "note", "label": "Note", "fields": []}
+  ],
+  "entries": {
+    "article": [
+      {"id": 101, "createdAt": "2026-01-01T09:00:00Z", "updatedAt": "2026-01-05T12:00:00Z",
+       "fields": {"title": "zed", "views": 5, "status": "live", "rating": 2.5}},
+      {"id": 102, "createdAt": "2026-01-01T09:00:00Z", "updatedAt": "2026-01-06T12:00:00Z",
+       "fields": {"title": "mïke", "views": 9, "status": "draft"}},
+      {"id": 103, "createdAt": "2026-01-01T09:01:00Z", "updatedAt": "2026-01-07T12:00:00Z",
+       "fields": {"title": "alpha", "views": 5, "status": "live", "rating": 1}}
+    ],
+    "blog_post": [
+      {"id": 101, "createdAt": "2026-01-01T09:00:00Z", "updatedAt": "2026-01-01T09:00:00Z", "fields": {"title": "Other"}}
+    ]
+  }
+}`
+
+func seededClient(t *testing.T) *laraveltest.Client {
+	t.Helper()
+	client := tests.New(t)
+
+	seed, err := content.ParseSeed([]byte(seedDocument))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := actions.LoadSeed(client.Context(), seed); err != nil {
+		t.Fatal(err)
+	}
+
+	return client
+}
+
+func titlesOf(t *testing.T, body []byte) []string {
+	t.Helper()
+	var listing struct {
+		Data []struct{ Title string }
+	}
+	if err := json.Unmarshal(body, &listing); err != nil {
+		t.Fatal(err)
+	}
+
+	titles := make([]string, len(listing.Data))
+	for index, entry := range listing.Data {
+		titles[index] = entry.Title
+	}
+
+	return titles
+}
+
+func TestTheRootNamesTheApp(t *testing.T) {
+	tests.New(t).GetJSON(apiRoot).AssertOK().AssertExactJSON(map[string]string{"name": "mainstay", "version": "0.1.0"})
+}
+
+func TestTypesAreListedInDeclarationOrder(t *testing.T) {
+	client := seededClient(t)
+
+	client.GetJSON(apiRoot+"/types").AssertOK().
+		AssertJSONCount("data", 3).
+		AssertJSONPath("data.0.handle", "article").
+		AssertJSONPath("data.1.input.title", "BlogPost").
+		AssertJSONPath("data.0.input.properties.rating.type", []any{"number", "null"})
+}
+
+func TestATypeIsDescribedAndAnUnknownOneRefused(t *testing.T) {
+	client := seededClient(t)
+
+	client.GetJSON(apiRoot+"/types/note").AssertOK().AssertJSONPath("label", "Note")
+	client.GetJSON(apiRoot + "/types/nope").AssertStatus(404).AssertJSONStructure([]string{"message"})
+	client.GetJSON(apiRoot + "/types/%00").AssertStatus(404)
+	client.GetJSON(apiRoot + "/entries/a%00b").AssertStatus(404)
+}
+
+func TestAnEntryHasEveryFieldNullWhereUnset(t *testing.T) {
+	client := seededClient(t)
+
+	client.GetJSON(apiRoot + "/entries/article/102").AssertOK().AssertExactJSON(map[string]any{
+		"id": 102, "type": "article", "locale": "en", "uri": nil,
+		"createdAt": "2026-01-01T09:00:00Z", "updatedAt": "2026-01-06T12:00:00Z",
+		"title": "mïke", "views": 9, "rating": nil, "status": "draft",
+	})
+}
+
+func TestAnEntryOfAnotherTypeOrAMalformedIDIsNotFound(t *testing.T) {
+	client := seededClient(t)
+
+	client.GetJSON(apiRoot + "/entries/note/101").AssertStatus(404)
+	client.GetJSON(apiRoot + "/entries/article/999").AssertStatus(404)
+	client.GetJSON(apiRoot + "/entries/article/1.5").AssertStatus(404)
+	client.GetJSON(apiRoot + "/entries/article/99999999999999999999").AssertStatus(404)
+}
+
+func TestListingPagesInIDOrderByDefault(t *testing.T) {
+	client := seededClient(t)
+
+	client.GetJSON(apiRoot+"/entries/article?perPage=2&page=2").AssertOK().
+		AssertJSONPath("meta", map[string]any{"page": 2, "perPage": 2, "total": 3, "lastPage": 2}).
+		AssertJSONCount("data", 1).
+		AssertJSONPath("data.0.id", 103)
+}
+
+func TestAnEmptyTypeIsOneEmptyPage(t *testing.T) {
+	client := seededClient(t)
+
+	client.GetJSON(apiRoot+"/entries/note").AssertOK().
+		AssertJSONCount("data", 0).
+		AssertJSONPath("meta.lastPage", 1)
+}
+
+func TestSortOrdersTextAndPutsNullLast(t *testing.T) {
+	client := seededClient(t)
+
+	for query, want := range map[string][]string{
+		"sort=title":         {"alpha", "mïke", "zed"},
+		"sort=-title":        {"zed", "mïke", "alpha"},
+		"sort=rating":        {"alpha", "zed", "mïke"},
+		"sort=-rating":       {"zed", "alpha", "mïke"},
+		"sort=views,title":   {"alpha", "zed", "mïke"},
+		"sort=views,-title":  {"zed", "alpha", "mïke"},
+		"sort=-id":           {"alpha", "mïke", "zed"},
+		"sort=-createdAt":    {"alpha", "zed", "mïke"},
+		"sort=%20-views%20,": {"mïke", "zed", "alpha"},
+	} {
+		body := client.GetJSON(fmt.Sprintf("%s/entries/article?%s", apiRoot, query)).AssertOK().Body
+		got := titlesOf(t, []byte(body))
+		if fmt.Sprint(got) != fmt.Sprint(want) {
+			t.Errorf("%s: got %v, want %v", query, got, want)
+		}
+	}
+}
+
+func TestMalformedListingParametersAreRefused(t *testing.T) {
+	client := seededClient(t)
+
+	for _, query := range []string{"page=0", "page=abc", "perPage=101", "perPage=1.5", "sort=nope", "sort=-", "sort=title,-title", "sort=uri"} {
+		client.GetJSON(apiRoot + "/entries/article?" + query).AssertStatus(422).AssertExactJSONStructure([]string{"message"})
+	}
+}
+
+func TestASemicolonInTheQueryIsTakenAsGiven(t *testing.T) {
+	client := seededClient(t)
+
+	for _, query := range []string{"sort=title;drop", "perPage=10;5", "page=1;title"} {
+		client.GetJSON(apiRoot + "/entries/article?" + query).AssertStatus(422).AssertExactJSONStructure([]string{"message"})
+	}
+}
+
+func TestAPageFarPastTheLastIsEmptyAndKeepsItsNumber(t *testing.T) {
+	client := seededClient(t)
+
+	client.GetJSON(apiRoot+"/entries/article?page=9223372036854775807&perPage=100").AssertOK().
+		AssertJSONCount("data", 0).
+		AssertJSONPath("meta.lastPage", 1)
+}
+
+func TestATypeHandleWithANulByteIsNotFound(t *testing.T) {
+	client := seededClient(t)
+
+	for _, handle := range []string{"%00", "article%00"} {
+		client.GetJSON(apiRoot + "/entries/" + handle).AssertStatus(404)
+		client.GetJSON(apiRoot + "/types/" + handle).AssertStatus(404)
+	}
+}
+
+func TestAPathSegmentOfInvalidUTF8IsMalformed(t *testing.T) {
+	client := seededClient(t)
+
+	for _, path := range []string{"/entries/%FF", "/entries/a%FFb/101", "/entries/%C3", "/types/%C3%28"} {
+		client.GetJSON(apiRoot + path).AssertStatus(400).AssertExactJSONStructure([]string{"message"})
+	}
+}
+
+func TestAMalformedPathIsRefusedBeforeRouting(t *testing.T) {
+	client := tests.New(t)
+
+	for _, path := range []string{"/entries/article/%ff", "/%ff", "/nope/%ff"} {
+		client.Get(apiRoot + path).AssertStatus(400).AssertExactJSON(map[string]string{"message": "Malformed URL."})
+	}
+	client.Get("/%ff").AssertStatus(400)
+}
