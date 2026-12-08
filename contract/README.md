@@ -6,7 +6,8 @@ every app passes the same black-box suite over HTTP.
 - `api.openapi.yaml`: the content API's routes, parameters and refusals, extracted from the PHP
   package. PHP is the reference until the suite is complete, then the suite is.
 - `content-model.md`: the content model so far (read-only entries, scalar fields, locales,
-  tokens and who may read what), with the PHP source of each rule and the PHP behaviour not copied.
+  tokens and who may read what, `where` filtering), with the PHP source of each rule and the PHP
+  behaviour not copied.
 - `fixtures/seed.json`: the types, entries, roles, accounts and tokens every app serves for the suite.
 - `suite/`: the black-box suite (vitest, TypeScript, no dependency beyond the repo's vitest).
 - `php/`: the PHP reference app: the fixture types, the seed loader, a server and its `artisan`.

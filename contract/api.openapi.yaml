@@ -65,7 +65,13 @@ paths:
         - { $ref: "#/components/parameters/Type" }
         - name: where
           in: query
-          description: JSON object of conditions by field, for example {"status":"live","readingMinutes":{">":3}}.
+          description: >
+            A JSON object of conditions by key (a field the caller may see, id, createdAt, updatedAt), all of
+            which must hold, for example {"status":"live","views":{">":10,"<":40}}. A bare value means =;
+            the operators are =, !=, <, <=, >, >=, in and not_in (the last two take an array). Absent or
+            empty is no condition. Malformed JSON, a non-object, an unknown or hidden key, an unknown
+            operator, a list where one value belongs and null with an ordering operator are a 422. Null,
+            date and moment rules: content-model.md, "Where".
           schema: { type: string }
         - { name: sort, in: query, schema: { type: string } }
         - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }

@@ -1,11 +1,11 @@
-# Content model, slices 1, 2b and 3
+# Content model, slices 1, 2b, 3 and 4
 
 The language-neutral model of what every Mainstay app serves: read-only entries,
 scalar fields only (slice 1), in more than one content locale (slice 2b, "Locales"), to nobody or to
-an API token (slice 3, "Access"). Read off the PHP package (`packages/cms/src`); citations are `file:line`
-there. Out of scope and so unspecified: writes, login, admin screens, drafts, relations, media, blocks, rich
-text, globals, taxonomies, `depth`, `where`, `/schema`, `/path`, MCP. An app may ignore a query
-parameter it does not know (`where`, `depth`); the suite never sends one.
+an API token (slice 3, "Access"), filtered by `where` (slice 4, "Where"). Read off the PHP package
+(`packages/cms/src`); citations are `file:line` there. Out of scope and so unspecified: writes, login,
+admin screens, drafts, relations, media, blocks, rich text, globals, taxonomies, `depth`, `/schema`,
+`/path`, MCP. An app may ignore a query parameter it does not know (`depth`); the suite never sends one.
 
 ## Routes
 
@@ -158,7 +158,9 @@ a locale only if it is written in it; it may be written in `nl` and not in `en`.
 
 ## Listing
 
-`GET /entries/{type}?sort=&page=&perPage=&locale=`
+`GET /entries/{type}?where=&sort=&page=&perPage=&locale=`
+
+`where` is under "Where" below.
 
 - `page`: whole number at least 1, default 1 (`ApiController.php:50`, `Operations.php:69-71`).
 - `perPage`: whole number from 1 to 100, default 15 (`ApiController.php:51`,
@@ -226,6 +228,161 @@ What holds on every database:
 The suite asserts a particular order between two strings only for values of its own seed, chosen to
 sort alike under the collations it has been run on. Plain ASCII words are no guarantee: Lithuanian
 sorts `y` between `i` and `j`, Estonian sorts `z` between `s` and `t`.
+
+### Where
+
+`where` narrows a listing to the entries that meet conditions on their fields and stamps
+(`ApiController.php:41-48`, `158-171`; `ContentStore.php:1684-1686`, `1770-1814`, `1869-1891`,
+`1926-1996`). Example, URL-encoded in a real request:
+
+```
+where={"status":"live","views":{">":10,"<":40},"rating":{"in":[1.5,null]}}
+```
+
+**The value.** After URL decoding, a JSON text (RFC 8259). Its ends are stripped as `sort`'s are;
+absent, empty or only whitespace is no condition. Otherwise it is a JSON object, `{}` included
+(no condition), or a 422: invalid JSON (a lone surrogate escape `"\ud800"` included), a string, a
+number, `true`, `null`, an array, `[]` included. A member name repeated in one object is
+unspecified. Each member names a key and its condition; an entry is
+listed only if it meets **every** condition of **every** key (AND). There is no OR across keys.
+
+**Keys** are what `sort` takes, without `-`: a field the caller may see (`title` included), `id`,
+`createdAt`, `updatedAt`, spelled exactly (`ContentStore.php:1926-1951`). Anything else is a 422: a
+name no field has, another case (`Title`), snake case (`published_at`), another type's field,
+`type`, `locale`, `uri`, `content`, and an internal field the caller may not see ("Access").
+
+**Conditions.** A condition is one of:
+
+- a value: `{"status":"live"}` is shorthand for `{"status":{"=":"live"}}`;
+- an object of one or more operators, each with its operand, all of which must hold:
+  `{"views":{">":10,"<":40}}` is `10 < views < 40`.
+
+| Operator | Operand | Matches an entry whose value |
+| --- | --- | --- |
+| `=` | one value | equals it |
+| `!=` | one value | is not null and does not equal it |
+| `<` `<=` `>` `>=` | one value, not null | is not null and compares so with it |
+| `in` | JSON array of values | equals one of them |
+| `not_in` | JSON array of values | is not null and equals none of them |
+
+Operator names are exact: `IN`, `==`, `<>`, `like`, `eq` and `""` are 422s
+(`ContentStore.php:67`, `1787-1789`). Also a 422 (`ContentStore.php:1776-1778`, `1885-1891`):
+
+- a JSON array as the condition (`{"views":[20]}`, `{"views":[]}`): write `{"in":[...]}`;
+- an empty object as the condition (`{"views":{}}`);
+- an array or object where one value belongs: the operand of `=`, `!=` or an ordering operator, or an
+  element of `in`'s or `not_in`'s list (`{"views":{"=":[20]}}`, `{"views":{"in":[[20]]}}`).
+
+**Values.** A value has the JSON type of its key, or it is a 422 (PHP is more lenient, see "PHP
+behaviour not copied"):
+
+| Key | Value |
+| --- | --- |
+| `integer` field, `id` | a JSON number with a whole value (`20`, `20.0`, `2e1`) |
+| `number` field | any JSON number |
+| `boolean` field | `true` or `false` |
+| `text`, `textarea`, `select` field, `title` | a string |
+| `date` field | a string, `YYYY-MM-DD` or an RFC 3339 date-time |
+| `moment` field, `createdAt`, `updatedAt` | a string, `YYYY-MM-DD` or an RFC 3339 date-time |
+
+and `null` wherever a value goes, under "Null" below. Unspecified: on an `integer` field a whole number
+outside the signed 32-bit range, which is what PHP's column holds (`Number.php:50-53`, Laravel's
+`integer`); on `id` one outside the signed 64-bit range; on an `integer` field or `id` one past ±2^53
+written with a point or an exponent; and anywhere a number that is no finite double (`1e400`).
+
+Whether a number on an `integer` field or `id` is whole is judged on the value as written, not on the
+double nearest it, for every operator and inside `in` and `not_in`: `20.0`, `2e1`, `200e-1`, `-0.0`
+and `0e0` are whole, while `20.0000000000000000001` and `1e-400` are 422s.
+
+A string value that is not blank ("Null" below) and holds a NUL character is a 422.
+
+**Limits.** The Rust and Go apps refuse with a 422:
+
+- a `where` longer than 16384 bytes, counted after URL decoding and stripping its ends;
+- more than 100 conditions, a condition being one operator on one key (`{"views":{">":1,"<":9}}` is
+  two, an `in` list one);
+- more than 1000 values in total: the elements of every list and every single value, nulls included.
+
+**Dates and moments.** Two forms only:
+
+- `YYYY-MM-DD`: a real calendar day; `2026-02-30` and `2026-3-5` are 422s.
+- RFC 3339 date-time: `YYYY-MM-DDTHH:MM:SS`, optionally `.` and one or more digits, then `Z` or an
+  offset `+HH:MM` / `-HH:MM` (hours 00-23). `2026-02-01 08:30:00` (a space, no zone),
+  `2026-02-01T08:30:00` (no zone) and `2026-02-01T08:30:00+25:00` are 422s. The suite sends `T` and
+  `Z` upper case; lower case, which RFC 3339 permits, is unspecified. So are a year below 1000 (MySQL's
+  `DATE` range starts there) and a leap second, `:60`.
+
+What each form means:
+
+- On a `date` field, a day, compared by day. `YYYY-MM-DD` is that day. A date-time is the date it
+  is written with: the time and the offset are dropped, never applied, so
+  `2026-03-05T23:30:00-05:00` and `2026-03-05T00:30:00+02:00` are both `2026-03-05`
+  (`Date.php:136-143`, the day of a parse that keeps its offset).
+- On a `moment` field, `createdAt` and `updatedAt`, an instant, compared as instants. A date-time is
+  the instant it names, offset applied: `2026-02-01T09:30:00+01:00` is `2026-02-01T08:30:00Z`.
+  `YYYY-MM-DD` is midnight UTC that day, `T00:00:00Z`, so `{"publishedAt":{">=":"2026-02-05"}}`
+  is every moment on or after that UTC day. Fractional seconds are compared exactly: stored moments
+  are whole seconds, so `{"=":"2026-02-01T08:30:00.5Z"}` matches nothing and
+  `{"<":"2026-02-01T08:30:00.5Z"}` includes `08:30:00Z`.
+
+**Comparing.** Integers, numbers and `id` numerically, an integer against a number too (`rating = 3`
+matches `3` stored as a number). On a `number` field a whole number written without point or exponent
+compares exactly with the stored double, for every operator and inside `in` and `not_in`, over the
+signed and unsigned 64-bit ranges: with `9007199254740992` stored, `9007199254740993` is greater, not
+equal. A number written with a point or exponent is read as the nearest double. A whole number past
+64 bits is unspecified, but never a 500. Booleans: `false < true`. Dates by day, moments and stamps by
+instant. Text (`title`, `text`, `textarea`, `select`) is compared in the database under its collation,
+as it is sorted ("Text order is the database's"), and that holds for `=`, `!=`, `in` and `not_in`
+too: whether `"Maple"` equals `"maple"`, `"Eclair"` equals `"Éclair"` or `"maple "` equals `"maple"`
+is unspecified (PHP on MySQL: yes to all three; on SQLite and PostgreSQL: no). An identical string is
+always equal, and a value is never equal to one the collation holds different. A `select` takes any
+string; one that is no option is a string no entry holds.
+
+**Null.** A field that is null meets no comparison with a value: not `=`, not `!=`, not an ordering
+operator, not `in`, not `not_in` (`ContentStore.php:1806-1814`). So `{"reviewed":{"!=":true}}`
+lists the entries reviewed `false`, not those with no answer, and `{"rating":{"not_in":[1.5]}}`
+leaves out the entries with no rating. To ask about null, name it:
+
+- `{"=":null}` is "is null", `{"!=":null}` is "is not null".
+- A `null` in `in`'s list adds "or is null"; in `not_in`'s, "and is not null"
+  (`ContentStore.php:1869-1883`). So `{"rating":{"in":[1.5,null]}}` is a rating of 1.5 or none.
+- `{"in":[]}` matches nothing; `{"not_in":[]}` matches every entry, null ones included.
+- `null` with `<`, `<=`, `>` or `>=` is a 422, judged on the value as sent, whatever the field
+  (`ContentStore.php:1797-1803`).
+
+A required field is never null, and `null` asks for what a write that left it unset stores, its
+empty value (`ContentStore.php:1964-1996`, `Field.php:367-374`): `false` for a boolean, `0` for an
+integer or number, `""` for `text`, `textarea` and `title`. So on a required field
+`{"featured":null}` lists the entries featured `false`, `{"views":null}` those with 0 views,
+`{"views":{"!=":null}}` those with any other number, and `{"featured":{"in":[true,null]}}` all of
+them. A required `date`, `moment` or `select` has no empty value, and neither have `id`, `createdAt`
+and `updatedAt`: there `null` stays null, which no entry holds (`=` and `in` match nothing by it,
+`!=` everything).
+
+A blank string, empty or only space, tab, line feed, carriage return, NUL or vertical tab (PHP's
+`trim`), means on a `text`, `textarea` or `select` field what a stored one reads as ("Required and
+optional"): `null` where the field is optional, so `{"blurb":""}` lists the entries with no blurb
+and `{"blurb":{"<":""}}` is the 422 of an ordering operator against null; and `""` on a required
+`text`, `textarea` or `title`, which no entry holds. On a required `select` it is unspecified (PHP:
+422).
+
+**With the rest of the listing.** Conditions choose the entries; `sort`, `page` and `perPage` then
+apply to those alone. `total` and `lastPage` count only the entries that match, so a `where` nothing
+meets is one empty page. `locale` decides which entries there are and which value a localized field
+compares: an entry not written in the locale is never listed, and a localized field its translation
+leaves unset is null whatever another locale holds.
+
+**Access.** An internal field the caller may not see is refused exactly as a key no field has: the
+same 422, with a message that differs only in the name (`ContentStore.php:1935-1938`). A token that
+is not stored is a 401 whatever `where` holds, and nobody is answered 401 on a private type before
+any key or condition is looked at, so a private type's fields cannot be probed through `where`.
+Whether nobody sending a private type a `where` that is not JSON or not an object gets 401 or 422
+is unspecified (PHP: 422, as it parses `where` before it looks at the type).
+
+**Order of checks.** One fault at a time, as under "Refusals": among several faults in one `where`, or
+a `where` fault beside a bad `sort`, which is reported is unspecified. PHP's order: the JSON, the
+object, then key by key in the order written (key, list, operator by operator: name, null with an
+ordering operator, list, value), then `sort`.
 
 ## Access
 
@@ -357,10 +514,11 @@ non-empty.
 | 404 | `{id}` is not `[0-9]+`: `abc`, `-1`, `1.5`, `1e2`, `+101` never match the route (`routes/api.php:27`). The message here is the router's and the suite does not look at it |
 | 422 | `page`, `perPage` or `sort` malformed or out of range, as above (`Operations.php:65-71`, `ApiController.php:183`, `ContentStore.php`) |
 | 422 | `locale` that is not a content locale, on either `/entries` route (`ContentStore.php:1610-1623`) |
+| 422 | `where` that is not JSON or not an object, or that names a key, operator or value the listing does not take, as under "Where" |
 
 One fault at a time: where a request has several (an unknown type and `perPage=0`), which status
-wins is unspecified. PHP's own order is parse whole numbers, then the `perPage` cap, then `page`,
-then the type lookup, then `perPage` below 1, the locale and sorting, then the entry
+wins is unspecified. PHP's own order is parse `where` as JSON and whole numbers, then the `perPage` cap, then `page`,
+then the type lookup, then `perPage` below 1, the locale, `where` and sorting, then the entry
 (`Operations.php:65-73`, `ContentStore.php:142-153`).
 
 There is no 403 on any read route ("Access").
@@ -379,7 +537,7 @@ There is no 403 on any read route ("Access").
 5. `sort` given as an array (`sort[]=a`) is a 500 in PHP (`ApiController.php:49`); unspecified.
 6. Which of several faults is reported first, as above.
 7. A very large id (past `PHP_INT_MAX`) is a PHP type error; unspecified.
-8. `GET /entries/{type}` reads `where` and `depth`; apps need not.
+8. `GET /entries/{type}` reads `depth`; apps need not.
 9. PHP's `input.title` is the class name; here it is the handle in StudlyCase, which is the same
     for every type PHP names after its handle.
 10. `locale` given as an array (`locale[]=nl`) is a 500 in PHP (`ApiController.php:52`); unspecified.
@@ -400,7 +558,49 @@ There is no 403 on any read route ("Access").
     nobody unless the secret is a stored one.
 18. On MySQL, PHP's `mainstay:token` finds an account by an email spelled with other accents
     (`ádmin@example.test` mints for `admin@example.test`). An app must refuse it.
-18. Two `Authorization` headers: unspecified.
-19. `OPTIONS` is answered 200 by the framework without looking at the token; CORS is unspecified.
-20. `where` and `depth` of a private type are judged partly before the 401 (not-JSON `where` and a
-    `depth` too deep are 422 to nobody). Neither is in the contract.
+19. Two `Authorization` headers: unspecified.
+20. `OPTIONS` is answered 200 by the framework without looking at the token; CORS is unspecified.
+21. `depth` of a private type is judged before the 401 (a `depth` too deep is 422 to nobody). It is
+    not in the contract. For `where`, see "Where", "Order of checks".
+22. `where` values of the wrong JSON type are cast to the field's kind rather than refused: `"20"` and
+    `true` for an integer or `id` (`true` is 1), `0` and the strings `"no"`, `"off"`, `"f"` for a
+    boolean (`Boolean.php:79-86`), a number for text, any string for a stamp. Leniency; the suite sends
+    none.
+23. A fraction on an integer field or `id` is cut off, not compared: `{"views":10.5}` lists the
+    entries with 10 views and `{"views":{"<":10.5}}` leaves them out (`Number.php:65-75`, `(int)` in
+    `ContentStore.php:1974`). A bug; the contract refuses it (422), untested.
+24. Numbers past what PHP holds: `1e400` becomes infinity and then 0 for an integer, so
+    `{"views":1e400}` lists the entries with 0 views, and on MySQL `{"rating":1e400}` lists rating 0. On
+    PostgreSQL a whole number outside the signed 32-bit range on an integer field
+    (`{"views":{"<":2147483648}}`, `9223372036854775807`, in an `in` list too) is a **500**: the column is `integer` and the
+    value is bound as it is. Unspecified.
+25. Dates and moments in any form Carbon parses: `2026-3-5`, `2026-02-01 08:30:00`, no zone (read as
+    UTC), `tomorrow` (relative to the clock), `2026-02-30` (rolled over to March 2). A month or day of
+    00 with year 0000 (`0000-00-00`) is a **500 on PostgreSQL and MySQL** (Carbon turns it into the
+    year -1). The contract takes
+    two forms only, above.
+26. Fractional seconds on a moment or stamp are cut off: `{"publishedAt":"2026-02-01T08:30:00.9Z"}`
+    matches `08:30:00Z` (`Date.php:141`). A bug; the contract compares exactly, and the suite tests
+    fractions only with `>` and `<=`, where cutting them off gives the same answer.
+27. A blank string as null on fields that are not text (a number, boolean, date, moment) and on
+    stamps; on a required `select` a 422.
+28. `in` and `not_in` take any operand: a lone value is a list of one, `null` an empty list, an object
+    its values (`(array)` in `ContentStore.php:1792`). The contract takes a JSON array only.
+29. `where=[]` is no condition: PHP decodes `[]` and `{}` to the same empty array. A non-empty array
+    is refused, as the unknown field `0`. The contract refuses both.
+30. `where` given as an array (`where[views]=0`) is a 422 in PHP; unspecified.
+31. A key named twice in one object (`{"views":1,"views":2}`): PHP takes the last; unspecified.
+32. Which characters are stripped from the ends of `where` beyond ASCII whitespace: PHP's
+    `TrimStrings` also takes a no-break space; unspecified.
+33. On MySQL, text compares case- and accent-blind and ignores trailing spaces (`"MAPLE"`,
+    `"maple "`, `"Eclair"` match); that is the collation, unspecified above, not a fault.
+34. PHP sets no limit on the length of `where` or on how many conditions or values it holds; the
+    limits under "Where", "Limits", are the Rust and Go apps' alone.
+35. A string value holding NUL is bound as it is and answered. The contract refuses a non-blank one
+    (422).
+36. On all three databases a stored double such as `0.30000000000000004` or `9007199254740992` is not
+    found by that value. The Rust and Go apps must find it.
+37. A fullwidth digit in a date or moment value (`"２026-03-05"`) is a **500**. The contract refuses it
+    (422).
+38. On MySQL and SQLite an offset that carries an instant past the year 9999 breaks the comparison:
+    `{"createdAt":{"<=":"9999-12-31T23:59:59-23:00"}}` lists nothing (PostgreSQL lists every entry).
