@@ -17,7 +17,7 @@ pub enum FieldKind {
 }
 
 /// One field of a content type. It is required and shared by every locale unless said otherwise.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Field {
     pub name: &'static str,
     pub kind: FieldKind,
@@ -25,6 +25,55 @@ pub struct Field {
     pub is_localized: bool,
     /// Shown only to a caller who may edit the type.
     pub is_internal: bool,
+    /// The least a create takes, on a number.
+    pub minimum: Option<f64>,
+    /// The most a create takes: a number's value, or a text's characters.
+    pub maximum: Option<f64>,
+    /// What a create stores where the field is left out.
+    pub default: Option<DefaultValue>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum DefaultValue {
+    Text(&'static str),
+    Integer(i32),
+    Number(f64),
+    Boolean(bool),
+}
+
+impl DefaultValue {
+    pub fn to_json(self) -> Value {
+        match self {
+            Self::Text(text) => json!(text),
+            Self::Integer(number) => json!(number),
+            Self::Number(number) => json!(number),
+            Self::Boolean(value) => json!(value),
+        }
+    }
+}
+
+impl From<&'static str> for DefaultValue {
+    fn from(text: &'static str) -> Self {
+        Self::Text(text)
+    }
+}
+
+impl From<i32> for DefaultValue {
+    fn from(number: i32) -> Self {
+        Self::Integer(number)
+    }
+}
+
+impl From<f64> for DefaultValue {
+    fn from(number: f64) -> Self {
+        Self::Number(number)
+    }
+}
+
+impl From<bool> for DefaultValue {
+    fn from(value: bool) -> Self {
+        Self::Boolean(value)
+    }
 }
 
 impl Field {
@@ -86,6 +135,32 @@ impl Field {
         }
     }
 
+    pub fn min(self, minimum: impl Into<f64>) -> Self {
+        Self {
+            minimum: Some(minimum.into()),
+            ..self
+        }
+    }
+
+    pub fn max(self, maximum: impl Into<f64>) -> Self {
+        Self {
+            maximum: Some(maximum.into()),
+            ..self
+        }
+    }
+
+    pub fn default(self, value: impl Into<DefaultValue>) -> Self {
+        Self {
+            default: Some(value.into()),
+            ..self
+        }
+    }
+
+    /// The most characters a text holds.
+    pub fn max_characters(&self) -> usize {
+        self.maximum.map_or(TEXT_MAX_LENGTH, |maximum| maximum as usize)
+    }
+
     fn new(name: &'static str, kind: FieldKind) -> Self {
         Self {
             name,
@@ -93,6 +168,9 @@ impl Field {
             is_required: true,
             is_localized: false,
             is_internal: false,
+            minimum: None,
+            maximum: None,
+            default: None,
         }
     }
 
@@ -112,12 +190,37 @@ impl Field {
             form["internal"] = json!(true);
         }
 
+        if let Some(minimum) = self.minimum {
+            form["min"] = bound(minimum);
+        }
+
+        if let Some(maximum) = self.maximum {
+            form["max"] = bound(maximum);
+        }
+
+        if let Some(default) = self.default {
+            form["default"] = default.to_json();
+        }
+
         form
     }
 
     /// The JSON Schema fragment of this field's value, nullable when the field is optional.
     pub fn json_schema(&self) -> Value {
         let mut schema = self.kind.json_schema();
+
+        match self.kind {
+            FieldKind::Text => schema["maxLength"] = json!(self.max_characters()),
+            FieldKind::Integer | FieldKind::Number => {
+                if let Some(minimum) = self.minimum {
+                    schema["minimum"] = bound(minimum);
+                }
+                if let Some(maximum) = self.maximum {
+                    schema["maximum"] = bound(maximum);
+                }
+            }
+            _ => {}
+        }
 
         if !self.is_required {
             allow_null(&mut schema);
@@ -143,8 +246,7 @@ impl FieldKind {
 
     fn json_schema(self) -> Value {
         match self {
-            Self::Text => json!({ "type": "string", "maxLength": TEXT_MAX_LENGTH }),
-            Self::Textarea => json!({ "type": "string" }),
+            Self::Text | Self::Textarea => json!({ "type": "string" }),
             Self::Integer => json!({ "type": "integer" }),
             Self::Number => json!({ "type": "number" }),
             Self::Boolean => json!({ "type": "boolean" }),
@@ -152,6 +254,15 @@ impl FieldKind {
             Self::Moment => json!({ "type": "string", "format": "date-time" }),
             Self::Select(options) => json!({ "type": "string", "enum": options }),
         }
+    }
+}
+
+/// A whole bound is written without a point, as the seed file writes it.
+fn bound(number: f64) -> Value {
+    if number.fract() == 0.0 {
+        json!(number as i64)
+    } else {
+        json!(number)
     }
 }
 
@@ -172,6 +283,24 @@ mod tests {
         let schema = Field::text("status").json_schema();
 
         assert_eq!(schema, json!({ "type": "string", "maxLength": 255 }));
+    }
+
+    #[test]
+    fn constraints_are_described_and_written_to_the_contract_form() {
+        let score = Field::number("score").min(-1.5).max(10).default(2.5);
+
+        assert_eq!(
+            score.json_schema(),
+            json!({ "type": "number", "minimum": -1.5, "maximum": 10 })
+        );
+        assert_eq!(
+            score.contract_form(),
+            json!({ "name": "score", "type": "number", "required": true, "min": -1.5, "max": 10, "default": 2.5 })
+        );
+        assert_eq!(
+            Field::text("code").max(8).json_schema(),
+            json!({ "type": "string", "maxLength": 8 })
+        );
     }
 
     #[test]

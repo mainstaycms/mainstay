@@ -6,11 +6,13 @@ use std::collections::HashSet;
 use crate::content::content_type::ContentType;
 
 pub const EVERYTHING: &str = "*";
+const EDIT: &str = "edit";
+const PUBLISH: &str = "publish";
 const ENTRY_VERBS: [&str; 6] = [
-    "edit",
+    EDIT,
     "edit_published",
     "edit_others",
-    "publish",
+    PUBLISH,
     "delete",
     "delete_others",
 ];
@@ -45,7 +47,16 @@ impl Account {
 
     /// Whether a token limited to `limit` may edit the type, which is what shows its internal fields.
     pub fn may_edit(&self, limit: &[String], content_type: &ContentType) -> bool {
-        let names = [name_of("edit", content_type.plural), name_of("edit", EVERY_TYPE)];
+        self.may(EDIT, limit, content_type)
+    }
+
+    /// A create puts the entry live at once, so it takes both verbs, each judged on its own.
+    pub fn may_create(&self, limit: &[String], content_type: &ContentType) -> bool {
+        [EDIT, PUBLISH].iter().all(|verb| self.may(verb, limit, content_type))
+    }
+
+    fn may(&self, verb: &str, limit: &[String], content_type: &ContentType) -> bool {
+        let names = [name_of(verb, content_type.plural), name_of(verb, EVERY_TYPE)];
         let names = names.each_ref().map(String::as_str);
         let is_within_limit = is_everything(limit) || limit.iter().any(|held| names.contains(&held.as_str()));
 
@@ -155,6 +166,25 @@ mod tests {
         assert!(!may_edit(&account(&["*"], &[], &["edit_memos"]), &["*"]));
         assert!(!may_edit(&account(&["*"], &["edit_memos"], &["edit_entries"]), &["*"]));
         assert!(may_edit(&account(&["*"], &[], &["*"]), &["*"]));
+    }
+
+    #[test]
+    fn creating_needs_edit_and_publish_each_judged_on_its_own() {
+        let memo = &types()[0];
+        let may_create = |account: &Account, limit: &[&str]| account.may_create(&list(limit), memo);
+        let admin = account(&["*"], &[], &[]);
+        let writer = account(&["edit_memos"], &["publish_entries"], &[]);
+
+        assert!(may_create(&admin, &["*"]));
+        assert!(may_create(&writer, &["edit_entries", "publish_memos"]));
+
+        assert!(!may_create(&admin, &["edit_entries"]));
+        assert!(!may_create(&admin, &["publish_entries"]));
+        assert!(!may_create(&admin, &["edit_notes", "publish_notes"]));
+        assert!(!may_create(&account(&["edit_memos"], &[], &[]), &["*"]));
+        assert!(!may_create(&account(&["*"], &[], &["publish_memos"]), &["*"]));
+        assert!(!may_create(&account(&["*"], &[], &["publish_entries"]), &["*"]));
+        assert!(!may_create(&account(&["*"], &[], &["edit_entries"]), &["*"]));
     }
 
     #[test]

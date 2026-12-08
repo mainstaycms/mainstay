@@ -21,6 +21,10 @@ impl Grant {
     pub fn may_edit(&self, content_type: &ContentType) -> bool {
         self.account.may_edit(&self.limit, content_type)
     }
+
+    pub fn may_create(&self, content_type: &ContentType) -> bool {
+        self.account.may_create(&self.limit, content_type)
+    }
 }
 
 /// The SHA-384 of the whole secret, as lowercase hex.

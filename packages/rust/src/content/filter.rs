@@ -5,7 +5,6 @@ use std::cmp::Ordering;
 use std::collections::BTreeMap;
 
 use laravel::db::Value;
-use serde::Deserialize;
 use serde_json::Value as Json;
 use serde_json::value::RawValue;
 
@@ -15,6 +14,7 @@ use super::readable::Readable;
 use super::refusal::Refusal;
 use super::temporal::{parse_day, parse_instant};
 use super::unique_json;
+use super::value::{not_a_date, reread, trimmed, whole_number};
 
 // The contract's limits. They keep one request within the parameters and expression depth every
 // database takes in a statement.
@@ -67,9 +67,7 @@ enum Operand {
 
 /// `raw` is the query value, URL-decoded. Its ends are stripped as the framework strips `sort`'s.
 pub fn parse_where(raw: Option<&str>, readable: Readable) -> Result<Vec<Filter>, Refusal> {
-    let text = raw
-        .unwrap_or_default()
-        .trim_matches(|character: char| character.is_whitespace() || character == '\0');
+    let text = trimmed(raw.unwrap_or_default());
 
     if text.is_empty() {
         return Ok(Vec::new());
@@ -144,11 +142,6 @@ fn operators<'a>(name: &str, condition: &'a RawValue) -> Result<Vec<(String, &'a
         }
         _ => Ok(vec![("=".to_owned(), condition)]),
     }
-}
-
-/// Reads one part of a `where` that has already parsed whole.
-fn reread<'a, T: Deserialize<'a>>(written: &'a RawValue) -> Result<T, String> {
-    serde_json::from_str(written.get()).map_err(|error| error.to_string())
 }
 
 /// `None` for a test every entry passes.
@@ -257,48 +250,6 @@ fn operand(column: ListingColumn, written: &RawValue) -> Result<Operand, String>
         }
         _ => Err("the value is not of the field's type".to_owned()),
     }
-}
-
-fn not_a_date() -> String {
-    "the value must be YYYY-MM-DD or an RFC 3339 date-time".to_owned()
-}
-
-/// The whole number a JSON number literal stands for, read from its digits: the nearest double
-/// would take 20.0000000000000000001 for 20.
-fn whole_number(written: &str) -> Option<i64> {
-    let (mantissa, exponent) = written.split_once(['e', 'E']).unwrap_or((written, "0"));
-    let unsigned = mantissa.strip_prefix('-').unwrap_or(mantissa);
-    let (integral, fraction) = unsigned.split_once('.').unwrap_or((unsigned, ""));
-    let digits = [integral, fraction].concat();
-    let digits = digits.trim_start_matches('0');
-
-    // Zero whatever the exponent, even one too long to read.
-    if digits.is_empty() {
-        return Some(0);
-    }
-
-    let significant = digits.trim_end_matches('0');
-    let trailing_zeros = (digits.len() - significant.len()) as i64;
-    // Saturating: an exponent can be at either end of 64 bits.
-    let zeros = exponent
-        .parse::<i64>()
-        .ok()?
-        .saturating_add(trailing_zeros - fraction.len() as i64);
-
-    // A negative count is a fraction; past 19 digits nothing fits 64 bits.
-    let zeros = u32::try_from(zeros).ok()?;
-    if significant.len() as u64 + u64::from(zeros) > 19 {
-        return None;
-    }
-
-    let magnitude = significant.parse::<i128>().ok()? * 10_i128.pow(zeros);
-    let signed = if mantissa.starts_with('-') {
-        -magnitude
-    } else {
-        magnitude
-    };
-
-    i64::try_from(signed).ok()
 }
 
 /// A number written with a point or exponent is the nearest double. A whole number is compared as

@@ -1,3 +1,5 @@
+use laravel::axum::body::Body;
+use laravel::axum::http::{HeaderMap, StatusCode};
 use laravel::config::Section;
 use laravel::prelude::*;
 use serde::de::{Deserialize, Deserializer, Error as _};
@@ -10,7 +12,9 @@ use crate::content::listing::{Pagination, parse_sort};
 use crate::content::locale::requested_locale;
 use crate::content::payload::entry_payload;
 use crate::content::refusal::Refusal;
+use crate::content::submission::Submission;
 use crate::content::{declared_type, store};
+use crate::http::json_body::json_body;
 use crate::http::where_parameter::where_parameter;
 
 #[laravel::query]
@@ -73,6 +77,29 @@ pub async fn show(
     let entry = store::find(readable, locale, entry_id).await?.ok_or_else(missing)?;
 
     Ok(Json(entry_payload(entry, readable.content_type, locale)))
+}
+
+// The body is taken raw, and last: the framework's `Request` parses it before the handler runs,
+// which would judge it before the caller.
+pub async fn store(
+    Params(handle): Params<String>,
+    caller: Caller,
+    headers: HeaderMap,
+    content: Section<Content>,
+    body: Body,
+) -> laravel::Result<(StatusCode, Json<Value>)> {
+    let readable = caller.create(declared_type(&handle)?)?;
+    let bytes = json_body(&headers, body).await?;
+    let submission = Submission::parse(&bytes)?;
+    let locale = requested_locale(submission.locale.as_deref(), &content.locales)?;
+    let values = submission.values_for(readable.content_type)?;
+
+    let entry = store::create(readable, locale, &values).await?;
+
+    Ok((
+        StatusCode::CREATED,
+        Json(entry_payload(entry, readable.content_type, locale)),
+    ))
 }
 
 /// The `{id}` of a path. Anything but plain digits is no route, so it is a `404` before the caller

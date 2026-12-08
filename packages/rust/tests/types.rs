@@ -18,10 +18,11 @@ async fn types_are_listed_in_declaration_order(app: Application) -> laravel::Res
     app.get(format!("{API}/types"))
         .await
         .assert_ok()
-        .assert_json_count_at("data", 3)
+        .assert_json_count_at("data", 4)
         .assert_json_path("data.0.handle", "article")
         .assert_json_path("data.1.handle", "blog_post")
-        .assert_json_path("data.2.handle", "note");
+        .assert_json_path("data.2.handle", "note")
+        .assert_json_path("data.3.handle", "sample");
 
     Ok(())
 }

@@ -2,6 +2,7 @@ use laravel::prelude::*;
 use serde_json::{Value, json};
 
 use super::field::{Field, FieldKind, TEXT_MAX_LENGTH};
+use super::value::takes;
 
 const RESERVED_FIELD_NAMES: [&str; 15] = [
     "id",
@@ -42,7 +43,7 @@ const LONGEST_HANDLE: usize = 48;
 const LONGEST_COLUMN: usize = 63;
 
 /// A content type. The implicit `title` is not among its declared fields.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct ContentType {
     pub handle: &'static str,
     pub label: &'static str,
@@ -193,6 +194,38 @@ fn validate_field(field: &Field) -> Result<(), String> {
         ));
     }
 
+    validate_bounds(field)?;
+
+    if let Some(default) = field.default
+        && !takes(*field, &default.to_json())
+    {
+        return Err(format!("field `{name}` has a default it does not take"));
+    }
+
+    Ok(())
+}
+
+fn validate_bounds(field: &Field) -> Result<(), String> {
+    let name = field.name;
+    let bounds = [field.minimum, field.maximum].into_iter().flatten();
+    let is_whole = bounds.clone().all(|bound| bound.fract() == 0.0);
+    let is_ordered = field
+        .minimum
+        .zip(field.maximum)
+        .is_none_or(|(minimum, maximum)| minimum <= maximum);
+    let is_valid = match field.kind {
+        FieldKind::Text => {
+            field.minimum.is_none() && is_whole && (1..=TEXT_MAX_LENGTH).contains(&field.max_characters())
+        }
+        FieldKind::Integer => is_whole,
+        FieldKind::Number => bounds.clone().all(f64::is_finite),
+        _ => bounds.count() == 0,
+    };
+
+    if !is_valid || !is_ordered {
+        return Err(format!("field `{name}` can't have the min or max it declares"));
+    }
+
     Ok(())
 }
 
@@ -258,6 +291,32 @@ mod tests {
         let select = ContentType::new("post", "Post", "posts").fields([Field::select("status", &[])]);
 
         assert!(select.validate().is_err());
+    }
+
+    #[test]
+    fn a_constraint_must_suit_its_field_and_a_default_must_be_a_value_it_takes() {
+        let declare = |field| ContentType::new("post", "Post", "posts").fields([field]);
+
+        for field in [
+            Field::text("code").max(0),
+            Field::text("code").max(256),
+            Field::text("code").min(1),
+            Field::integer("count").min(1.5),
+            Field::number("score").max(f64::INFINITY),
+            Field::boolean("flag").max(1),
+            Field::integer("count").min(2).max(1),
+            Field::number("score").min(0.5).max(0.25),
+            Field::textarea("body").max(10),
+            Field::text("code").max(2).default("long"),
+            Field::text("code").default(" "),
+            Field::integer("count").max(2).default(3),
+            Field::integer("count").default(1.5),
+            Field::select("status", &["draft"]).default("live"),
+        ] {
+            assert!(declare(field).validate().is_err(), "{field:?}");
+        }
+        assert_eq!(declare(Field::number("score").default(1)).validate(), Ok(()));
+        assert_eq!(declare(Field::integer("count").min(1).max(1)).validate(), Ok(()));
     }
 
     #[test]

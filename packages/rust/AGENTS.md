@@ -7,11 +7,12 @@ This is the Mainstay content API as a Laravel for Rust application. It has no fr
 - `src/app.rs` — Application configuration (`Application::configure()`), migrations, routing, and middleware.
 - `src/content_types.rs` — The content types a site declares; a real site replaces this file.
 - `src/console/` — Console commands (`mainstay:sync`, `mainstay:token`).
-- `src/access/` — Tokens, capabilities and who may read what; the only place that decides it.
+- `src/access/` — Tokens, capabilities and who may read and create what; the only place that decides it.
 - `src/routes/` — Route definitions (`api.rs`).
 - `src/http/handlers/` — Request handlers organized by resource.
 - `src/http/middleware/` — Global middleware.
-- `src/content/` — The content model: types, fields, their tables, schema sync, listing and `where` rules, the store and the seed.
+- `src/http/json_body.rs` — The bounded JSON body of a write. A handler that writes takes the raw body, so the caller is judged first.
+- `src/content/` — The content model: types, fields, their tables, schema sync, listing and `where` rules, what a create takes, the store and the seed.
 - `src/config/` — Application configuration structs.
 - `database/migrations/` — Migrations for fixed tables (roles, accounts, tokens); content tables come from `mainstay:sync`.
 - `database/seeders/` — The seeder that loads the contract's seed file.

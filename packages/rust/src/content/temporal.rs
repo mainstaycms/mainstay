@@ -15,6 +15,14 @@ pub struct Instant {
 /// MySQL's `DATE` range starts here.
 const EARLIEST_YEAR: i16 = 1000;
 
+impl Instant {
+    /// The second a write stores, its fraction cut off. `None` past what a timestamp holds, which
+    /// ends at 9999-12-30T22:00:00Z.
+    pub fn stored_second(self) -> Option<Timestamp> {
+        (self.second != Timestamp::MAX).then_some(self.second)
+    }
+}
+
 struct Written {
     date: Date,
     time: Option<WrittenTime>,

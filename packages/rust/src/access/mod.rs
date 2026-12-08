@@ -1,4 +1,4 @@
-//! Who is calling the API and what they may read. Every such decision is made here.
+//! Who is calling the API and what they may read and create. Every such decision is made here.
 
 pub mod caller;
 pub mod capability;

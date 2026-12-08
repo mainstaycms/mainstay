@@ -10,7 +10,7 @@ use crate::content::refusal::Refusal;
 const SCHEME: &[u8] = b"bearer";
 
 /// Who sent the request. Every API handler takes one, so a token that is not stored is refused on
-/// every route, and entries can only be read through the [`Readable`] it hands out.
+/// every route, and entries can only be read or created through the [`Readable`] it hands out.
 pub enum Caller {
     Nobody,
     Token(Grant),
@@ -21,6 +21,21 @@ impl Caller {
     pub fn read<'a>(&self, content_type: &'a ContentType) -> laravel::Result<Readable<'a>> {
         self.readable(content_type)
             .ok_or_else(|| Refusal::unauthenticated("this needs an API token"))
+    }
+
+    /// The type as its creator reads it, internal fields and all, since creating takes the `edit`
+    /// that shows them: a `401` for nobody, public type or not, and a `403` for a token that may
+    /// not.
+    pub fn create<'a>(&self, content_type: &'a ContentType) -> laravel::Result<Readable<'a>> {
+        let Self::Token(grant) = self else {
+            return Err(Refusal::unauthenticated("this needs an API token"));
+        };
+
+        if !grant.may_create(content_type) {
+            return Err(Refusal::forbidden("this token may not create entries of this type").into());
+        }
+
+        Ok(Readable::new(content_type, true))
     }
 
     /// As [`Caller::read`], `None` for a type the caller is not to be listed.

@@ -1,5 +1,6 @@
 use laravel::Application;
 use laravel::foundation::ApplicationBuilder;
+use laravel::http::middleware::SpoofMethods;
 
 use crate::access::capability;
 use crate::content;
@@ -22,6 +23,8 @@ pub fn configure() -> ApplicationBuilder {
         .with_schema(laravel::db::schema!("database/schema"))
         .with_middleware(|middleware, _| {
             middleware.append(refuse_malformed_path_encoding);
+            // For HTML forms, of which there are none, and it reads a form body before any handler.
+            middleware.remove::<SpoofMethods>();
         })
         .with_errors(|errors, _| {
             errors.respond(api_errors::answer_in_json);

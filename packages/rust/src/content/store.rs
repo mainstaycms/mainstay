@@ -1,4 +1,4 @@
-use laravel::db::{self, AnyRow, Builder, Condition, Order, col, expr};
+use laravel::db::{self, AnyRow, Builder, Condition, Order, Values, col, expr};
 use laravel::time::Timestamp;
 use laravel::time::civil::Date;
 use serde_json::{Map, Value, json};
@@ -8,6 +8,7 @@ use super::field::{Field, FieldKind};
 use super::filter::{Comparison, Filter, Test};
 use super::listing::{Pagination, SortKey};
 use super::readable::Readable;
+use super::seed::column_value;
 use super::table::column_name;
 
 pub struct Entry {
@@ -65,6 +66,57 @@ pub async fn find(readable: Readable<'_>, locale: &str, id: i64) -> laravel::Res
         .first()
         .map(|row| entry(readable, row))
         .transpose()
+}
+
+/// Writes a new entry in one locale and answers it as stored, or writes nothing at all. `values`
+/// holds the fields by name, as [`super::submission`] leaves them.
+pub async fn create(readable: Readable<'_>, locale: &str, values: &Map<String, Value>) -> laravel::Result<Entry> {
+    let content_type = readable.content_type;
+    let now = Timestamp::from_second(laravel::now().timestamp().as_second())?;
+
+    db::transaction(async |_| {
+        let stamped = Values::new().set("created_at", now).set("updated_at", now);
+        let main = with_fields(stamped, content_type, false, values)?;
+        let id = db::table(content_type.main_table()).insert_get_id(main, "id").await?;
+
+        insert_translation(content_type, id, locale, values).await?;
+
+        find(readable, locale, id)
+            .await?
+            .ok_or_else(|| laravel::Error::msg("the entry just written can't be read"))
+    })
+    .await
+}
+
+pub async fn insert_translation(
+    content_type: &ContentType,
+    id: i64,
+    locale: &str,
+    values: &Map<String, Value>,
+) -> laravel::Result<()> {
+    let keyed = Values::new().set("parent_id", id).set("locale", locale);
+    let row = with_fields(keyed, content_type, true, values)?;
+
+    db::table(content_type.locales_table()).insert(row).await?;
+
+    Ok(())
+}
+
+/// `row` with the columns of the shared fields, or of the localized ones.
+pub fn with_fields(
+    row: Values,
+    content_type: &ContentType,
+    is_localized: bool,
+    values: &Map<String, Value>,
+) -> laravel::Result<Values> {
+    content_type
+        .fields_with_title()
+        .filter(|field| field.is_localized == is_localized)
+        .try_fold(row, |row, field| {
+            let value = column_value(values, field).map_err(laravel::Error::msg)?;
+
+            Ok(row.set(column_name(field), value))
+        })
 }
 
 /// The type's entries written in the locale; there is no fallback to another.
