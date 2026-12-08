@@ -1,5 +1,5 @@
-// Package access decides what a caller may read and which capabilities an
-// account may put on a token. It is the only place that does, and it does no I/O.
+// Package access decides what a caller may read and create, and which
+// capabilities an account may put on a token. It is the only place that does, and it does no I/O.
 package access
 
 import (
@@ -38,15 +38,31 @@ func (c Caller) View(declared content.Type) (content.Type, bool) {
 	if !c.hasToken && !declared.Public {
 		return content.Type{}, false
 	}
-	if !c.mayEdit(declared) {
+	if !c.may(content.Edit, declared) {
 		return declared.WithoutInternalFields(), true
 	}
 
 	return declared, true
 }
 
-func (c Caller) mayEdit(declared content.Type) bool {
-	own, every := declared.Capability(content.Edit), content.EntriesCapability(content.Edit)
+// AuthorizeCreate refuses nobody with a 401, and with a 403 a token that,
+// through its account, may not both edit and publish the type. Who passes may
+// edit it, so sees every field.
+func (c Caller) AuthorizeCreate(declared content.Type) error {
+	if !c.hasToken {
+		return Unauthenticated()
+	}
+	for _, verb := range []string{content.Edit, content.Publish} {
+		if !c.may(verb, declared) {
+			return web.Errorf(http.StatusForbidden, "This needs %s.", declared.Capability(verb))
+		}
+	}
+
+	return nil
+}
+
+func (c Caller) may(verb string, declared content.Type) bool {
+	own, every := declared.Capability(verb), content.EntriesCapability(verb)
 
 	return c.hasToken &&
 		containsAny(c.token, content.Every, own, every) &&

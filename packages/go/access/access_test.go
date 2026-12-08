@@ -1,9 +1,12 @@
 package access_test
 
 import (
+	"net/http"
 	"regexp"
 	"slices"
 	"testing"
+
+	"go.laravel.com/web"
 
 	"mainstay/access"
 	"mainstay/content"
@@ -45,6 +48,41 @@ func TestOnlyATokenReadsAPrivateTypeAndOnlyAnEditorItsInternalFields(t *testing.
 	}
 	if len(memo.Fields) != 1 {
 		t.Error("a view changed the declaration")
+	}
+}
+
+func TestACreateNeedsBothEditAndPublishThroughAccountAndToken(t *testing.T) {
+	admin := []string{content.Every}
+	status := func(caller access.Caller) int {
+		if err := caller.AuthorizeCreate(memo); err != nil {
+			return web.StatusOf(err)
+		}
+
+		return http.StatusCreated
+	}
+
+	if got := status(access.Caller{}); got != http.StatusUnauthorized {
+		t.Errorf("nobody: %d", got)
+	}
+	for _, row := range []struct {
+		name    string
+		account access.Account
+		token   []string
+		want    int
+	}{
+		{"everything", access.Account{Role: admin}, admin, 201},
+		{"each verb in another form", access.Account{Role: []string{"edit_memos", "publish_entries"}}, []string{"edit_entries", "publish_memos"}, 201},
+		{"granted", access.Account{Grants: []string{"edit_memos", "publish_memos"}}, admin, 201},
+		{"a token with edit only", access.Account{Role: admin}, []string{"edit_entries"}, 403},
+		{"a token with publish only", access.Account{Role: admin}, []string{"publish_entries"}, 403},
+		{"an account with edit only", access.Account{Role: []string{"edit_memos"}}, admin, 403},
+		{"publish denied", access.Account{Role: admin, Denials: []string{"publish_entries"}}, admin, 403},
+		{"edit denied", access.Account{Role: admin, Denials: []string{"edit_memos"}}, admin, 403},
+		{"another type", access.Account{Role: []string{"edit_notes", "publish_notes"}}, admin, 403},
+	} {
+		if got := status(access.TokenCaller(row.account, row.token)); got != row.want {
+			t.Errorf("%s: got %d, want %d", row.name, got, row.want)
+		}
 	}
 }
 

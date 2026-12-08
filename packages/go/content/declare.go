@@ -3,6 +3,7 @@ package content
 import (
 	"fmt"
 	"reflect"
+	"strconv"
 	"strings"
 	"time"
 
@@ -23,7 +24,9 @@ type Options struct {
 // int and int64 integer, float64 number, bool boolean, date.Date date and
 // time.Time moment. The tag cms:"textarea" makes a string unbounded,
 // cms:"localized" keeps a value per locale, cms:"internal" shows it only to who
-// may edit the type, and options:"a,b" makes a string a select. Every type has a title besides, so a struct declares none.
+// may edit the type, and options:"a,b" makes a string a select. The tags max:"8"
+// on text, min:"1" and max:"10" on a number, and default:"..." say what a create
+// holds a value to. Every type has a title besides, so a struct declares none.
 //
 // It panics on a declaration no app could store, as the program is wrong.
 func MustDeclare[T any](options Options) Type {
@@ -81,8 +84,42 @@ func declaredField(structure string, source reflect.StructField) Field {
 		}
 		field.Type, field.Options = Select, strings.Split(options, ",")
 	}
+	field.Min = boundTag(where, source, "min")
+	field.Max = boundTag(where, source, "max")
+	if literal, declares := source.Tag.Lookup("default"); declares {
+		field.Default = defaultOf(where, field.Type, literal)
+	}
 
 	return field
+}
+
+func boundTag(where string, source reflect.StructField, name string) *float64 {
+	literal, declares := source.Tag.Lookup(name)
+	if !declares {
+		return nil
+	}
+	bound, err := strconv.ParseFloat(literal, 64)
+	if err != nil {
+		panic(fmt.Sprintf("%s has a %s %q that is no number", where, name, literal))
+	}
+
+	return &bound
+}
+
+func defaultOf(where string, fieldType FieldType, literal string) any {
+	var value any = literal
+	var err error
+	switch fieldType {
+	case Integer, Number:
+		value, err = strconv.ParseFloat(literal, 64)
+	case Boolean:
+		value, err = strconv.ParseBool(literal)
+	}
+	if err != nil {
+		panic(fmt.Sprintf("%s has a default %q it cannot take", where, literal))
+	}
+
+	return value
 }
 
 func fieldTypeOf(where string, valueType reflect.Type) FieldType {

@@ -3,6 +3,9 @@ package routes
 import (
 	"go.laravel.com/config"
 	"go.laravel.com/routing"
+	"go.laravel.com/web"
+
+	"mainstay/content"
 
 	"mainstay/handlers/about"
 	"mainstay/handlers/entries"
@@ -20,4 +23,8 @@ func API(route *routing.Router, cfg *config.Config) {
 
 	route.Get("/entries/{type}", entries.Index)
 	route.Get("/entries/{type}/{id}", entries.Show).Where("id", routing.Number)
+
+	route.Post("/entries/{type}", entries.Store).
+		Middleware(middleware.LeaveBodyUnread{}).
+		Limits(web.Limits{Body: content.MaxCreateBytes, Uploads: content.MaxCreateBytes})
 }

@@ -5,16 +5,17 @@ This is Mainstay's Go app: a headless content API on Laravel for Go. Its admin i
 ## Project Layout
 
 - `bootstrap/app.go` — Application options (`bootstrap.Options()`): API routes and prefix, database drivers, commands, services.
-- `content/` — The content model (type declaration, validation, listing, filtering, sort, payloads); no I/O.
+- `content/` — The content model (type declaration, validation, listing, filtering, sort, creation, payloads); no I/O.
 - `site/` — This site's content types, as Go structs. A real site replaces them.
-- `access/` — Who may read what and what a token may hold; the only place that decides it, no I/O.
+- `access/` — Who may read and create what and what a token may hold; the only place that decides it, no I/O.
 - `actions/` — Content and token reads and writes, and the schema sync.
 - `routes/` — API route definitions (`api.go`).
 - `handlers/` — Request handler packages organized by resource.
 - `services/` — Application services built in `services.New` and accessed via `services.From(ctx)`.
 - `commands/` — Console commands (`mainstay:sync`, `mainstay:seed`, `mainstay:token`).
 - Content and access tables come from `mainstay:sync`, not from migrations.
-- `tests/feature/` — Feature and direct component tests using `tests.New(t)`.
+- `tests/feature/` — Feature and direct component tests using `tests.New(t)`. What a test transaction would hide (concurrent writes, a rollback) is in `create_committed_test.go`, which commits.
+- A route that writes reads its own body (`middleware.LeaveBodyUnread`, `handlers.JSONBody`) after it has authorized the caller, not through `r.Bind` or `r.Validate`.
 
 ## Commands
 

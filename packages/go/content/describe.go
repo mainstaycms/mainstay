@@ -42,7 +42,7 @@ func (f Field) jsonSchema() map[string]any {
 	schema := map[string]any{}
 	switch f.Type {
 	case Text:
-		schema["type"], schema["maxLength"] = "string", MaxTextLength
+		schema["type"], schema["maxLength"] = "string", f.maxLength()
 	case Textarea:
 		schema["type"] = "string"
 	case Integer:
@@ -57,6 +57,15 @@ func (f Field) jsonSchema() map[string]any {
 		schema["type"], schema["format"] = "string", "date-time"
 	case Select:
 		schema["type"], schema["enum"] = "string", f.Options
+	}
+
+	if f.Type == Integer || f.Type == Number {
+		if f.Min != nil {
+			schema["minimum"] = *f.Min
+		}
+		if f.Max != nil {
+			schema["maximum"] = *f.Max
+		}
 	}
 
 	if !f.Required {

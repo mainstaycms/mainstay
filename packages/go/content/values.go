@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"go.laravel.com/date"
@@ -85,8 +86,8 @@ func (f Field) decodeText(raw json.RawMessage) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if f.Type == Text && utf8.RuneCountInString(text) > MaxTextLength {
-		return "", fmt.Errorf("is longer than %d characters", MaxTextLength)
+	if f.Type == Text && utf8.RuneCountInString(text) > f.maxLength() {
+		return "", fmt.Errorf("is longer than %d characters", f.maxLength())
 	}
 	if !f.Required && isBlank(text) {
 		return "", errors.New("is blank, which reads as null")
@@ -163,6 +164,11 @@ func decodeString(raw json.RawMessage) (string, error) {
 	}
 
 	return text, nil
+}
+
+// trimmed strips whitespace and NUL from both ends, as the contract strips input.
+func trimmed(text string) string {
+	return strings.TrimFunc(text, func(character rune) bool { return unicode.IsSpace(character) || character == 0 })
 }
 
 func isBlank(text string) bool {

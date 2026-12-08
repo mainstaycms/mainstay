@@ -1,8 +1,8 @@
 # Mainstay, Go
 
-Slices 1 to 4 of Mainstay as a native app on [Laravel for Go](https://laravel.com/go/docs): the content
-API of `contract/api.openapi.yaml` (read-only entries, scalar fields, locales, API tokens, `where`
-filtering), mounted at `/api/mainstay`. It passes the black-box suite in `contract/suite`.
+Slices 1 to 5 of Mainstay as a native app on [Laravel for Go](https://laravel.com/go/docs): the content
+API of `contract/api.openapi.yaml` (entries with scalar fields, locales, API tokens, `where`
+filtering, creating entries), mounted at `/api/mainstay`. It passes the black-box suite in `contract/suite`.
 
 ## Run it
 
@@ -21,7 +21,8 @@ Tests (`go test ./...`) run on the database `DATABASE_URL` names. On PostgreSQL 
 framework makes its own `_test_N` databases beside it, so the user must be allowed to create
 databases; on SQLite they run in memory.
 
-The contract suite, from the repository root:
+The contract suite, from the repository root. It creates entries in `sample` and `scrap`, so seed
+again before each run:
 
 ```
 MAINSTAY_BASE_URL=http://127.0.0.1:8080/api/mainstay pnpm exec vitest run --config contract/suite/vitest.config.ts
@@ -32,9 +33,10 @@ database, the suite checks that command too, and writes tokens.
 
 ## Access
 
-Without a token only public types are read. A request with `Authorization: Bearer <secret>` reads
-every type, and a type's internal fields where the token and its account may both edit it; a secret
-that is not stored is a 401. `contract/content-model.md` ("Access") has the rules, and `access/`
+Without a token only public types are read and nothing is created. A request with
+`Authorization: Bearer <secret>` reads every type, and a type's internal fields where the token and
+its account may both edit it; it creates where they may both edit and publish it. A secret that is
+not stored is a 401. `contract/content-model.md` ("Access") has the rules, and `access/`
 is the one package that applies them.
 
 ```
@@ -55,6 +57,20 @@ the year 1000, an integer outside the signed 64-bit range, `where[..]` and `wher
 `where` holds at most 16384 bytes once URL-decoded and trimmed, 100 conditions (an operator on a
 key) and 1000 values (nulls and the elements of lists included); past any of these it is a 422. A request line near 1 MB never reaches the app: Go's
 server answers it 431 in plain text.
+
+## Creating
+
+`POST /entries/{type}` with `{"data": {...}, "locale": "nl"}` as `application/json` writes an entry
+in one locale and answers it with a 201; `contract/content-model.md` ("Create") has the rules. The
+caller is judged before the body is read. The entry and its translation are written in one
+transaction. A body past 1 MiB is a 413; Go's server may close the connection on a client still
+sending a much longer one before it reads the answer. A moment outside the years 1000 to 9999 in UTC
+is a 422, and a fraction of a second is cut off first, so `9999-12-31T23:59:59.9Z` is taken. A
+textarea is bounded by the body alone. There is no update or delete yet.
+
+The router would parse a JSON body, and answer a malformed one, before the handler could refuse the
+caller, so `middleware.LeaveBodyUnread` marks the create route as reading its own. The framework's
+`SpoofMethods` is removed: there are no HTML forms here.
 
 ## Locales
 
@@ -77,6 +93,7 @@ type BlogPost struct {
 	Status  string     `json:"status" options:"draft,live"`
 	SentAt  *time.Time `json:"sentAt"`
 	Budget  *int64     `json:"budget" cms:"internal"`
+	Rating  int64      `json:"rating" min:"1" max:"5" default:"3"`
 }
 ```
 
@@ -85,8 +102,10 @@ the field. `string` is text, `int`/`int64` integer, `float64` number, `bool` boo
 `date.Date` date, `time.Time` moment. A pointer is optional. `cms:"textarea"` is unbounded text,
 `options:"a,b"` a select, `cms:"localized"` a value per locale. `title` is implicit, required
 and localized. `cms:"internal"` shows a field only to who may edit the type. `Plural` names the
-type's capabilities (`edit_<plural>`), and a type is private unless `Public` is set. A declaration
-no app could store panics at startup.
+type's capabilities (`edit_<plural>`), and a type is private unless `Public` is set. `max` on a
+text is the most characters it holds (at most 255, the column's size), `min` and `max` bound an
+integer or number, and `default` is stored where a create leaves the field out. An integer takes
+what 32 bits hold. A declaration no app could store panics at startup.
 
 ## How content is stored
 
@@ -106,6 +125,7 @@ rows, and a field whose `localized` changed. PostgreSQL and SQLite apply a sync 
 transaction; on MySQL a statement that fails leaves the earlier ones applied, and a half-made table may then need repair by hand.
 
 `mainstay:seed` loads the entries, roles, accounts and tokens of a seed file, replacing those there, and refuses a file whose
-locale or type list is not the declared one.
+locale or type list is not the declared one. On PostgreSQL it also moves each id sequence past the
+seeded ids.
 
 A sort or a condition on a field is unindexed. Text order and equality are the database's collation.

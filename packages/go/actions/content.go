@@ -48,34 +48,79 @@ func replaceEntries(ctx context.Context, declared content.Type, entries []conten
 			return fmt.Errorf("entry %d: %w", entry.ID, err)
 		}
 	}
+	if len(entries) == 0 {
+		return nil
+	}
 
-	return nil
+	return advanceIDs(ctx, declared.Table())
+}
+
+// PostgreSQL's sequence does not move for an id that is given, so a later
+// create would repeat a seeded one.
+func advanceIDs(ctx context.Context, table string) error {
+	dialect := db.From(ctx).Dialect()
+	if dialect != db.Postgres {
+		return nil
+	}
+	_, err := db.Exec(ctx, "select setval(pg_get_serial_sequence(?, 'id'), max(id)) from "+dialect.Quote(table), table)
+
+	return err
 }
 
 func insertEntry(ctx context.Context, declared content.Type, entry content.SeedEntry) error {
-	shared := db.Values{"id": entry.ID, "created_at": entry.CreatedAt, "updated_at": entry.UpdatedAt}
-	for _, field := range declared.FieldsWithTitle() {
-		if !field.Localized {
-			shared[field.Column()] = entry.Values[field.Name]
-		}
-	}
+	shared := columnsOf(declared, entry.Values, false)
+	shared["id"], shared["created_at"], shared["updated_at"] = entry.ID, entry.CreatedAt, entry.UpdatedAt
 	if err := db.Table(declared.Table()).Insert(ctx, shared); err != nil {
 		return err
 	}
 
 	for _, locale := range slices.Sorted(maps.Keys(entry.Translations)) {
-		localized := db.Values{"parent_id": entry.ID, "locale": locale}
-		for _, field := range declared.FieldsWithTitle() {
-			if field.Localized {
-				localized[field.Column()] = entry.Translations[locale][field.Name]
-			}
-		}
-		if err := db.Table(declared.LocalesTable()).Insert(ctx, localized); err != nil {
+		if err := insertTranslation(ctx, declared, entry.ID, locale, entry.Translations[locale]); err != nil {
 			return fmt.Errorf("locale %s: %w", locale, err)
 		}
 	}
 
 	return nil
+}
+
+func insertTranslation(ctx context.Context, declared content.Type, id int64, locale string, values map[string]any) error {
+	localized := columnsOf(declared, values, true)
+	localized["parent_id"], localized["locale"] = id, locale
+
+	return db.Table(declared.LocalesTable()).Insert(ctx, localized)
+}
+
+// columnsOf is the field columns of one of a type's two tables, filled from
+// values by field name.
+func columnsOf(declared content.Type, values map[string]any, localized bool) db.Values {
+	columns := db.Values{}
+	for _, field := range declared.FieldsWithTitle() {
+		if field.Localized == localized {
+			columns[field.Column()] = values[field.Name]
+		}
+	}
+
+	return columns
+}
+
+// CreateEntry stores a new entry written in one locale, both of its rows or
+// neither, and returns it as it reads back.
+func CreateEntry(ctx context.Context, declared content.Type, create content.Create) (content.Entry, error) {
+	return db.TransactionValue(ctx, func(ctx context.Context) (content.Entry, error) {
+		now := date.Now(ctx).UTC().Truncate(time.Second)
+		shared := columnsOf(declared, create.Values, false)
+		shared["created_at"], shared["updated_at"] = now, now
+
+		id, err := db.Table(declared.Table()).InsertGetID(ctx, shared)
+		if err != nil {
+			return content.Entry{}, fmt.Errorf("creating a %s: %w", declared.Handle, err)
+		}
+		if err := insertTranslation(ctx, declared, id, create.Locale, create.Values); err != nil {
+			return content.Entry{}, fmt.Errorf("creating a %s in %s: %w", declared.Handle, create.Locale, err)
+		}
+
+		return FindEntry(ctx, declared, create.Locale, id)
+	})
 }
 
 // FindEntry answers 404 where the type has no entry with that id written in the

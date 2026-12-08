@@ -23,6 +23,7 @@ var Types = content.NewTypes(
 	content.MustDeclare[BlogPost](content.Options{Plural: "blog_posts", Public: true}),
 	content.MustDeclare[Note](content.Options{Plural: "notes", Public: true}),
 	content.MustDeclare[Memo](content.Options{Plural: "memos"}),
+	content.MustDeclare[Sample](content.Options{Plural: "samples"}),
 )
 
 type Article struct {
@@ -43,6 +44,17 @@ type Note struct{}
 
 type Memo struct {
 	Code *string `json:"code" cms:"internal"`
+}
+
+type Sample struct {
+	Code   *string    `json:"code" max:"8"`
+	Count  *int64     `json:"count" min:"-5"`
+	Score  *float64   `json:"score"`
+	Weight float64    `json:"weight" default:"1.5"`
+	Active bool       `json:"active"`
+	Day    *date.Date `json:"day" cms:"localized"`
+	At     *time.Time `json:"at"`
+	Notes  *string    `json:"notes" cms:"textarea,localized"`
 }
 
 func New(t testing.TB, with ...laraveltest.Option) *laraveltest.Client {

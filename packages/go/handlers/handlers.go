@@ -2,6 +2,9 @@
 package handlers
 
 import (
+	"errors"
+	"io"
+	"mime"
 	"net/http"
 	"net/url"
 	"strings"
@@ -40,6 +43,27 @@ func Query(r *web.Request) (url.Values, error) {
 	}
 
 	return query, nil
+}
+
+// JSONBody is the bytes of a body sent as application/json: a 413 past the
+// route's body limit, and a 422 for another content type or a body that cannot
+// be read.
+func JSONBody(r *web.Request) ([]byte, error) {
+	body, err := io.ReadAll(r.Body)
+	if refusal, refused := errors.AsType[*web.Error](err); refused {
+		return nil, refusal
+	}
+	if err != nil {
+		return nil, web.Errorf(http.StatusUnprocessableEntity, "the body could not be read")
+	}
+	// The parameters are cut off first: ParseMediaType gives no media type for
+	// one named twice.
+	essence, _, _ := strings.Cut(r.Header.Get("Content-Type"), ";")
+	if mediaType, _, _ := mime.ParseMediaType(essence); mediaType != "application/json" {
+		return nil, web.Errorf(http.StatusUnprocessableEntity, "the body must be sent as application/json")
+	}
+
+	return body, nil
 }
 
 // QueryWhere is the one where of the query. Any other shape of it is a 422:

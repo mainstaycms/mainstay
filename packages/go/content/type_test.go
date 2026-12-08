@@ -25,6 +25,22 @@ func TestValidateRefusesBadDeclarations(t *testing.T) {
 		"options on text":  {Handle: "note", Plural: "notes", Label: "Note", Fields: []Field{{Name: "text", Type: Text, Options: []string{"a"}}}},
 		"duplicate field":  {Handle: "note", Plural: "notes", Label: "Note", Fields: []Field{{Name: "text", Type: Text}, {Name: "text", Type: Text}}},
 	}
+	bound := func(value float64) *float64 { return &value }
+	for name, field := range map[string]Field{
+		"min on text":            {Type: Text, Min: bound(1)},
+		"max on a date":          {Type: Date, Max: bound(1)},
+		"text max of 0":          {Type: Text, Max: bound(0)},
+		"text max past 255":      {Type: Text, Max: bound(256)},
+		"fraction on an integer": {Type: Integer, Min: bound(1.5)},
+		"min above max":          {Type: Number, Min: bound(2), Max: bound(1)},
+		"default out of bounds":  {Type: Integer, Max: bound(1), Default: 2.0},
+		"default of no option":   {Type: Select, Options: []string{"a"}, Default: "b"},
+		"blank default":          {Type: Text, Default: "  "},
+		"default of wrong type":  {Type: Boolean, Default: "yes"},
+	} {
+		field.Name = "held"
+		declarations[name] = Type{Handle: "note", Plural: "notes", Label: "Note", Fields: []Field{field}}
+	}
 
 	for name, declaration := range declarations {
 		t.Run(name, func(t *testing.T) {

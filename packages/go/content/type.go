@@ -3,7 +3,9 @@
 package content
 
 import (
+	"errors"
 	"fmt"
+	"math"
 	"regexp"
 	"slices"
 	"strings"
@@ -36,6 +38,13 @@ type Field struct {
 	Localized bool `json:"localized,omitempty"`
 	// Internal is seen only by who may edit the type.
 	Internal bool `json:"internal,omitempty"`
+	// Min and Max are inclusive bounds on an integer or number. On text, Max is
+	// the most characters it holds.
+	Min *float64 `json:"min,omitempty"`
+	Max *float64 `json:"max,omitempty"`
+	// Default is stored where a create leaves the field out: a string, a float64
+	// or a bool, as a seed file decodes one.
+	Default any `json:"default,omitempty"`
 }
 
 type Type struct {
@@ -215,7 +224,51 @@ func validateField(handle string, field Field) error {
 		return fmt.Errorf("%s has options but is not a select", where)
 	}
 
+	if err := validateBounds(field); err != nil {
+		return fmt.Errorf("%s %w", where, err)
+	}
+	if field.Default != nil {
+		if value, err := field.defaultValue(); err != nil || value == nil {
+			return fmt.Errorf("%s has a default %v it does not take", where, field.Default)
+		}
+	}
+
 	return nil
+}
+
+func validateBounds(field Field) error {
+	isNumeric := field.Type == Integer || field.Type == Number
+	if field.Min != nil && !isNumeric {
+		return errors.New("has a min but is no integer or number")
+	}
+	if field.Max != nil && !isNumeric && field.Type != Text {
+		return errors.New("has a max but is no text, integer or number")
+	}
+	for _, bound := range []*float64{field.Min, field.Max} {
+		if bound == nil {
+			continue
+		}
+		if math.IsInf(*bound, 0) || math.IsNaN(*bound) || (field.Type != Number && *bound != math.Trunc(*bound)) {
+			return fmt.Errorf("has a bound %v that is not a finite number of its type", *bound)
+		}
+	}
+	if field.Type == Text && field.Max != nil && (*field.Max < 1 || *field.Max > MaxTextLength) {
+		return fmt.Errorf("has a max that is not from 1 to %d", MaxTextLength)
+	}
+	if field.Min != nil && field.Max != nil && *field.Min > *field.Max {
+		return errors.New("has a min above its max")
+	}
+
+	return nil
+}
+
+// maxLength is the most characters a text field holds.
+func (f Field) maxLength() int {
+	if f.Max != nil {
+		return int(*f.Max)
+	}
+
+	return MaxTextLength
 }
 
 func snakeCase(name string) string {

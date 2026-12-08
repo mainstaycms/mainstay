@@ -13,7 +13,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode"
 
 	"go.laravel.com/date"
 )
@@ -88,7 +87,7 @@ var errNotJSON = errors.New("where is not valid JSON, or names a key twice")
 // encoding/json would quietly repair or drop: invalid UTF-8, a lone surrogate
 // and a repeated name.
 func (t Type) parseWhere(raw string) ([]Condition, error) {
-	raw = strings.TrimFunc(raw, func(character rune) bool { return unicode.IsSpace(character) || character == 0 })
+	raw = trimmed(raw)
 	if raw == "" {
 		return nil, nil
 	}
@@ -393,7 +392,8 @@ func wholeValue(literal string) (int64, error) {
 		return 0, nil
 	}
 	shift, err := strconv.Atoi(exponent)
-	if err != nil || shift > MaxWhereBytes || shift < -MaxWhereBytes {
+	// Far past any literal a request can hold, and far from overflowing below.
+	if err != nil || shift > math.MaxInt32 || shift < -math.MaxInt32 {
 		return 0, errOutOfRange
 	}
 	significant := strings.TrimRight(digits, "0")
@@ -431,35 +431,45 @@ var lastSecond = time.Date(9999, 12, 31, 23, 59, 59, 0, time.UTC)
 // readTime takes a date by the day as written, and a moment as the instant
 // named, a day being its midnight UTC.
 func readTime(raw jsontext.Value, fieldType FieldType) (operand, error) {
-	invalid := errors.New("takes a YYYY-MM-DD day or an RFC 3339 date-time, from the year 1000 on")
 	text, err := unquote(raw)
 	if err != nil {
-		return operand{}, invalid
+		return operand{}, errNotATime
 	}
-	parts := dayOrDateTime.FindStringSubmatch(text)
-	if parts == nil || parts[1] < earliestDay {
-		return operand{}, invalid
-	}
-	day, clock, fraction, zone := parts[1], parts[2], parts[3], parts[4]
-
-	instant, err := time.Parse(time.DateOnly, day)
+	day, instant, cutFraction, err := parseTime(text)
 	if err != nil {
-		return operand{}, invalid
+		return operand{}, err
 	}
 	if fieldType == Date {
 		value, err := date.Parse(day)
 
 		return operand{value: value}, err
 	}
-	if clock != "" {
-		if instant, err = time.Parse(time.RFC3339, day+"T"+clock+zone); err != nil {
-			return operand{}, invalid
-		}
-	}
-
 	if instant.After(lastSecond) {
 		return operand{value: lastSecond, justAfter: true}, nil
 	}
 
-	return operand{value: instant.UTC(), justAfter: strings.Trim(fraction, ".0") != ""}, nil
+	return operand{value: instant, justAfter: cutFraction}, nil
+}
+
+var errNotATime = errors.New("takes a YYYY-MM-DD day or an RFC 3339 date-time, from the year 1000 on")
+
+// parseTime reads a day or an RFC 3339 date-time: the day as written, the
+// instant named in UTC to the second (a day being its midnight), and whether a
+// fraction of a second was cut off it.
+func parseTime(text string) (string, time.Time, bool, error) {
+	parts := dayOrDateTime.FindStringSubmatch(text)
+	if parts == nil || parts[1] < earliestDay {
+		return "", time.Time{}, false, errNotATime
+	}
+	day, clock, fraction, zone := parts[1], parts[2], parts[3], parts[4]
+
+	instant, err := time.Parse(time.DateOnly, day)
+	if err == nil && clock != "" {
+		instant, err = time.Parse(time.RFC3339, day+"T"+clock+zone)
+	}
+	if err != nil {
+		return "", time.Time{}, false, errNotATime
+	}
+
+	return day, instant.UTC(), strings.Trim(fraction, ".0") != "", nil
 }

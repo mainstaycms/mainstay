@@ -33,6 +33,16 @@ const seedDocument = `{
     {"handle": "note", "label": "Note", "plural": "notes", "public": true, "fields": []},
     {"handle": "memo", "label": "Memo", "plural": "memos", "public": false, "fields": [
       {"name": "code", "type": "text", "required": false, "internal": true}
+    ]},
+    {"handle": "sample", "label": "Sample", "plural": "samples", "public": false, "fields": [
+      {"name": "code", "type": "text", "required": false, "max": 8},
+      {"name": "count", "type": "integer", "required": false, "min": -5},
+      {"name": "score", "type": "number", "required": false},
+      {"name": "weight", "type": "number", "required": true, "default": 1.5},
+      {"name": "active", "type": "boolean", "required": true},
+      {"name": "day", "type": "date", "required": false, "localized": true},
+      {"name": "at", "type": "moment", "required": false},
+      {"name": "notes", "type": "textarea", "required": false, "localized": true}
     ]}
   ],
   "entries": {
@@ -68,7 +78,8 @@ const seedDocument = `{
   ],
   "tokens": [
     {"key": "admin", "user": "admin@example.test", "capabilities": ["*"], "secret": "mst_FakeAdmin"},
-    {"key": "viewer", "user": "viewer@example.test", "capabilities": ["*"], "secret": "mst_FakeViewer"}
+    {"key": "viewer", "user": "viewer@example.test", "capabilities": ["*"], "secret": "mst_FakeViewer"},
+    {"key": "drafter", "user": "admin@example.test", "capabilities": ["edit_entries"], "secret": "mst_FakeDrafter"}
   ]
 }`
 
