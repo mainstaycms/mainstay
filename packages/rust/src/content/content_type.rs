@@ -46,16 +46,28 @@ const LONGEST_COLUMN: usize = 63;
 pub struct ContentType {
     pub handle: &'static str,
     pub label: &'static str,
+    /// The noun of the type's capabilities, as in `edit_<plural>`.
+    pub plural: &'static str,
+    /// Whether nobody, a caller without a token, may read it.
+    pub is_public: bool,
     pub declared_fields: Vec<Field>,
 }
 
 impl ContentType {
-    pub fn new(handle: &'static str, label: &'static str) -> Self {
+    /// A private type until it says [`ContentType::public`].
+    pub fn new(handle: &'static str, label: &'static str, plural: &'static str) -> Self {
         Self {
             handle,
             label,
+            plural,
+            is_public: false,
             declared_fields: Vec::new(),
         }
+    }
+
+    pub fn public(mut self) -> Self {
+        self.is_public = true;
+        self
     }
 
     pub fn fields(mut self, fields: impl IntoIterator<Item = Field>) -> Self {
@@ -70,6 +82,7 @@ impl ContentType {
 
     pub fn validate(&self) -> Result<(), String> {
         validate_handle(self.handle)?;
+        validate_plural(self.plural)?;
 
         for (position, field) in self.declared_fields.iter().enumerate() {
             validate_field(field)?;
@@ -90,32 +103,12 @@ impl ContentType {
     pub fn contract_form(&self) -> Value {
         let fields: Vec<Value> = self.declared_fields.iter().map(Field::contract_form).collect();
 
-        json!({ "handle": self.handle, "label": self.label, "fields": fields })
-    }
-
-    pub fn description(&self) -> Value {
         json!({
             "handle": self.handle,
             "label": self.label,
-            "shape": "entry",
-            "routed": false,
-            "public": true,
-            "input": self.input_schema(),
-        })
-    }
-
-    fn input_schema(&self) -> Value {
-        let (properties, names): (serde_json::Map<String, Value>, Vec<&str>) = self
-            .fields_with_title()
-            .map(|field| ((field.name.to_owned(), field.json_schema()), field.name))
-            .unzip();
-
-        json!({
-            "type": "object",
-            "title": studly_case(self.handle),
-            "properties": properties,
-            "required": names,
-            "additionalProperties": false,
+            "plural": self.plural,
+            "public": self.is_public,
+            "fields": fields,
         })
     }
 }
@@ -135,23 +128,23 @@ pub fn validate_all(types: &[ContentType]) -> Result<(), String> {
     Ok(())
 }
 
-fn studly_case(handle: &str) -> String {
-    handle
-        .split('_')
-        .filter_map(|word| {
-            let mut letters = word.chars();
-            let first = letters.next()?;
-            Some(first.to_uppercase().chain(letters).collect::<String>())
-        })
-        .collect()
+fn is_snake_case(name: &str) -> bool {
+    let mut characters = name.chars();
+
+    characters.next().is_some_and(|first| first.is_ascii_lowercase())
+        && characters.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+}
+
+fn validate_plural(plural: &str) -> Result<(), String> {
+    if !is_snake_case(plural) {
+        return Err(format!("plural `{plural}` is not lower snake_case"));
+    }
+
+    Ok(())
 }
 
 fn validate_handle(handle: &str) -> Result<(), String> {
-    let mut characters = handle.chars();
-    let starts_with_letter = characters.next().is_some_and(|first| first.is_ascii_lowercase());
-    let is_snake_case = characters.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
-
-    if !starts_with_letter || !is_snake_case {
+    if !is_snake_case(handle) {
         return Err(format!("handle `{handle}` is not lower snake_case"));
     }
 
@@ -208,7 +201,7 @@ mod tests {
     use super::*;
 
     fn declare(handle: &'static str, field_names: &[&'static str]) -> ContentType {
-        ContentType::new(handle, "Label").fields(field_names.iter().map(|name| Field::text(name).optional()))
+        ContentType::new(handle, "Label", "labels").fields(field_names.iter().map(|name| Field::text(name).optional()))
     }
 
     #[test]
@@ -262,7 +255,7 @@ mod tests {
 
     #[test]
     fn a_select_needs_options() {
-        let select = ContentType::new("post", "Post").fields([Field::select("status", &[])]);
+        let select = ContentType::new("post", "Post", "posts").fields([Field::select("status", &[])]);
 
         assert!(select.validate().is_err());
     }
@@ -272,22 +265,10 @@ mod tests {
         let select = |length| {
             let option: &'static str = "é".repeat(length).leak();
 
-            ContentType::new("post", "Post").fields([Field::select("status", vec![option].leak())])
+            ContentType::new("post", "Post", "posts").fields([Field::select("status", vec![option].leak())])
         };
 
         assert_eq!(select(255).validate(), Ok(()));
         assert!(select(256).validate().is_err());
-    }
-
-    #[test]
-    fn the_description_titles_the_input_in_studly_case_and_requires_every_property() {
-        let description = declare("blog_post", &["slug"]).description();
-
-        assert_eq!(description["input"]["title"], "BlogPost");
-        assert_eq!(description["input"]["required"], json!(["title", "slug"]));
-        assert_eq!(
-            description["input"]["properties"]["slug"],
-            json!({ "type": ["string", "null"], "maxLength": 255 })
-        );
     }
 }

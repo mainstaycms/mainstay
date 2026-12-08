@@ -160,7 +160,7 @@ mod tests {
 
     #[test]
     fn localized_fields_are_stored_beside_the_title_and_the_rest_in_the_main_table() {
-        let post = ContentType::new("post", "Post").fields([
+        let post = ContentType::new("post", "Post", "posts").fields([
             Field::date("publishedOn").optional(),
             Field::textarea("summary").localized(),
         ]);

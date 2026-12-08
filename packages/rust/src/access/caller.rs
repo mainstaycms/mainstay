@@ -1,0 +1,85 @@
+use laravel::axum::extract::FromRequestParts;
+use laravel::axum::http::header::{AUTHORIZATION, HeaderMap};
+use laravel::axum::http::request::Parts;
+
+use super::token::{self, Grant};
+use crate::content::content_type::ContentType;
+use crate::content::readable::Readable;
+use crate::content::refusal::Refusal;
+
+const SCHEME: &[u8] = b"bearer";
+
+/// Who sent the request. Every API handler takes one, so a token that is not stored is refused on
+/// every route, and entries can only be read through the [`Readable`] it hands out.
+pub enum Caller {
+    Nobody,
+    Token(Grant),
+}
+
+impl Caller {
+    /// The type as this caller reads it: a `401` for nobody on a private type.
+    pub fn read<'a>(&self, content_type: &'a ContentType) -> laravel::Result<Readable<'a>> {
+        self.readable(content_type)
+            .ok_or_else(|| Refusal::unauthenticated("this needs an API token"))
+    }
+
+    /// As [`Caller::read`], `None` for a type the caller is not to be listed.
+    pub fn readable<'a>(&self, content_type: &'a ContentType) -> Option<Readable<'a>> {
+        match self {
+            Self::Nobody => content_type.is_public.then(|| Readable::new(content_type, false)),
+            Self::Token(grant) => Some(Readable::new(content_type, grant.may_edit(content_type))),
+        }
+    }
+}
+
+impl<S: Send + Sync> FromRequestParts<S> for Caller {
+    type Rejection = laravel::Error;
+
+    async fn from_request_parts(parts: &mut Parts, _state: &S) -> laravel::Result<Self> {
+        let Some(secret) = bearer_secret(&parts.headers) else {
+            return Ok(Self::Nobody);
+        };
+
+        token::find(secret)
+            .await?
+            .map(Self::Token)
+            .ok_or_else(|| Refusal::unauthenticated("this API token is not valid"))
+    }
+}
+
+/// What follows `Bearer ` in the `Authorization` header, byte for byte. It is read as bytes so that
+/// a secret that is not text is a bad token, not no token. Any other scheme is another layer's.
+fn bearer_secret(headers: &HeaderMap) -> Option<&[u8]> {
+    let value = headers.get(AUTHORIZATION)?.as_bytes();
+    let space = value.iter().position(|&byte| byte == b' ')?;
+
+    value[..space].eq_ignore_ascii_case(SCHEME).then(|| &value[space + 1..])
+}
+
+#[cfg(test)]
+mod tests {
+    use laravel::axum::http::header::HeaderValue;
+
+    use super::*;
+
+    fn secret_of(authorization: &[u8]) -> Option<Vec<u8>> {
+        let value = HeaderValue::from_bytes(authorization).expect("a header value");
+        let headers = HeaderMap::from_iter([(AUTHORIZATION, value)]);
+
+        bearer_secret(&headers).map(<[u8]>::to_vec)
+    }
+
+    #[test]
+    fn the_bearer_scheme_is_read_in_any_case_and_the_rest_kept_whole() {
+        assert_eq!(secret_of(b"BeArEr mst_a"), Some(b"mst_a".to_vec()));
+        assert_eq!(secret_of(b"Bearer  mst_a x"), Some(b" mst_a x".to_vec()));
+        assert_eq!(secret_of(b"Bearer mst_\xff"), Some(b"mst_\xff".to_vec()));
+    }
+
+    #[test]
+    fn anything_else_carries_no_token() {
+        for value in ["Basic mst_a", "mst_a", "Bearer", "Bearer\tmst_a", "xBearer mst_a"] {
+            assert_eq!(secret_of(value.as_bytes()), None, "{value}");
+        }
+    }
+}

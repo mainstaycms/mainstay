@@ -1,7 +1,9 @@
 use laravel::config::Section;
 use laravel::prelude::*;
+use serde::de::{Deserialize, Deserializer, Error as _};
 use serde_json::{Value, json};
 
+use crate::access::caller::Caller;
 use crate::config::content::Content;
 use crate::content::listing::{Pagination, parse_sort};
 use crate::content::locale::requested_locale;
@@ -23,21 +25,23 @@ pub struct EntryParameters {
     locale: Option<String>,
 }
 
+// `Caller` stands before `Query`, so that a bad token is refused before a bad query string.
 pub async fn index(
     Params(handle): Params<String>,
+    caller: Caller,
     Query(parameters): Query<ListingParameters>,
     content: Section<Content>,
 ) -> laravel::Result<Json<Value>> {
-    let content_type = declared_type(&handle)?;
+    let readable = caller.read(declared_type(&handle)?)?;
     let pagination = Pagination::parse(parameters.page.as_deref(), parameters.per_page.as_deref())?;
     let locale = requested_locale(parameters.locale.as_deref(), &content.locales)?;
-    let sort = parse_sort(parameters.sort.as_deref(), content_type)?;
+    let sort = parse_sort(parameters.sort.as_deref(), readable)?;
 
-    let page = store::page_of(content_type, locale, &sort, pagination).await?;
+    let page = store::page_of(readable, locale, &sort, pagination).await?;
     let payloads: Vec<Value> = page
         .entries
         .into_iter()
-        .map(|entry| entry_payload(entry, content_type, locale))
+        .map(|entry| entry_payload(entry, readable.content_type, locale))
         .collect();
 
     Ok(Json(json!({
@@ -52,29 +56,39 @@ pub async fn index(
 }
 
 pub async fn show(
-    Params((handle, id)): Params<(String, String)>,
+    Params((handle, id)): Params<(String, EntryId)>,
+    caller: Caller,
     Query(parameters): Query<EntryParameters>,
     content: Section<Content>,
 ) -> laravel::Result<Json<Value>> {
-    let content_type = declared_type(&handle)?;
+    let readable = caller.read(declared_type(&handle)?)?;
     let locale = requested_locale(parameters.locale.as_deref(), &content.locales)?;
-    let entry_id = parse_entry_id(&id)?;
+    let missing = || Refusal::not_found(format!("there is no such {handle} in `{locale}`"));
+    let entry_id = id.0.ok_or_else(missing)?;
 
-    let entry = store::find(content_type, locale, entry_id)
-        .await?
-        .ok_or_else(|| Refusal::not_found(format!("there is no {handle} with id {id} in `{locale}`")))?;
+    let entry = store::find(readable, locale, entry_id).await?.ok_or_else(missing)?;
 
-    Ok(Json(entry_payload(entry, content_type, locale)))
+    Ok(Json(entry_payload(entry, readable.content_type, locale)))
 }
 
-/// Only plain digits name an entry; Rust's integer parser would also take a leading `+`.
-fn parse_entry_id(raw: &str) -> Result<i64, Refusal> {
+/// The `{id}` of a path. Anything but plain digits is no route, so it is a `404` before the caller
+/// is looked at; digits too large for any entry are `None`, a missing entry like any other.
+#[derive(Debug, PartialEq, Eq)]
+pub struct EntryId(Option<i64>);
+
+impl<'de> Deserialize<'de> for EntryId {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let raw = String::deserialize(deserializer)?;
+
+        parse_entry_id(&raw).ok_or_else(|| D::Error::custom("not an entry id"))
+    }
+}
+
+/// Rust's integer parser would also take a leading `+`, hence the check of each byte.
+fn parse_entry_id(raw: &str) -> Option<EntryId> {
     let is_digits = !raw.is_empty() && raw.bytes().all(|byte| byte.is_ascii_digit());
 
-    raw.parse()
-        .ok()
-        .filter(|_| is_digits)
-        .ok_or_else(|| Refusal::not_found(format!("`{raw}` is not an entry id")))
+    is_digits.then(|| EntryId(raw.parse().ok()))
 }
 
 #[cfg(test)]
@@ -83,14 +97,15 @@ mod tests {
 
     #[test]
     fn an_entry_id_is_plain_digits() {
-        assert_eq!(parse_entry_id("101"), Ok(101));
-        assert_eq!(parse_entry_id("0"), Ok(0));
+        assert_eq!(parse_entry_id("101"), Some(EntryId(Some(101))));
+        assert_eq!(parse_entry_id("0"), Some(EntryId(Some(0))));
+        assert_eq!(parse_entry_id("99999999999999999999"), Some(EntryId(None)));
     }
 
     #[test]
     fn anything_else_is_not_an_entry_id() {
-        for raw in ["", "abc", "-1", "+101", "1.5", "1e2", " 1", "99999999999999999999"] {
-            assert!(parse_entry_id(raw).is_err(), "{raw}");
+        for raw in ["", "abc", "-1", "+101", "1.5", "1e2", " 1"] {
+            assert_eq!(parse_entry_id(raw), None, "{raw}");
         }
     }
 }

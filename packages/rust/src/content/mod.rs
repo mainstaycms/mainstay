@@ -5,6 +5,7 @@ pub mod field;
 pub mod listing;
 pub mod locale;
 pub mod payload;
+pub mod readable;
 pub mod refusal;
 pub mod seed;
 pub mod store;

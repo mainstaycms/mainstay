@@ -1,7 +1,8 @@
 # Mainstay for Rust
 
-Slices 1 and 2b of Mainstay as a native app on [Laravel for Rust](https://laravel.com/rust/docs): the
-read-only content API of `contract/` (types, entries, listing with sort and pagination, content locales), stored in
+Slices 1, 2b and 3 of Mainstay as a native app on [Laravel for Rust](https://laravel.com/rust/docs): the
+read-only content API of `contract/` (types, entries, listing with sort and pagination, content locales, API tokens
+and read permissions), stored in
 PostgreSQL, MySQL or SQLite. The contract is in `../../contract`; this app passes its black-box
 suite.
 
@@ -10,16 +11,35 @@ suite.
 Types are declared in code, in `src/content_types.rs`, which a real site replaces with its own:
 
 ```rust
-ContentType::new("blog_post", "Blog Post").fields([
+ContentType::new("blog_post", "Blog Post", "blog_posts").public().fields([
     Field::text("slug"),
     Field::integer("words").optional(),
     Field::textarea("summary").optional().localized(),
     Field::select("status", &["draft", "live"]),
+    Field::integer("budget").internal(),
 ]),
 ```
 
 A field is required and shared by every locale unless it says `.optional()` or `.localized()`.
-`title` is implicit, required and localized. An invalid declaration stops the app as it boots.
+`title` is implicit, required and localized. The third argument is the noun of the type's
+capabilities (`edit_blog_posts`). A type is private unless it says `.public()`; an `.internal()`
+field is shown only to a caller who may edit the type. An invalid declaration stops the app as it
+boots.
+
+## Access
+
+A caller without a token reads the public types. `Authorization: Bearer <secret>` reads every type,
+and a type's internal fields where both the token and its account hold `edit_<plural>` or
+`edit_entries` and neither is denied; a Bearer secret that is not stored is a 401 everywhere. The
+rules are in `src/access/` and `../../contract/content-model.md` ("Access").
+
+```
+laravel mainstay:token you@example.com "CI build" --capability=edit_blog_posts
+```
+
+The secret is printed once, as the only line of standard output; only its SHA-384 is stored. A token
+does not expire: delete its row in `mainstay_tokens` to revoke it. Roles and accounts live in
+`mainstay_roles` and `mainstay_users`; this slice has no command that creates them.
 
 ## Locales
 
@@ -47,8 +67,9 @@ what it already did, and a half-made table may then need repair by hand.
 
 ```
 cp .env.example .env            # DATABASE_URL, APP_ENV=local
-laravel mainstay:sync           # or: cargo run -- mainstay:sync
-laravel db:seed                 # the contract's entries
+laravel migrate                 # roles, accounts and tokens
+laravel mainstay:sync           # content tables; or: cargo run -- mainstay:sync
+laravel db:seed                 # the contract's fixtures, for development only
 laravel serve --port 8080       # API under /api/mainstay
 cargo test                      # needs DATABASE_URL; the user must be able to create databases
 ```
@@ -61,14 +82,18 @@ mysql://root@127.0.0.1/mainstay
 sqlite://storage/app/database.sqlite?mode=rwc
 ```
 
-`db:seed` replaces every entry with those of `MAINSTAY_SEED_FILE` (default
-`../../contract/fixtures/seed.json`), and refuses a file whose type list is not the one declared or that writes an entry in a locale
+`db:seed` replaces every entry, role, account and token with those of `MAINSTAY_SEED_FILE` (default
+`../../contract/fixtures/seed.json`). That file's token secrets are public, so never seed a real
+site with it. The seeder refuses a file whose type list is not the one declared or that writes an entry in a locale
 that is not configured.
 The framework answers only the `APP_URL` host outside the `local` and `testing` environments, so
 set `APP_ENV=local` or a matching `APP_URL` when reaching the app by another host name.
 
-Contract suite, from the repository root:
+Contract suite, from the repository root (`MAINSTAY_TOKEN_COMMAND` runs `mainstay:token` against
+the same database; without it those tests are skipped):
 
 ```
-MAINSTAY_BASE_URL=http://127.0.0.1:8080/api/mainstay pnpm exec vitest run --config contract/suite/vitest.config.ts
+MAINSTAY_BASE_URL=http://127.0.0.1:8080/api/mainstay \
+DATABASE_URL=... MAINSTAY_TOKEN_COMMAND='env -C packages/rust target/debug/mainstay mainstay:token' \
+pnpm exec vitest run --config contract/suite/vitest.config.ts
 ```

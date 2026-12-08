@@ -14,6 +14,36 @@ use super::field::{Field, FieldKind, TEXT_MAX_LENGTH};
 pub struct SeedFile {
     types: Vec<Value>,
     pub entries: HashMap<String, Vec<SeedEntry>>,
+    #[serde(default)]
+    pub roles: Vec<SeedRole>,
+    #[serde(default)]
+    pub users: Vec<SeedUser>,
+    #[serde(default)]
+    pub tokens: Vec<SeedToken>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct SeedRole {
+    pub name: String,
+    pub capabilities: Vec<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct SeedUser {
+    pub email: String,
+    pub name: String,
+    pub role: String,
+    pub grants: Vec<String>,
+    pub denials: Vec<String>,
+}
+
+/// A fixture's token, secret and all: these secrets are public, for the contract suite only.
+#[derive(Debug, Deserialize)]
+pub struct SeedToken {
+    pub key: String,
+    pub user: String,
+    pub capabilities: Vec<String>,
+    pub secret: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -141,11 +171,10 @@ fn read<T>(stored: Option<&Value>, convert: impl FnOnce(&Value) -> Option<T>) ->
 mod tests {
     use super::*;
 
-    const TYPE: &str =
-        r#"{"handle":"note","label":"Note","fields":[{"name":"text","type":"textarea","required":false}]}"#;
+    const TYPE: &str = r#"{"handle":"note","label":"Note","plural":"notes","public":false,"fields":[{"name":"text","type":"textarea","required":false}]}"#;
 
     fn note() -> Vec<ContentType> {
-        vec![ContentType::new("note", "Note").fields([Field::textarea("text").optional()])]
+        vec![ContentType::new("note", "Note", "notes").fields([Field::textarea("text").optional()])]
     }
 
     fn parse(types: &str, handle: &str, fields: &str, translations: &str) -> Result<SeedFile, String> {

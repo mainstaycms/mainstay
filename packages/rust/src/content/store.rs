@@ -6,13 +6,14 @@ use serde_json::{Map, Value, json};
 use super::content_type::ContentType;
 use super::field::{Field, FieldKind};
 use super::listing::{Pagination, SortColumn, SortKey};
+use super::readable::Readable;
 use super::table::column_name;
 
 pub struct Entry {
     pub id: i64,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
-    /// Every field of the type by name, null where nothing is stored.
+    /// Every field the caller may see by name, null where nothing is stored.
     pub fields: Map<String, Value>,
 }
 
@@ -22,36 +23,39 @@ pub struct EntryPage {
 }
 
 pub async fn page_of(
-    content_type: &ContentType,
+    readable: Readable<'_>,
     locale: &str,
     sort: &[SortKey],
     pagination: Pagination,
 ) -> laravel::Result<EntryPage> {
+    let content_type = readable.content_type;
     let total = entries_of(content_type, locale).count().await?;
     let entries = sort
         .iter()
         .flat_map(|key| orderings(content_type, key))
-        .fold(selected(content_type, locale), |query, order| query.order_by(order))
+        .fold(selected(readable, locale), |query, order| query.order_by(order))
         .offset(pagination.offset())
         .limit(pagination.per_page)
         .into_query()
         .select()
         .await?
         .iter()
-        .map(|row| entry(content_type, row))
+        .map(|row| entry(readable, row))
         .collect::<laravel::Result<_>>()?;
 
     Ok(EntryPage { entries, total })
 }
 
-pub async fn find(content_type: &ContentType, locale: &str, id: i64) -> laravel::Result<Option<Entry>> {
-    selected(content_type, locale)
+pub async fn find(readable: Readable<'_>, locale: &str, id: i64) -> laravel::Result<Option<Entry>> {
+    let content_type = readable.content_type;
+
+    selected(readable, locale)
         .filter(col(format!("{}.id", content_type.main_table())).eq(id))
         .into_query()
         .select()
         .await?
         .first()
-        .map(|row| entry(content_type, row))
+        .map(|row| entry(readable, row))
         .transpose()
 }
 
@@ -62,24 +66,21 @@ fn entries_of(content_type: &ContentType, locale: &str) -> Builder {
         .filter(col(format!("{}.locale", content_type.locales_table())).eq(locale))
 }
 
-fn selected(content_type: &ContentType, locale: &str) -> Builder {
+fn selected(readable: Readable, locale: &str) -> Builder {
+    let content_type = readable.content_type;
     let main = content_type.main_table();
     let stamps = ["id", "created_at", "updated_at"].map(|column| format!("{main}.{column}"));
     let columns: Vec<String> = stamps
         .into_iter()
-        .chain(
-            content_type
-                .fields_with_title()
-                .map(|field| content_type.qualified(field)),
-        )
+        .chain(readable.fields().map(|field| content_type.qualified(field)))
         .collect();
 
     entries_of(content_type, locale).select(columns)
 }
 
-fn entry(content_type: &ContentType, row: &AnyRow) -> laravel::Result<Entry> {
-    let fields = content_type
-        .fields_with_title()
+fn entry(readable: Readable, row: &AnyRow) -> laravel::Result<Entry> {
+    let fields = readable
+        .fields()
         .map(|field| Ok((field.name.to_owned(), value(field, row)?)))
         .collect::<laravel::Result<_>>()?;
 

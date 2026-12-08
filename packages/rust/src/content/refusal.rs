@@ -5,6 +5,10 @@ use laravel::errors::Status;
 #[derive(Debug, PartialEq, thiserror::Error, Status)]
 pub enum Refusal {
     #[error("{0}")]
+    #[status(401)]
+    Unauthenticated(String),
+
+    #[error("{0}")]
     #[status(404)]
     NotFound(String),
 
@@ -14,6 +18,11 @@ pub enum Refusal {
 }
 
 impl Refusal {
+    /// A `401`, which alone of the refusals carries a header naming the scheme to use.
+    pub fn unauthenticated(message: impl Into<String>) -> laravel::Error {
+        laravel::Error::from(Self::Unauthenticated(message.into())).with_header("www-authenticate", "Bearer")
+    }
+
     pub fn not_found(message: impl Into<String>) -> Self {
         Self::NotFound(message.into())
     }

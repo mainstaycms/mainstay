@@ -17,7 +17,7 @@ async fn forget(handle: &str) -> laravel::Result<()> {
 }
 
 fn probe(handle: &'static str, fields: impl IntoIterator<Item = Field>) -> ContentType {
-    ContentType::new(handle, "Probe").fields(fields)
+    ContentType::new(handle, "Probe", "probes").fields(fields)
 }
 
 async fn has_column(table: &str, column: &str) -> laravel::Result<bool> {

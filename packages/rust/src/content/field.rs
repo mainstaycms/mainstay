@@ -23,6 +23,8 @@ pub struct Field {
     pub kind: FieldKind,
     pub is_required: bool,
     pub is_localized: bool,
+    /// Shown only to a caller who may edit the type.
+    pub is_internal: bool,
 }
 
 impl Field {
@@ -77,12 +79,20 @@ impl Field {
         }
     }
 
+    pub fn internal(self) -> Self {
+        Self {
+            is_internal: true,
+            ..self
+        }
+    }
+
     fn new(name: &'static str, kind: FieldKind) -> Self {
         Self {
             name,
             kind,
             is_required: true,
             is_localized: false,
+            is_internal: false,
         }
     }
 
@@ -96,6 +106,10 @@ impl Field {
 
         if self.is_localized {
             form["localized"] = json!(true);
+        }
+
+        if self.is_internal {
+            form["internal"] = json!(true);
         }
 
         form

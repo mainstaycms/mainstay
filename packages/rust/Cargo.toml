@@ -14,6 +14,7 @@ laravel-rust = { version = "0.2", features = ["database-mysql", "database-postgr
 mimalloc = "0.1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sha2 = "0.11"
 thiserror = "2"
 
 # Line tables keep panic and backtrace locations while making builds faster and binaries smaller.

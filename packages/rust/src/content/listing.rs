@@ -1,5 +1,5 @@
-use super::content_type::ContentType;
 use super::field::Field;
+use super::readable::Readable;
 use super::refusal::Refusal;
 
 pub const DEFAULT_PER_PAGE: u64 = 15;
@@ -75,9 +75,9 @@ pub struct SortKey {
     pub is_descending: bool,
 }
 
-/// Reads the raw `sort` query value against a type, ending with `id` ascending unless `id` is
+/// Reads the raw `sort` query value against the fields the caller may see, ending with `id` ascending unless `id` is
 /// already a key, so a page never repeats or skips a row.
-pub fn parse_sort(raw: Option<&str>, content_type: &ContentType) -> Result<Vec<SortKey>, Refusal> {
+pub fn parse_sort(raw: Option<&str>, readable: Readable) -> Result<Vec<SortKey>, Refusal> {
     let mut keys: Vec<(String, SortKey)> = Vec::new();
 
     for item in raw
@@ -91,7 +91,7 @@ pub fn parse_sort(raw: Option<&str>, content_type: &ContentType) -> Result<Vec<S
             None => (item, false),
         };
 
-        let column = sortable_column(name, content_type)
+        let column = sortable_column(name, readable)
             .ok_or_else(|| Refusal::unprocessable(format!("cannot sort by `{name}`")))?;
 
         if keys.iter().any(|(taken, _)| taken == name) {
@@ -113,13 +113,13 @@ pub fn parse_sort(raw: Option<&str>, content_type: &ContentType) -> Result<Vec<S
     Ok(keys)
 }
 
-fn sortable_column(name: &str, content_type: &ContentType) -> Option<SortColumn> {
+fn sortable_column(name: &str, readable: Readable) -> Option<SortColumn> {
     match name {
         "id" => Some(SortColumn::Id),
         "createdAt" => Some(SortColumn::CreatedAt),
         "updatedAt" => Some(SortColumn::UpdatedAt),
-        _ => content_type
-            .fields_with_title()
+        _ => readable
+            .fields()
             .find(|field| field.name == name)
             .map(SortColumn::Field),
     }
@@ -128,9 +128,11 @@ fn sortable_column(name: &str, content_type: &ContentType) -> Option<SortColumn>
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::content::content_type::ContentType;
 
     fn article() -> ContentType {
-        ContentType::new("article", "Article").fields([Field::integer("views")])
+        ContentType::new("article", "Article", "articles")
+            .fields([Field::integer("views"), Field::integer("budget").internal()])
     }
 
     fn parse(page: Option<&str>, per_page: Option<&str>) -> Result<Pagination, Refusal> {
@@ -138,7 +140,7 @@ mod tests {
     }
 
     fn column_names(raw: &str) -> Vec<(String, bool)> {
-        parse_sort(Some(raw), &article())
+        parse_sort(Some(raw), Readable::new(&article(), false))
             .expect("the sort parses")
             .into_iter()
             .map(|key| {
@@ -245,8 +247,17 @@ mod tests {
             "views,-views",
             "id,-id",
             "title,nope",
+            "budget",
         ] {
-            assert!(parse_sort(Some(raw), &article()).is_err(), "sort={raw}");
+            assert!(
+                parse_sort(Some(raw), Readable::new(&article(), false)).is_err(),
+                "sort={raw}"
+            );
         }
+    }
+
+    #[test]
+    fn an_internal_field_sorts_only_for_a_caller_it_is_shown_to() {
+        assert!(parse_sort(Some("-budget"), Readable::new(&article(), true)).is_ok());
     }
 }
