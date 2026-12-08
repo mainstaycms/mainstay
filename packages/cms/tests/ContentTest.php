@@ -26,6 +26,7 @@ use Mainstay\Tests\Fixtures\Blocks\Callout;
 use Mainstay\Tests\Fixtures\Blocks\Gallery;
 use Mainstay\Tests\Fixtures\Blocks\Panel;
 use Mainstay\Tests\Fixtures\Blocks\Slide;
+use Mainstay\Tests\Fixtures\Gauge;
 use Mainstay\Tests\Fixtures\Guide;
 use Mainstay\Tests\Fixtures\Hooked;
 use Mainstay\Tests\Fixtures\Leaflet;
@@ -1643,6 +1644,64 @@ class ContentTest extends DatabaseTestCase
             $this->assertSame(26, strlen(Mainstay::findById(Guide::class, $id, locale: 'en')->content->blocks()[0]->id));
             $this->assertSame('Saved', Mainstay::update(Guide::class, $id, ['title' => 'Saved'], locale: 'en')->title);
         }
+    }
+
+    #[Test]
+    public function a_double_is_stored_and_found_digit_for_digit(): void
+    {
+        $this->declare(Gauge::class);
+        $this->artisan('mainstay:sync')->assertSuccessful();
+
+        $read = function (int $id, string $locale = 'en'): array {
+            $gauge = Mainstay::findById(Gauge::class, $id, locale: $locale, overrideAccess: true);
+
+            return [$gauge->reading, $gauge->local];
+        };
+        $found = fn (array $where) => $this->ids(Mainstay::find(Gauge::class, where: $where, locale: 'en', overrideAccess: true));
+
+        [$sum, $long, $big] = [0.30000000000000004, 1.2345678901234567, 9007199254740992.0];
+
+        $id = Mainstay::create(Gauge::class, ['title' => 'One', 'reading' => $sum, 'local' => $long], locale: 'en', overrideAccess: true)->id;
+        $this->assertSame([$sum, $long], $read($id));
+
+        foreach (['reading' => $sum, 'local' => $long] as $field => $value) {
+            $this->assertSame([$id], $found([$field => $value]));
+            $this->assertSame([$id], $found([$field => ['in' => [$value]]]));
+            $this->assertSame([], $found([$field => ['!=' => $value]]));
+            $this->assertSame([], $found([$field => ['<' => $value]]));
+        }
+
+        $this->assertSame([], $found(['reading' => 0.3]));
+
+        Mainstay::update(Gauge::class, $id, ['reading' => $big, 'local' => $sum], locale: 'nl', overrideAccess: true);
+        $this->assertSame([$big, $sum], $read($id, 'nl'));
+        $this->assertSame([$big, $long], $read($id));
+
+        $draft = Mainstay::drafts()->save(Gauge::class, ['reading' => $long, 'local' => $big], entry: $id, locale: 'en', overrideAccess: true);
+        Mainstay::drafts()->publish($draft->id, overrideAccess: true);
+        $this->assertSame([$long, $big], $read($id));
+
+        $revision = Mainstay::revisions()->of(Gauge::class, $id, overrideAccess: true)->first();
+        Mainstay::drafts()->publish(Mainstay::revisions()->restore($revision->id, overrideAccess: true)->id, overrideAccess: true);
+        $this->assertSame([$big, $long], $read($id));
+    }
+
+    #[Test]
+    public function a_double_just_past_a_bound_is_refused(): void
+    {
+        $this->declare(Gauge::class);
+        $this->artisan('mainstay:sync')->assertSuccessful();
+
+        $write = fn (float|string $value) => Mainstay::create(Gauge::class, ['title' => 'One', 'bounded' => $value], locale: 'en', overrideAccess: true);
+
+        foreach ([0.3000000000000001, -1.5000000000000002, '0.3000000000000001'] as $past) {
+            $this->assertSame(['bounded'], array_keys($this->refusal(fn () => $write($past))));
+            $this->assertSame(['bounded'], array_keys($this->refusal(fn () => Mainstay::drafts()->save(Gauge::class, ['title' => 'One', 'bounded' => $past], locale: 'en', overrideAccess: true))));
+        }
+
+        $this->assertSame(['The bounded field must not be greater than 0.30000000000000004.'], $this->refusal(fn () => $write(1.0))['bounded']);
+        $this->assertSame(['The bounded field must be at least -1.5.'], $this->refusal(fn () => $write(-2.0))['bounded']);
+        $this->assertSame([0.30000000000000004, -1.5], [$write(0.30000000000000004)->bounded, $write(-1.5)->bounded]);
     }
 
     #[Test]

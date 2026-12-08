@@ -8,10 +8,10 @@
         type="number"
         :id="$id"
         :name="$name"
-        :value="$value"
+        :value="$field::spelled($value)"
         :step="$field->phpType === 'int' ? 1 : 'any'"
-        :min="$field->min"
-        :max="$field->max"
+        :min="$field::spelled($field->min)"
+        :max="$field::spelled($field->max)"
         :aria-invalid="$messages ? 'true' : null"
         :aria-describedby="$messages ? $id.'-error' : ($hint ? $id.'-hint' : null)"
         {{ $attributes }}

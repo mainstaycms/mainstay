@@ -187,6 +187,18 @@ class SettingsTest extends DatabaseTestCase
     }
 
     #[Test]
+    public function a_number_the_screen_draws_posts_back_digit_for_digit(): void
+    {
+        Mainstay::setSetting('configured.limit', 1.2345678901234567);
+        $this->signIn(['manage_settings']);
+
+        preg_match('/name="settings\[configured\]\[limit\]"[^>]*value="([^"]*)"/', $this->get(route('mainstay.settings'))->getContent(), $drawn);
+        $this->save(['limit' => $drawn[1]])->assertSessionHasNoErrors();
+
+        $this->assertSame(1.2345678901234567, Mainstay::setting('configured.limit'));
+    }
+
+    #[Test]
     public function saving_writes_every_type_and_flashes(): void
     {
         $this->signIn(['manage_settings']);

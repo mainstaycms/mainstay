@@ -3,6 +3,7 @@
 namespace Mainstay\Fields;
 
 use Attribute;
+use Closure;
 use ReflectionProperty;
 
 /*
@@ -57,9 +58,29 @@ class Number extends Field
         return array_values(array_filter([
             ...parent::rules(),
             $this->isFloat() ? 'numeric' : 'integer',
-            $this->min === null ? null : "min:{$this->min}",
-            $this->max === null ? null : "max:{$this->max}",
+            $this->bound('min', $this->min),
+            $this->bound('max', $this->max),
         ]));
+    }
+
+    /* A float is compared as the double it is stored as: Laravel's own min and
+       max compare it as text cut to 14 digits, which lets a value just past a
+       bound through. */
+    private function bound(string $rule, int|float|null $limit): string|Closure|null
+    {
+        if ($limit === null) {
+            return null;
+        }
+
+        if (! $this->isFloat()) {
+            return "{$rule}:{$limit}";
+        }
+
+        return function (string $attribute, mixed $value, Closure $fail) use ($rule, $limit): void {
+            if (is_numeric($value) && ($rule === 'min' ? (float) $value < $limit : (float) $value > $limit)) {
+                $fail("validation.{$rule}.numeric")->translate([$rule => self::spelled($limit)]);
+            }
+        };
     }
 
     protected function from(mixed $value): mixed

@@ -29,6 +29,7 @@ use Mainstay\Tests\Fixtures\Blocks\Callout;
 use Mainstay\Tests\Fixtures\Blocks\Slide;
 use Mainstay\Tests\Fixtures\Broken\Account;
 use Mainstay\Tests\Fixtures\Broken\Login;
+use Mainstay\Tests\Fixtures\Gauge;
 use Mainstay\Tests\Fixtures\Guide;
 use Mainstay\Tests\Fixtures\Iconed;
 use Mainstay\Tests\Fixtures\Leaflet;
@@ -246,6 +247,24 @@ class AdminTest extends DatabaseTestCase
         /* A field a form does not post is left as it is. */
         $this->post(route('mainstay.entries.update', ['post', $id]), [...array_diff_key($this->values(['title' => 'Changed']), ['readingMinutes' => 0]), ...$this->drawn($form), 'intent' => 'publish']);
         $this->assertSame(['Changed', 4], [Mainstay::findById(Post::class, $id, locale: 'en')->title, Mainstay::findById(Post::class, $id, locale: 'en')->readingMinutes]);
+    }
+
+    #[Test]
+    public function a_double_an_edit_does_not_touch_posts_back_digit_for_digit(): void
+    {
+        $this->declare(Gauge::class);
+        $this->artisan('mainstay:sync')->assertSuccessful();
+        $held = ['reading' => 0.30000000000000004, 'local' => 1.2345678901234567, 'bounded' => 0.30000000000000004];
+        $id = Mainstay::create(Gauge::class, ['title' => 'One', ...$held], locale: 'en', overrideAccess: true)->id;
+
+        $form = $this->get(route('mainstay.entries.edit', ['gauge', $id]))->assertOk()->assertSee('max="0.30000000000000004"', escape: false);
+        preg_match_all('/name="(reading|local|bounded)" value="([^"]*)"/', $form->getContent(), $drawn);
+        $posted = array_combine($drawn[1], $drawn[2]);
+
+        $this->post(route('mainstay.entries.update', ['gauge', $id]), ['title' => 'Two', ...$posted, ...$this->drawn($form), 'intent' => 'publish'])->assertSessionHasNoErrors();
+
+        $read = Mainstay::findById(Gauge::class, $id, locale: 'en', overrideAccess: true);
+        $this->assertSame(['Two', ...array_values($held)], [$read->title, $read->reading, $read->local, $read->bounded]);
     }
 
     #[Test]

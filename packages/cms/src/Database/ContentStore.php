@@ -1969,7 +1969,7 @@ class ContentStore
             return match (true) {
                 $field !== null && ($value === null || ($field instanceof Relation && blank($value))) => $this->unset($field),
                 $field instanceof Relation => $this->reference($key, $field, $value),
-                $field !== null => $field->serialize($value),
+                $field !== null => $field->encode($field->serialize($value)),
                 $value === null => null,
                 $key === 'id' => (int) $value,
                 /* Blank as a field reads blank: nothing, rather than a stamp. */

@@ -216,13 +216,26 @@ abstract class Field
         return in_array($this->column()[0] ?? null, ['json', 'jsonb'], true);
     }
 
-    /* A serialized value as the column takes it: the store's write and
-       sync's backfill both come through here, so a tree is encoded one way. */
+    /* A serialized value as the column takes it: the store's write and where,
+       and sync's backfill, all come through here, so a value is encoded one
+       way. A float is spelled out because PDO binds one as a string cut to
+       `precision`'s 14 digits; 17 hold any double, whatever the host's ini
+       says. */
     public function encode(mixed $value): mixed
     {
-        return $this->keptAsJson() && $value !== null
-            ? json_encode($value, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)
-            : $value;
+        return match (true) {
+            $this->keptAsJson() && $value !== null => json_encode($value, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+            is_float($value) && is_finite($value) => sprintf('%.17H', $value),
+            default => $value,
+        };
+    }
+
+    /* A float as the shortest text that reads back as itself, for a form or a
+       message: PHP's own cast keeps `precision`'s 14 digits, and a form posts
+       back what it was drawn with. Anything else is left as it is. */
+    public static function spelled(mixed $value): mixed
+    {
+        return is_float($value) ? sprintf('%.*H', -1, $value) : $value;
     }
 
     /* The column's value as cast() takes it, and as the rules check it: a
