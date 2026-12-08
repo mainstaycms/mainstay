@@ -26,7 +26,7 @@ final class Tokens
     public function __construct(private Mainstay $mainstay) {}
 
     /**
-     * The token, and its secret: shown this once, since only its sha256 is
+     * The token, and its secret: shown this once, since only its sha384 is
      * kept. `*` is every capability its account holds, so it is all it holds.
      *
      * @param  list<string>  $capabilities
@@ -93,7 +93,7 @@ final class Tokens
 
     public static function hash(string $secret): string
     {
-        return hash('sha256', $secret);
+        return hash('sha384', $secret);
     }
 
     /* The account a token is made for: the signed-in one's own, unless the

@@ -949,7 +949,7 @@ with the token's list as a limit, and `User::holds()` asks both. A capability ta
 every token of its accounts at once, and a token cannot outlive what its account was trusted with.
 A token with no capabilities reads what its account may read and writes nothing.
 
-The table is Mainstay's own, `mainstay_tokens`, keeping the sha256 of a secret shown once. Sanctum
+The table is Mainstay's own, `mainstay_tokens`, keeping the sha384 of a secret shown once. Sanctum
 stays out for the reason the authentication entry gives: it publishes its migrations into the host.
 
 Nobody, a request with no token, is ruled on in Mainstay's `Gate` and not in a policy. A `before`

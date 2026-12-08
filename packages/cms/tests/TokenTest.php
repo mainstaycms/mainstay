@@ -3,6 +3,7 @@
 namespace Mainstay\Tests;
 
 use Illuminate\Database\RecordNotFoundException;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\ValidationException;
 use Mainstay\Auth\Gate;
 use Mainstay\Auth\Role;
@@ -70,7 +71,7 @@ class TokenTest extends DatabaseTestCase
         [$token, $secret] = $issue(['edit_essays', 'edit_essays']);
         $this->assertSame(['edit_essays'], $token->fresh()->capabilities);
         $this->assertMatchesRegularExpression('/\A'.Tokens::PREFIX.'[A-Za-z0-9]{48}\z/', $secret);
-        $this->assertSame(hash('sha256', $secret), Token::query()->whereKey($token->id)->value('token'));
+        $this->assertSame(hash('sha384', $secret), Token::query()->whereKey($token->id)->value('token'));
         $this->assertArrayNotHasKey('token', $token->toArray());
 
         $this->assertSame('This hands out publish_essays, which Ada 1 does not hold.', $this->refused(fn () => $issue(['publish_essays'])));
@@ -128,6 +129,40 @@ class TokenTest extends DatabaseTestCase
         $mine = Mainstay::tokens()->issue(auth('mainstay')->id(), 'Mine', [], overrideAccess: true)[0];
         $this->post(route('mainstay.tokens.destroy', $mine->id))->assertRedirect(route('mainstay.tokens'));
         $this->assertFalse(Token::query()->whereKey($mine->id)->exists());
+    }
+
+    #[Test]
+    public function the_column_is_widened_for_the_hash_and_narrowed_again_only_while_no_row_needs_it(): void
+    {
+        $migration = require __DIR__.'/../database/migrations/2026_12_08_000000_widen_the_token_column_for_sha384.php';
+        $user = $this->user();
+        Token::query()->create(['user_id' => $user->id, 'name' => 'Old', 'token' => hash('sha256', 'old'), 'capabilities' => []]);
+
+        $migration->down();
+        $this->assertTokenColumn(64);
+        $migration->up();
+        $this->assertTokenColumn(96);
+
+        $secret = Mainstay::tokens()->issue($user->id, 'New', [], overrideAccess: true)[1];
+        $migration->down();
+        $this->assertTokenColumn(96);
+        $this->assertNotNull(Mainstay::tokens()->find($secret));
+        $this->assertSame(2, Token::query()->count());
+    }
+
+    /* SQLite declares a string with no length, so there only the index shows.
+       SQL Server reports an nvarchar's length in bytes, two to a character. */
+    private function assertTokenColumn(int $length): void
+    {
+        $column = collect(Schema::getColumns('mainstay_tokens'))->firstWhere('name', 'token');
+
+        $driver = Schema::getConnection()->getDriverName();
+
+        if ($driver !== 'sqlite') {
+            $this->assertStringEndsWith('('.($driver === 'sqlsrv' ? 2 * $length : $length).')', $column['type']);
+        }
+
+        $this->assertTrue(Schema::hasIndex('mainstay_tokens', ['token'], 'unique'));
     }
 
     #[Test]
