@@ -64,8 +64,8 @@ type change struct {
 	add     []column
 }
 
-// Sync creates the tables and columns the declarations lack and describes what
-// it did. It drops nothing. Where the database does not match a declaration it
+// Sync creates the access tables and what the declarations lack, and describes
+// what it did. It drops nothing. Where the database does not match a declaration it
 // returns an error naming every difference, before changing anything.
 func Sync(ctx context.Context, types content.Types) ([]string, error) {
 	dialect := db.From(ctx).Dialect()
@@ -106,7 +106,10 @@ func syncTables(ctx context.Context, types content.Types) ([]string, error) {
 		return nil, err
 	}
 
-	var done []string
+	done, err := createAccessTables(ctx)
+	if err != nil {
+		return nil, err
+	}
 	for _, pending := range changes {
 		if err := apply(ctx, pending); err != nil {
 			return nil, fmt.Errorf("changing %s: %w", pending.table.name, err)

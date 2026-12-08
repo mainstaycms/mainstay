@@ -11,7 +11,7 @@ import (
 )
 
 func API(route *routing.Router, cfg *config.Config) {
-	route = route.Middleware(middleware.RejectUnreadableQuery{})
+	route = route.Middleware(middleware.Authenticate{})
 
 	route.Get("/", about.Show)
 

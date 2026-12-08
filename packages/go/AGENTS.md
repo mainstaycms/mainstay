@@ -7,12 +7,13 @@ This is Mainstay's Go app: a headless content API on Laravel for Go. Its admin i
 - `bootstrap/app.go` — Application options (`bootstrap.Options()`): API routes and prefix, database drivers, commands, services.
 - `content/` — The content model (type declaration, validation, listing, sort, payloads); no I/O.
 - `site/` — This site's content types, as Go structs. A real site replaces them.
-- `actions/` — Content reads and writes, and the schema sync.
+- `access/` — Who may read what and what a token may hold; the only place that decides it, no I/O.
+- `actions/` — Content and token reads and writes, and the schema sync.
 - `routes/` — API route definitions (`api.go`).
 - `handlers/` — Request handler packages organized by resource.
 - `services/` — Application services built in `services.New` and accessed via `services.From(ctx)`.
-- `commands/` — Console commands (`mainstay:sync`, `mainstay:seed`).
-- Content tables come from `mainstay:sync`, not from migrations.
+- `commands/` — Console commands (`mainstay:sync`, `mainstay:seed`, `mainstay:token`).
+- Content and access tables come from `mainstay:sync`, not from migrations.
 - `tests/feature/` — Feature and direct component tests using `tests.New(t)`.
 
 ## Commands

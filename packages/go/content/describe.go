@@ -34,7 +34,7 @@ func (t Type) Describe() Description {
 		Label:  t.Label,
 		Shape:  "entry",
 		Input:  Input{Type: "object", Title: studlyCase(t.Handle), Properties: properties, Required: required},
-		Public: true,
+		Public: t.Public,
 	}
 }
 

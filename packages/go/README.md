@@ -1,7 +1,7 @@
 # Mainstay, Go
 
-Slices 1 and 2b of Mainstay as a native app on [Laravel for Go](https://laravel.com/go/docs): the content
-API of `contract/api.openapi.yaml` (read-only entries, public read, scalar fields, locales), mounted at
+Slices 1, 2b and 3 of Mainstay as a native app on [Laravel for Go](https://laravel.com/go/docs): the content
+API of `contract/api.openapi.yaml` (read-only entries, scalar fields, locales, API tokens), mounted at
 `/api/mainstay`. It passes the black-box suite in `contract/suite`.
 
 ## Run it
@@ -27,6 +27,25 @@ The contract suite, from the repository root:
 MAINSTAY_BASE_URL=http://127.0.0.1:8080/api/mainstay pnpm exec vitest run --config contract/suite/vitest.config.ts
 ```
 
+With `MAINSTAY_TOKEN_COMMAND` set to a command line that runs `mainstay:token` against the same
+database, the suite checks that command too, and writes tokens.
+
+## Access
+
+Without a token only public types are read. A request with `Authorization: Bearer <secret>` reads
+every type, and a type's internal fields where the token and its account may both edit it; a secret
+that is not stored is a 401. `contract/content-model.md` ("Access") has the rules, and `access/`
+is the one package that applies them.
+
+```
+go run . mainstay:token editor@example.com "deploy script" --capability=edit_articles
+```
+
+The secret is the last line of output and is shown only then; the database holds its SHA-384.
+There is no command yet to create accounts or roles, or to revoke a token (delete its row in
+`mainstay_tokens`). The only way to get accounts is `mainstay:seed`, whose fixture secrets are
+public: never load it into anything real.
+
 ## Locales
 
 The content locales are `site.Locales` in `site/types.go`, the default first: `en` and `nl`.
@@ -39,7 +58,7 @@ A type is a Go struct. This site's are in `site/types.go`, which a real site rep
 
 ```go
 var Types = content.NewTypes(
-	content.MustDeclare[BlogPost](),
+	content.MustDeclare[BlogPost](content.Options{Plural: "blog_posts", Public: true}),
 )
 
 type BlogPost struct {
@@ -47,6 +66,7 @@ type BlogPost struct {
 	Summary *string    `json:"summary" cms:"textarea,localized"`
 	Status  string     `json:"status" options:"draft,live"`
 	SentAt  *time.Time `json:"sentAt"`
+	Budget  *int64     `json:"budget" cms:"internal"`
 }
 ```
 
@@ -54,7 +74,9 @@ The struct's name gives the handle (`blog_post`) and label (`Blog Post`); the `j
 the field. `string` is text, `int`/`int64` integer, `float64` number, `bool` boolean,
 `date.Date` date, `time.Time` moment. A pointer is optional. `cms:"textarea"` is unbounded text,
 `options:"a,b"` a select, `cms:"localized"` a value per locale. `title` is implicit, required
-and localized. A declaration no app could store panics at startup.
+and localized. `cms:"internal"` shows a field only to who may edit the type. `Plural` names the
+type's capabilities (`edit_<plural>`), and a type is private unless `Public` is set. A declaration
+no app could store panics at startup.
 
 ## How content is stored
 
@@ -63,6 +85,9 @@ A table per type, as in PHP: `<handle>` with `id`, a column per shared field, `c
 `parent_id`) and a column per localized field. Columns are the field names in snake_case. There
 are no migrations.
 
+`mainstay:sync` also creates `mainstay_roles`, `mainstay_users` and `mainstay_tokens` where they are
+missing, and does not compare ones that exist.
+
 `mainstay:sync` creates the tables and columns the declarations lack. It never drops anything:
 a type or field no longer declared keeps its table or column. Before changing anything it compares
 every existing column's type and nullability, and the locales table's unique index and foreign
@@ -70,7 +95,7 @@ key, and fails naming each difference. It also refuses a required field added to
 rows, and a field whose `localized` changed. PostgreSQL and SQLite apply a sync in one
 transaction; on MySQL a statement that fails leaves the earlier ones applied, and a half-made table may then need repair by hand.
 
-`mainstay:seed` loads the entries of a seed file, replacing those there, and refuses a file whose
+`mainstay:seed` loads the entries, roles, accounts and tokens of a seed file, replacing those there, and refuses a file whose
 locale or type list is not the declared one.
 
 A sort on a field is unindexed. Text order is the database's collation.

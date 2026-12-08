@@ -18,14 +18,18 @@ import (
 	"mainstay/content"
 )
 
-// LoadSeed replaces every entry of the declared types with the seed's, ids and
-// stamps as given, in one transaction.
-func LoadSeed(ctx context.Context, types content.Types, entries map[string][]content.SeedEntry) error {
+// LoadSeed replaces every entry of the declared types, and every role, account
+// and token, with the seed's, ids and stamps of entries as given, in one
+// transaction.
+func LoadSeed(ctx context.Context, types content.Types, seed content.Seed) error {
 	return db.Transaction(ctx, func(ctx context.Context) error {
 		for _, declared := range types {
-			if err := replaceEntries(ctx, declared, entries[declared.Handle]); err != nil {
+			if err := replaceEntries(ctx, declared, seed.Entries[declared.Handle]); err != nil {
 				return fmt.Errorf("seeding %s: %w", declared.Handle, err)
 			}
+		}
+		if err := replaceAccess(ctx, seed); err != nil {
+			return fmt.Errorf("seeding access: %w", err)
 		}
 
 		return nil

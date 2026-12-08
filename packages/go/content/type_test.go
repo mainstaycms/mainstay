@@ -1,6 +1,7 @@
 package content
 
 import (
+	"fmt"
 	"reflect"
 	"testing"
 	"time"
@@ -10,17 +11,19 @@ import (
 
 func TestValidateRefusesBadDeclarations(t *testing.T) {
 	declarations := map[string]Type{
-		"upper handle":     {Handle: "Note", Label: "Note"},
-		"reserved handle":  {Handle: "sites", Label: "Sites"},
-		"entries suffix":   {Handle: "note_entries", Label: "Note"},
-		"no label":         {Handle: "note"},
-		"reserved name":    {Handle: "note", Label: "Note", Fields: []Field{{Name: "createdAt", Type: Text}}},
-		"implicit title":   {Handle: "note", Label: "Note", Fields: []Field{{Name: "title", Type: Text}}},
-		"snake name":       {Handle: "note", Label: "Note", Fields: []Field{{Name: "read_by", Type: Text}}},
-		"unknown type":     {Handle: "note", Label: "Note", Fields: []Field{{Name: "text", Type: "blocks"}}},
-		"select no option": {Handle: "note", Label: "Note", Fields: []Field{{Name: "mood", Type: Select}}},
-		"options on text":  {Handle: "note", Label: "Note", Fields: []Field{{Name: "text", Type: Text, Options: []string{"a"}}}},
-		"duplicate field":  {Handle: "note", Label: "Note", Fields: []Field{{Name: "text", Type: Text}, {Name: "text", Type: Text}}},
+		"upper handle":     {Handle: "Note", Plural: "notes", Label: "Note"},
+		"reserved handle":  {Handle: "sites", Plural: "notes", Label: "Sites"},
+		"entries suffix":   {Handle: "note_entries", Plural: "notes", Label: "Note"},
+		"no plural":        {Handle: "note", Label: "Note"},
+		"upper plural":     {Handle: "note", Label: "Note", Plural: "Notes"},
+		"no label":         {Handle: "note", Plural: "notes"},
+		"reserved name":    {Handle: "note", Plural: "notes", Label: "Note", Fields: []Field{{Name: "createdAt", Type: Text}}},
+		"implicit title":   {Handle: "note", Plural: "notes", Label: "Note", Fields: []Field{{Name: "title", Type: Text}}},
+		"snake name":       {Handle: "note", Plural: "notes", Label: "Note", Fields: []Field{{Name: "read_by", Type: Text}}},
+		"unknown type":     {Handle: "note", Plural: "notes", Label: "Note", Fields: []Field{{Name: "text", Type: "blocks"}}},
+		"select no option": {Handle: "note", Plural: "notes", Label: "Note", Fields: []Field{{Name: "mood", Type: Select}}},
+		"options on text":  {Handle: "note", Plural: "notes", Label: "Note", Fields: []Field{{Name: "text", Type: Text, Options: []string{"a"}}}},
+		"duplicate field":  {Handle: "note", Plural: "notes", Label: "Note", Fields: []Field{{Name: "text", Type: Text}, {Name: "text", Type: Text}}},
 	}
 
 	for name, declaration := range declarations {
@@ -37,7 +40,7 @@ func TestValidateRefusesHandlesPHPKeeps(t *testing.T) {
 		"agent_conversations", "agent_conversation_messages", "media", "login", "logout",
 		"users", "roles", "account", "dashboard", "settings", "mainstay_x",
 	} {
-		if err := (Type{Handle: handle, Label: "Kept"}).Validate(); err == nil {
+		if err := (Type{Handle: handle, Label: "Kept", Plural: "kept"}).Validate(); err == nil {
 			t.Errorf("handle %q: want an error", handle)
 		}
 	}
@@ -72,26 +75,26 @@ func TestDescribeMakesOptionalFieldsNullable(t *testing.T) {
 
 type BlogEntry struct {
 	Summary *string    `json:"summary" cms:"textarea,localized"`
-	ReadAt  *time.Time `json:"readAt"`
+	ReadAt  *time.Time `json:"readAt" cms:"internal"`
 	On      date.Date  `json:"on"`
 	Mood    string     `json:"mood" options:"calm,wild"`
 }
 
 func TestMustDeclareReadsAStruct(t *testing.T) {
-	want := Type{Handle: "blog_entry", Label: "Blog Entry", Fields: []Field{
+	want := Type{Handle: "blog_entry", Label: "Blog Entry", Plural: "blog_entries", Public: true, Fields: []Field{
 		{Name: "summary", Type: Textarea, Localized: true},
-		{Name: "readAt", Type: Moment},
+		{Name: "readAt", Type: Moment, Internal: true},
 		{Name: "on", Type: Date, Required: true},
 		{Name: "mood", Type: Select, Required: true, Options: []string{"calm", "wild"}},
 	}}
 
-	if got := MustDeclare[BlogEntry](); !reflect.DeepEqual(got, want) {
+	if got := MustDeclare[BlogEntry](Options{Plural: "blog_entries", Public: true}); !reflect.DeepEqual(got, want) {
 		t.Errorf("got %+v, want %+v", got, want)
 	}
 }
 
 func TestMustDeclarePanicsOnWhatNoFieldHolds(t *testing.T) {
-	for name, declare := range map[string]func() Type{
+	for name, declare := range map[string]func(Options) Type{
 		"no json tag": MustDeclare[struct{ Name string }],
 		"slice": MustDeclare[struct {
 			Tags []string `json:"tags"`
@@ -109,7 +112,24 @@ func TestMustDeclarePanicsOnWhatNoFieldHolds(t *testing.T) {
 					t.Error("want a panic")
 				}
 			}()
-			declare()
+			declare(Options{Plural: "things"})
 		})
+	}
+}
+
+func TestNewTypesRefusesAPluralWhoseCapabilitiesAreTaken(t *testing.T) {
+	for _, plurals := range [][]string{{"entries"}, {"globals"}, {"notes", "notes"}, {"notes", "published_notes"}} {
+		var declared []Type
+		for index, plural := range plurals {
+			declared = append(declared, Type{Handle: fmt.Sprintf("type%d", index), Plural: plural})
+		}
+		func() {
+			defer func() {
+				if recover() == nil {
+					t.Errorf("plurals %q: want a panic", plurals)
+				}
+			}()
+			NewTypes(declared...)
+		}()
 	}
 }

@@ -54,6 +54,11 @@ func ownConnection(t *testing.T) context.Context {
 		dropProbe()
 		_ = conn.Close()
 	})
+	// On SQLite this is a database of its own, which lacks the access tables;
+	// the tests count only the changes of their types.
+	if _, err := actions.Sync(ctx, nil); err != nil {
+		t.Fatal(err)
+	}
 
 	return ctx
 }

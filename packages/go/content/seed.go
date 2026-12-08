@@ -10,12 +10,24 @@ import (
 	"time"
 )
 
-// The seed is the fixture format every Mainstay app loads: locales, types, and
-// entries by type handle with their ids and stamps fixed.
+// The seed is the fixture format every Mainstay app loads: locales, types,
+// entries by type handle with their ids and stamps fixed, and who may read them.
 type seedFile struct {
 	Locales Locales                `json:"locales"`
 	Types   []Type                 `json:"types"`
 	Entries map[string][]seedEntry `json:"entries"`
+	Roles   []SeedRole             `json:"roles"`
+	Users   []SeedUser             `json:"users"`
+	Tokens  []SeedToken            `json:"tokens"`
+}
+
+// Seed is what a seed file has to store.
+type Seed struct {
+	// Entries are by type handle.
+	Entries map[string][]SeedEntry
+	Roles   []SeedRole
+	Users   []SeedUser
+	Tokens  []SeedToken
 }
 
 type seedEntry struct {
@@ -33,39 +45,43 @@ type SeedEntry struct {
 	Translations map[string]map[string]any
 }
 
-// ParseSeed reads the entries of a seed file, by type handle. The locales and
-// types are declared in code, so the file's lists must be the declared ones,
-// and every entry must be one its type accepts.
-func ParseSeed(data []byte, locales Locales, declared Types) (map[string][]SeedEntry, error) {
+// ParseSeed reads a seed file. The locales and types are declared in code, so
+// the file's lists must be the declared ones, and every entry must be one its
+// type accepts.
+func ParseSeed(data []byte, locales Locales, declared Types) (Seed, error) {
 	var seed seedFile
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&seed); err != nil {
-		return nil, fmt.Errorf("reading the seed: %w", err)
+		return Seed{}, fmt.Errorf("reading the seed: %w", err)
 	}
 
 	if !slices.Equal(seed.Locales, locales) {
-		return nil, fmt.Errorf("seed locales %q, want %q", seed.Locales, locales)
+		return Seed{}, fmt.Errorf("seed locales %q, want %q", seed.Locales, locales)
 	}
 	if !reflect.DeepEqual(seed.Types, []Type(declared)) {
-		return nil, fmt.Errorf("the seed's types are not the declared ones:\nseed     %+v\ndeclared %+v", seed.Types, declared)
+		return Seed{}, fmt.Errorf("the seed's types are not the declared ones:\nseed     %+v\ndeclared %+v", seed.Types, declared)
+	}
+
+	if err := checkAccess(seed.Roles, seed.Users, seed.Tokens); err != nil {
+		return Seed{}, err
 	}
 
 	entries := map[string][]SeedEntry{}
 	for handle, seeded := range seed.Entries {
 		contentType, known := declared.Find(handle)
 		if !known {
-			return nil, fmt.Errorf("seed has entries of undeclared type %s", handle)
+			return Seed{}, fmt.Errorf("seed has entries of undeclared type %s", handle)
 		}
 
 		decoded, err := decodeSeedEntries(contentType, locales, seeded)
 		if err != nil {
-			return nil, err
+			return Seed{}, err
 		}
 		entries[handle] = decoded
 	}
 
-	return entries, nil
+	return Seed{Entries: entries, Roles: seed.Roles, Users: seed.Users, Tokens: seed.Tokens}, nil
 }
 
 func decodeSeedEntries(declared Type, locales Locales, seeded []seedEntry) ([]SeedEntry, error) {

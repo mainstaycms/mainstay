@@ -18,7 +18,7 @@ const apiRoot = "/api/mainstay"
 const seedDocument = `{
   "locales": ["en", "nl"],
   "types": [
-    {"handle": "article", "label": "Article", "fields": [
+    {"handle": "article", "label": "Article", "plural": "articles", "public": true, "fields": [
       {"name": "views", "type": "integer", "required": true},
       {"name": "rating", "type": "number", "required": false},
       {"name": "status", "type": "select", "required": true, "options": ["draft", "live"]},
@@ -27,8 +27,13 @@ const seedDocument = `{
       {"name": "at", "type": "moment", "required": false},
       {"name": "body", "type": "textarea", "required": false, "localized": true}
     ]},
-    {"handle": "blog_post", "label": "Blog Post", "fields": []},
-    {"handle": "note", "label": "Note", "fields": []}
+    {"handle": "blog_post", "label": "Blog Post", "plural": "blog_posts", "public": true, "fields": [
+      {"name": "budget", "type": "integer", "required": false, "internal": true}
+    ]},
+    {"handle": "note", "label": "Note", "plural": "notes", "public": true, "fields": []},
+    {"handle": "memo", "label": "Memo", "plural": "memos", "public": false, "fields": [
+      {"name": "code", "type": "text", "required": false, "internal": true}
+    ]}
   ],
   "entries": {
     "article": [
@@ -46,20 +51,36 @@ const seedDocument = `{
        "translations": {"nl": {"title": "noot", "day": "2026-04-01"}}}
     ],
     "blog_post": [
-      {"id": 101, "createdAt": "2026-01-01T09:00:00Z", "updatedAt": "2026-01-01T09:00:00Z", "fields": {}, "translations": {"en": {"title": "Other"}}}
+      {"id": 101, "createdAt": "2026-01-01T09:00:00Z", "updatedAt": "2026-01-01T09:00:00Z", "fields": {"budget": 7}, "translations": {"en": {"title": "Other"}}}
+    ],
+    "memo": [
+      {"id": 1, "createdAt": "2026-01-01T09:00:00Z", "updatedAt": "2026-01-01T09:00:00Z", "fields": {"code": "walnut"}, "translations": {"en": {"title": "Payroll"}}}
     ]
-  }
+  },
+  "roles": [
+    {"name": "administrator", "capabilities": ["*"]},
+    {"name": "viewer", "capabilities": []}
+  ],
+  "users": [
+    {"email": "admin@example.test", "name": "Admin", "role": "administrator", "grants": [], "denials": []},
+    {"email": "viewer@example.test", "name": "Viewer", "role": "viewer", "grants": ["*"], "denials": []},
+    {"email": "restricted@example.test", "name": "Restricted", "role": "administrator", "grants": [], "denials": ["edit_blog_posts"]}
+  ],
+  "tokens": [
+    {"key": "admin", "user": "admin@example.test", "capabilities": ["*"], "secret": "mst_FakeAdmin"},
+    {"key": "viewer", "user": "viewer@example.test", "capabilities": ["*"], "secret": "mst_FakeViewer"}
+  ]
 }`
 
 func seededClient(t *testing.T) *laraveltest.Client {
 	t.Helper()
 	client := tests.New(t)
 
-	entries, err := content.ParseSeed([]byte(seedDocument), tests.Locales, tests.Types)
+	seed, err := content.ParseSeed([]byte(seedDocument), tests.Locales, tests.Types)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := actions.LoadSeed(client.Context(), tests.Types, entries); err != nil {
+	if err := actions.LoadSeed(client.Context(), tests.Types, seed); err != nil {
 		t.Fatal(err)
 	}
 

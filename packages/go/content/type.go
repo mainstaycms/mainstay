@@ -34,11 +34,17 @@ type Field struct {
 	Options  []string  `json:"options,omitempty"`
 	// Localized keeps the value per locale, in the type's locales table.
 	Localized bool `json:"localized,omitempty"`
+	// Internal is seen only by who may edit the type.
+	Internal bool `json:"internal,omitempty"`
 }
 
 type Type struct {
-	Handle string  `json:"handle"`
-	Label  string  `json:"label"`
+	Handle string `json:"handle"`
+	Label  string `json:"label"`
+	// Plural is the noun of the type's capabilities, as in edit_<plural>.
+	Plural string `json:"plural"`
+	// Public lets a caller without a token read the type.
+	Public bool    `json:"public"`
 	Fields []Field `json:"fields"`
 }
 
@@ -52,12 +58,21 @@ const (
 // Types is every content type of a site, in declaration order.
 type Types []Type
 
-// NewTypes collects declarations, and panics where two share a handle.
+// NewTypes collects declarations, and panics where two share a handle or a
+// capability name.
 func NewTypes(declared ...Type) Types {
 	for index, candidate := range declared {
 		if _, repeated := Types(declared[:index]).Find(candidate.Handle); repeated {
 			panic(fmt.Sprintf("content: type %s is declared twice", candidate.Handle))
 		}
+	}
+
+	named := map[string]bool{}
+	for _, name := range Types(declared).Capabilities() {
+		if named[name] {
+			panic(fmt.Sprintf("content: two things derive the capability %s, so give a type another plural", name))
+		}
+		named[name] = true
 	}
 
 	return declared
@@ -130,6 +145,13 @@ func (t Type) Field(name string) (Field, bool) {
 	return Field{}, false
 }
 
+// WithoutInternalFields is the type as one who may not edit it knows it.
+func (t Type) WithoutInternalFields() Type {
+	t.Fields = slices.DeleteFunc(slices.Clone(t.Fields), func(field Field) bool { return field.Internal })
+
+	return t
+}
+
 // Validate refuses a declaration that no app could store or describe.
 func (t Type) Validate() error {
 	if err := validateHandle(t.Handle); err != nil {
@@ -137,6 +159,10 @@ func (t Type) Validate() error {
 	}
 	if strings.TrimSpace(t.Label) == "" {
 		return fmt.Errorf("type %s has no label", t.Handle)
+	}
+
+	if !handlePattern.MatchString(t.Plural) {
+		return fmt.Errorf("type %s has no lower snake_case plural", t.Handle)
 	}
 
 	seen := map[string]bool{}

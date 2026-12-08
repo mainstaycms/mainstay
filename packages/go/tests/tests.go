@@ -19,9 +19,10 @@ import (
 var Locales = content.NewLocales("en", "nl")
 
 var Types = content.NewTypes(
-	content.MustDeclare[Article](),
-	content.MustDeclare[BlogPost](),
-	content.MustDeclare[Note](),
+	content.MustDeclare[Article](content.Options{Plural: "articles", Public: true}),
+	content.MustDeclare[BlogPost](content.Options{Plural: "blog_posts", Public: true}),
+	content.MustDeclare[Note](content.Options{Plural: "notes", Public: true}),
+	content.MustDeclare[Memo](content.Options{Plural: "memos"}),
 )
 
 type Article struct {
@@ -34,9 +35,15 @@ type Article struct {
 	Body   *string    `json:"body" cms:"textarea,localized"`
 }
 
-type BlogPost struct{}
+type BlogPost struct {
+	Budget *int64 `json:"budget" cms:"internal"`
+}
 
 type Note struct{}
+
+type Memo struct {
+	Code *string `json:"code" cms:"internal"`
+}
 
 func New(t testing.TB, with ...laraveltest.Option) *laraveltest.Client {
 	with = append([]laraveltest.Option{

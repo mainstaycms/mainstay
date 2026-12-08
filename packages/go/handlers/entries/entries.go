@@ -16,13 +16,17 @@ func Index(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	query := r.URL.Query()
+	query, err := handlers.Query(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+
 	listing, err := declared.ParseListing(query.Get("page"), query.Get("perPage"), query.Get("sort"))
 	if err != nil {
 		return web.Abortf(http.StatusUnprocessableEntity, "%s", err)
 	}
 
-	locale, err := handlers.QueryLocale(r)
+	locale, err := handlers.QueryLocale(r, query)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -51,7 +55,12 @@ func Show(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	locale, err := handlers.QueryLocale(r)
+	query, err := handlers.Query(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	locale, err := handlers.QueryLocale(r, query)
 	if err != nil {
 		return web.Fail(err)
 	}

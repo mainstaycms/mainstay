@@ -15,9 +15,10 @@ import (
 var Locales = content.NewLocales("en", "nl")
 
 var Types = content.NewTypes(
-	content.MustDeclare[Article](),
-	content.MustDeclare[BlogPost](),
-	content.MustDeclare[Note](),
+	content.MustDeclare[Article](content.Options{Plural: "articles", Public: true}),
+	content.MustDeclare[BlogPost](content.Options{Plural: "blog_posts", Public: true}),
+	content.MustDeclare[Note](content.Options{Plural: "notes", Public: true}),
+	content.MustDeclare[Memo](content.Options{Plural: "memos"}),
 )
 
 type Article struct {
@@ -37,8 +38,17 @@ type BlogPost struct {
 	Slug   string `json:"slug"`
 	Words  *int64 `json:"words"`
 	Pinned bool   `json:"pinned"`
+
+	EditorNote *string `json:"editorNote" cms:"textarea,localized,internal"`
+	Budget     int64   `json:"budget" cms:"internal"`
 }
 
 type Note struct {
 	Text *string `json:"text" cms:"textarea,localized"`
+}
+
+type Memo struct {
+	Body       *string `json:"body" cms:"textarea,localized"`
+	Audience   string  `json:"audience" options:"staff,board"`
+	SecretCode *string `json:"secretCode" cms:"internal"`
 }

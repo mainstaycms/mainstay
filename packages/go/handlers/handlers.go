@@ -3,28 +3,48 @@ package handlers
 
 import (
 	"net/http"
+	"net/url"
 
 	"go.laravel.com/web"
 
+	"mainstay/access"
 	"mainstay/content"
 	"mainstay/services"
 )
 
-// RouteType is the content type the path names, and a 404 for a handle no type has.
+// RouteType is the content type the path names as the caller reads it: a 404
+// for a handle no type has, and a 401 for one the caller may not read.
 func RouteType(r *web.Request) (content.Type, error) {
 	handle := r.PathValue("type")
 	declared, found := services.From(r).Types.Find(handle)
 	if !found {
 		return content.Type{}, web.Errorf(http.StatusNotFound, "There is no type %q.", handle)
 	}
+	view, mayRead := access.CallerOf(r).View(declared)
+	if !mayRead {
+		return content.Type{}, access.Unauthenticated()
+	}
 
-	return declared, nil
+	return view, nil
+}
+
+// Query is the query string, and a 422 for one net/url cannot read whole: it
+// drops a pair holding a ';' or a bad escape silently, so sort=title;drop or
+// locale=%zz would read as not given instead of as the unknown value it is.
+// Handlers read it after RouteType, so a 401 says nothing about the query.
+func Query(r *web.Request) (url.Values, error) {
+	query, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		return nil, web.Errorf(http.StatusUnprocessableEntity, "the query string may not contain ';' or a malformed escape")
+	}
+
+	return query, nil
 }
 
 // QueryLocale is the content locale the query asks for, and a 422 for one the
 // site does not have.
-func QueryLocale(r *web.Request) (string, error) {
-	locale, err := services.From(r).Locales.Resolve(r.URL.Query().Get("locale"))
+func QueryLocale(r *web.Request, query url.Values) (string, error) {
+	locale, err := services.From(r).Locales.Resolve(query.Get("locale"))
 	if err != nil {
 		return "", web.Errorf(http.StatusUnprocessableEntity, "%s", err)
 	}
