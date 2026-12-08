@@ -5,14 +5,15 @@ every app passes the same black-box suite over HTTP.
 
 - `api.openapi.yaml`: the content API's routes, parameters and refusals, extracted from the PHP
   package. PHP is the reference until the suite is complete, then the suite is.
-- `content-model.md`: the content model so far (read-only entries, scalar fields, locales,
-  tokens and who may read what, `where` filtering), with the PHP source of each rule and the PHP
-  behaviour not copied.
+- `content-model.md`: the content model so far (entries with scalar fields, locales, tokens and
+  who may read what, `where` filtering, creating entries and who may), with the PHP source of each
+  rule and the PHP behaviour not copied.
 - `fixtures/seed.json`: the types, entries, roles, accounts and tokens every app serves for the suite.
 - `suite/`: the black-box suite (vitest, TypeScript, no dependency beyond the repo's vitest).
 - `php/`: the PHP reference app: the fixture types, the seed loader, a server and its `artisan`.
 
-Still to extract: the block schema, the export/import format, and the rest of the API beyond reading entries and types.
+Still to extract: the block schema, the export/import format, and the rest of the API beyond reading
+entries and types and creating entries.
 
 ## Running the suite
 
@@ -22,9 +23,13 @@ From the repository root, with the app under test already serving the seed:
 MAINSTAY_BASE_URL=http://127.0.0.1:8080/api/mainstay pnpm exec vitest run --config contract/suite/vitest.config.ts
 ```
 
-`MAINSTAY_BASE_URL` is the API root, prefix included, with no trailing slash needed. The suite
-sends only `GET` and writes nothing, so it can be run again against the same process. It has its own
-config and is not picked up by `pnpm test`.
+`MAINSTAY_BASE_URL` is the API root, prefix included, with no trailing slash needed. The suite has
+its own config and is not picked up by `pnpm test`.
+
+The suite **writes entries**, with `POST /entries/sample` and `POST /entries/scrap`, and to no other
+type, so what it reads of the others is the seed's. Load the seed with the app's own seed command
+before each run, as CI does; the suite does not assume the two types empty, so a second run against
+the same process passes too.
 
 `MAINSTAY_IGNORE_KEYS` (comma-separated, default none) names keys the suite strips from payloads
 and type descriptions before comparing. The PHP reference sets `content`.
@@ -55,7 +60,8 @@ The database is SQLite in `contract/php/database.sqlite`. For a server, give bot
 
 ## What each app provides
 
-- Serve the API of `content-model.md` under a prefix, to nobody and to bearer tokens.
+- Serve the API of `content-model.md` under a prefix, to nobody and to bearer tokens: reading, and
+  creating entries.
 - Provide `mainstay:token` as `content-model.md` says.
 - Declare the types of `fixtures/seed.json` in its own code, and create their tables with its
   `mainstay:sync`.
@@ -64,7 +70,9 @@ The database is SQLite in `contract/php/database.sqlite`. For a server, give bot
   refuses a file whose types are not the declared ones. The file holds `locales` (the content locales, the default
   first), `types` (handle, label, plural, public, fields, a field with `localized: true` where it differs
   between locales and `internal: true` where only some may see it) and `entries` by type handle, each entry with its fixed `id`, `createdAt`, `updatedAt`,
-  `fields` (the shared fields) and `translations` (by locale, the localized fields). An entry is
+  `fields` (the shared fields) and `translations` (by locale, the localized fields). A field may
+  declare `max` (text), `min` and `max` (integer, number) and `default`, which a create holds it to
+  ("Declaring a type", "Create"). `sample` and `scrap` have no entries: the suite writes to them. An entry is
   written in exactly the locales `translations` names. `title` is implicit, localized and in every
   translation; a field absent where it belongs is null. Ids and stamps are stored as given, not
   generated.

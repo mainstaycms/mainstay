@@ -87,3 +87,59 @@ class Memo extends Entry
     #[Internal, Text]
     public ?string $secretCode;
 }
+
+/* The suite writes only to these two, so what it reads of the others stays the seed's. */
+#[PublicRead]
+class Sample extends Entry
+{
+    #[Text(required: true, max: 8)]
+    public string $code;
+
+    #[Text(localized: true)]
+    public ?string $caption;
+
+    #[Textarea(localized: true)]
+    public ?string $notes;
+
+    #[Number(min: 1, max: 10)]
+    public int $quantity;
+
+    #[Number]
+    public ?int $rank;
+
+    #[Number(min: -1.5, max: 99.5)]
+    public ?float $score;
+
+    #[Number]
+    public float $weight = 1.5;
+
+    #[Boolean]
+    public bool $active;
+
+    #[Boolean]
+    public ?bool $checked;
+
+    #[Date(localized: true)]
+    public ?CarbonImmutable $day;
+
+    #[Date(time: true)]
+    public ?CarbonImmutable $at;
+
+    #[Select(options: ['s', 'm', 'l'])]
+    public string $size = 'm';
+
+    #[Select(options: ['warm', 'cool'])]
+    public ?string $tone = 'warm';
+
+    #[Internal, Text]
+    public ?string $secret;
+
+    #[Internal, Number]
+    public int $tier = 3;
+}
+
+class Scrap extends Entry
+{
+    #[Textarea(localized: true)]
+    public ?string $text;
+}

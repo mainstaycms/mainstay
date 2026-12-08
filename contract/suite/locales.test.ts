@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { get } from './client.ts'
 import { MOST_PER_PAGE, expectedPage, expectJson, expectListing, expectRefusal, expectSortedListing, listing, titleOrderOf } from './expect.ts'
-import { defaultLocale, entriesOf, locales, payloadOf, publicTypes, withoutIgnoredKeys, type Json, type Payload } from './seed.ts'
+import { defaultLocale, entriesOf, locales, payloadOf, readTypes, withoutIgnoredKeys, type Json, type Payload } from './seed.ts'
 
-const handles = publicTypes.map(({ handle }) => handle)
+const handles = readTypes.filter((type) => type.public).map(({ handle }) => handle)
 const otherLocale = locales[1]!
 const idsOf = (handle: string, locale: string) => entriesOf(handle, locale).map(({ id }) => id)
 

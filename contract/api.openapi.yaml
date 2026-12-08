@@ -84,13 +84,35 @@ paths:
         "200": { $ref: "#/components/responses/Object" }
         "422": { $ref: "#/components/responses/Refusal" }
     post:
+      summary: Creates an entry in one locale, live at once.
+      description: >
+        The body is JSON sent as application/json: data, the fields by name, and locale, as the query
+        parameter of that name reads it (absent, null or empty is the default locale). Strings are
+        stripped of whitespace and NUL at both ends and an empty one is null. A field left out takes its
+        declared default, false for a required boolean, or null where optional; a required field with
+        neither is a 422. Values have the field's JSON type and meet its max, min, max length and
+        options. Nobody is a 401; a token needs edit and publish of the type (edit_<plural> or
+        edit_entries, publish_<plural> or publish_entries), or 403. Checked in this order: a token
+        that is not stored (401), the type (404), the caller (401, 403), the body's size (413), then
+        the content type, body, locale, keys and values (422). A refused create writes nothing. See content-model.md, "Create".
       parameters: [{ $ref: "#/components/parameters/Type" }]
       requestBody: { $ref: "#/components/requestBodies/Write" }
       responses:
         "401": { $ref: "#/components/responses/Refusal" }
         "403": { $ref: "#/components/responses/Refusal" }
         "404": { $ref: "#/components/responses/Refusal" }
-        "201": { $ref: "#/components/responses/Object" }
+        "201":
+          description: >
+            The entry's payload as GET /entries/{type}/{id} reads it in the locale written, internal
+            fields included: a new id, createdAt and updatedAt both the time of the write.
+          content:
+            application/json:
+              schema: { type: object }
+        "413":
+          description: A body past 1 MiB, from the Rust and Go apps; PHP's limit is its web server's.
+          content:
+            application/json:
+              schema: { type: object, required: [message], properties: { message: { type: string } } }
         "422": { $ref: "#/components/responses/Refusal" }
   /entries/{type}/{id}:
     parameters:
@@ -226,8 +248,8 @@ components:
             type: object
             required: [data]
             properties:
-              data: { type: object, description: "Keyed by the fields' names; a list is a 422." }
-              locale: { type: string }
+              data: { type: object, description: "Keyed by the fields' names; a key no field has, and a list, are 422s." }
+              locale: { type: [string, "null"] }
   responses:
     Object:
       description: A JSON object.
@@ -239,7 +261,8 @@ components:
         Every refusal is JSON with a message. 401 (with WWW-Authenticate: Bearer) for nobody refused
         and for a bearer token that is not stored, 403 for a known caller refused (never on /, /types
         or /entries reads), 404 for a missing type, entry or draft, 422 for a failed write
-        or a bad query (a 422 from validation also carries errors).
+        or a bad query (a 422 from validation also carries errors, keyed by field name, each a list of
+        messages).
       content:
         application/json:
           schema:

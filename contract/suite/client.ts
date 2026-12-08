@@ -13,9 +13,21 @@ export interface Answer {
 
 export const bearer = (secret: string): Record<string, string> => ({ Authorization: `Bearer ${secret}` })
 
-export const get = async (path: string, headers: Record<string, string> = {}): Promise<Answer> => {
-  const response = await fetch(baseUrl + path, { headers: { Accept: 'application/json', ...headers } })
+/* A body that is not JSON is kept as its text, for the test to refuse by its content type. */
+const answerOf = async (response: Response): Promise<Answer> => {
   const text = await response.text()
   const { status, headers: answered } = response
-  return { status, contentType: answered.get('content-type') ?? '', wwwAuthenticate: answered.get('www-authenticate'), body: text === '' ? null : JSON.parse(text) }
+  const contentType = answered.get('content-type') ?? ''
+  const body = text === '' ? null : /^application\/json\b/.test(contentType) ? JSON.parse(text) : text
+  return { status, contentType, wwwAuthenticate: answered.get('www-authenticate'), body }
+}
+
+export const get = async (path: string, headers: Record<string, string> = {}): Promise<Answer> =>
+  answerOf(await fetch(baseUrl + path, { headers: { Accept: 'application/json', ...headers } }))
+
+/* `body` is sent byte for byte, so a test can send what JSON.stringify never writes. A null
+   `contentType` sends no Content-Type at all. */
+export const post = async (path: string, body: string, headers: Record<string, string> = {}, contentType: string | null = 'application/json'): Promise<Answer> => {
+  const declared: Record<string, string> = contentType === null ? {} : { 'Content-Type': contentType }
+  return answerOf(await fetch(baseUrl + path, { method: 'POST', body: new TextEncoder().encode(body), headers: { Accept: 'application/json', ...declared, ...headers } }))
 }

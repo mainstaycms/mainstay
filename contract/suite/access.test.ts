@@ -1,32 +1,35 @@
 import { describe, expect, it } from 'vitest'
 import { bearer, get, type Answer } from './client.ts'
 import { MOST_PER_PAGE, expectedPage, expectJson, expectListing, expectRefusal, expectUnauthenticated, listing, titleOrderOf } from './expect.ts'
-import { descriptionOf, entriesOf, locales, normalizedDescription, payloadOf, publicTypes, secretOf, typeNamed, types, withoutIgnoredKeys, type Json, type Payload } from './seed.ts'
+import { descriptionOf, entriesOf, locales, normalizedDescription, payloadOf, publicTypes, readTypes, secretOf, typeNamed, types, withoutIgnoredKeys, type Json, type Payload } from './seed.ts'
 
 const handles = types.map(({ handle }) => handle)
 const privateHandles = handles.filter((handle) => !typeNamed(handle).public)
-const typesWithInternals = types.filter((type) => type.fields.some((field) => field.internal)).map(({ handle }) => handle)
+const readHandles = readTypes.map(({ handle }) => handle)
+const typesWithInternals = readTypes.filter((type) => type.fields.some((field) => field.internal)).map(({ handle }) => handle)
 const otherLocale = locales[1]!
 
 /* Per fixture token, the types whose internal fields it reads. Written out rather than derived,
    so the rule in content-model.md is checked and not restated. */
 const internalsOf: Record<string, string[]> = {
-  admin: ['blog_post', 'memo'],
+  admin: ['blog_post', 'memo', 'sample'],
   admin_reader: [],
   admin_blog: ['blog_post'],
-  admin_entries: ['blog_post', 'memo'],
+  admin_entries: ['blog_post', 'memo', 'sample'],
   admin_other_verbs: [],
-  editor: ['blog_post', 'memo'],
+  editor: ['blog_post', 'memo', 'sample'],
   editor_memos: ['memo'],
   article_editor: [],
   viewer: [],
   viewer_overreach: [],
   granted: ['memo'],
   starred: [],
-  restricted: ['memo'],
-  restricted_entries: ['memo'],
+  restricted: ['memo', 'sample'],
+  restricted_entries: ['memo', 'sample'],
   locked: [],
   stale: [],
+  writer: ['sample'],
+  writer_edit_only: ['sample'],
 }
 const tokenKeys = Object.keys(internalsOf)
 const sees = (key: string, handle: string) => internalsOf[key]!.includes(handle)
@@ -126,7 +129,7 @@ describe('a token', () => {
   })
 
   it.each(tokenKeys)('%s reads every type, with the internal fields it may', async (key) => {
-    for (const handle of handles) {
+    for (const handle of readHandles) {
       const internal = sees(key, handle)
       expectListing(await listing(handle, `?perPage=${MOST_PER_PAGE}`, as(key)), expectedPage(handle, { perPage: MOST_PER_PAGE, internal }))
     }

@@ -1,11 +1,13 @@
-# Content model, slices 1, 2b, 3 and 4
+# Content model, slices 1, 2b, 3, 4 and 5
 
-The language-neutral model of what every Mainstay app serves: read-only entries,
+The language-neutral model of what every Mainstay app serves: entries with
 scalar fields only (slice 1), in more than one content locale (slice 2b, "Locales"), to nobody or to
-an API token (slice 3, "Access"), filtered by `where` (slice 4, "Where"). Read off the PHP package
-(`packages/cms/src`); citations are `file:line` there. Out of scope and so unspecified: writes, login,
-admin screens, drafts, relations, media, blocks, rich text, globals, taxonomies, `depth`, `/schema`,
-`/path`, MCP. An app may ignore a query parameter it does not know (`depth`); the suite never sends one.
+an API token (slice 3, "Access"), filtered by `where` (slice 4, "Where"), and created over the API
+(slice 5, "Create"). Read off the PHP package (`packages/cms/src`); citations are `file:line` there.
+Out of scope and so unspecified: every write but a create (update, delete, a translation added
+later), login, admin screens, drafts, relations, media, blocks, rich text, globals, taxonomies,
+paths, `depth`, `/schema`, `/path`, MCP. An app may ignore a query parameter it does not know
+(`depth`); the suite never sends one.
 
 ## Routes
 
@@ -19,6 +21,7 @@ Every response is JSON with `Content-Type: application/json`. Requests send `Acc
 | `GET /types/{type}` | one description, not wrapped (`Operations.php:49-55`) |
 | `GET /entries/{type}` | `{"data":[payload, ...],"meta":{...}}` |
 | `GET /entries/{type}/{id}` | one payload, not wrapped |
+| `POST /entries/{type}` | `201`, the payload of the entry created, not wrapped; see "Create" |
 
 ## Declaring a type
 
@@ -36,6 +39,13 @@ A type is declared by
 - `fields`: a list of `{name, type, required}` (plus `options` for `select`, and `localized: true`
   for a field that differs between locales, `Field.php:88`). Any field type may be localized, and any
   declared field may be `internal: true` (PHP's `#[Internal]`, `Field.php:99`, `123-132`), see "Access".
+  A field may also declare what a create holds it to, see "Create":
+  - `max` on `text`: the most characters it holds, a whole number from 1 to 255, 255 where not
+    declared (PHP's `#[Text(max: 8)]`, `Text.php:31`, `43-53`, which also sizes its column);
+  - `min` and `max` on `integer` and `number`: inclusive bounds, whole numbers on an `integer`
+    (PHP's `#[Number(min: 1, max: 10)]`, `Number.php:20-21`, `56-62`, `78-83`);
+  - `default`: the value a create stores where the field is left out, one the field takes (PHP's
+    property default, `public float $weight = 1.5`, `Field.php:100-101`, `ContentStore.php:2160-2172`).
 
 Every type also has an implicit field `title`, `text`, required and localized, which a declaration
 does not list (`Entry.php:30-31`). There are only entry types: `shape` is always `"entry"`.
@@ -58,10 +68,10 @@ the listed names, so a type moves between apps.
 
 | `type` | JSON value | JSON Schema fragment (`input`) | PHP |
 | --- | --- | --- | --- |
-| `text` | string, at most 255 characters | `{"type":"string","maxLength":255}` | `Text.php:51-54` |
+| `text` | string, at most `max` characters (255) | `{"type":"string","maxLength":<max>}` | `Text.php:51-54` |
 | `textarea` | string, unbounded, may hold newlines | `{"type":"string"}` | `Textarea.php:37-40` |
-| `integer` | whole number | `{"type":"integer"}` | `Number.php:77-83` over `int` |
-| `number` | any finite number | `{"type":"number"}` | `Number.php:77-83` over `float` |
+| `integer` | whole number | `{"type":"integer"}`, with `minimum`/`maximum` where declared | `Number.php:77-83` over `int` |
+| `number` | any finite number | `{"type":"number"}`, with `minimum`/`maximum` where declared | `Number.php:77-83` over `float` |
 | `boolean` | `true`/`false` | `{"type":"boolean"}` | `Boolean.php` |
 | `date` | `YYYY-MM-DD` | `{"type":"string","format":"date"}` | `Date.php` |
 | `moment` | RFC 3339 UTC, `YYYY-MM-DDTHH:MM:SSZ` | `{"type":"string","format":"date-time"}` | `Date.php:174-177` |
@@ -71,12 +81,12 @@ Why this set: each is a single column holding a JSON scalar, needs nothing else 
 rows of its own, no loaded neighbour, no stored tree), and orders totally, so every one can be
 sorted on. `Number` is two types here because PHP picks integer or float from the property's
 PHP type (`Number.php:77-83`), which a declaration in another language needs said outright.
-`select` is included although slice 1 has no write to validate it against, because a closed list
-of strings is as scalar as text. Left out: `richText`, `content` (documents), `image` (a media
+`select` is included because a closed list of strings is as scalar as text. Left out: `richText`, `content` (documents), `image` (a media
 row), `relation`, `terms` (rows of their own), `blocks` (a stored tree). PHP's JSON-kept fields
 cannot be sorted either way (`ContentStore.php:1946-1948`).
 
-PHP's own `textarea` column holds at most 64 KB on MySQL, so a longer value is unspecified there.
+How long a textarea a create takes is under "Create". PHP's own column is a `TEXT`, at most 65535 bytes
+on MySQL; the Rust and Go apps' is a `LONGTEXT` there.
 
 Moments are UTC to the second, `Z`, never an offset and never fractional seconds
 (`Date.php:174-177`). Apps store and compare them as instants. A `date` is a calendar day with no
@@ -386,7 +396,8 @@ ordering operator, list, value), then `sort`.
 
 ## Access
 
-Read access only. Who may write, publish or delete is not specified.
+Who may read, below, and who may create, under "Create". Who may update, publish a draft or delete
+is not specified.
 
 ### Who the caller is
 
@@ -497,6 +508,156 @@ asks for no password.
 This bounds only minting. A stored token may hold more than its account now does (the role changed
 since), and rules 1 to 3 then take the smaller.
 
+## Create
+
+`POST /entries/{type}` writes a new entry in one locale, live at once, and answers it
+(`routes/api.php:26`, `ApiController.php:67-70`, `Operations.php:95-98`, `ContentStore.php:212-226`).
+
+```
+POST /api/mainstay/entries/sample
+Authorization: Bearer mst_...
+Content-Type: application/json
+
+{"data":{"title":"Hello","code":"h1","quantity":2},"locale":"nl"}
+```
+
+### The body
+
+- JSON (RFC 8259) sent as `Content-Type: application/json`; parameters such as `; charset=utf-8` are
+  allowed. Any other content type, or none, is a 422 even when the bytes are JSON.
+- A JSON object with `data`, an object keyed by field name, and optionally `locale`. Other members are
+  ignored.
+- A 422: a body that is not JSON (empty, malformed, a lone surrogate escape `"\ud800"`), that is not
+  an object (an array, a string, a number, `null`), that has no `data`, or whose `data` is not an
+  object (a string, a number, `null`, a list, `[]` included). Whether that 422 carries `errors` is
+  unspecified (PHP: none, but `[]` reads as `{}`, so `"data":[]` is answered as an empty object is).
+- A member named twice is unspecified.
+- So is what a body nesting arrays and objects more than 500 deep is answered, but never a 500: PHP
+  reads none past 512 and Go none past 10000, each refusing it whole.
+- Size: every app takes a body of up to 1 MiB, 1048576 bytes. The Rust and Go apps refuse a longer one
+  with 413 `{"message"}` and write nothing. The suite sends exactly 1 MiB, which must be written, and
+  9 MiB, which must not be (it asserts only that, and that the answer is not 201).
+- `locale` is read as `?locale=` is ("Locales"): trimmed; absent, `null` or empty is the default
+  locale; otherwise exactly a content locale, or a 422 (`de`, `NL`, `nl-NL`, `*`). A `locale` that is
+  not a string (`5`, `true`, `false`, a list, an object) is a 422.
+- Only the body counts. A `data` or `locale` in the query string of a create is unspecified, and the
+  suite sends none.
+
+### Who may create
+
+Nobody: 401, `WWW-Authenticate: Bearer`, on a public type as on a private one
+(`Policies/EntryPolicy.php:22-24`, `Capabilities.php:108-112`). A token: its account, through the
+token, must hold both `edit` and `publish` of the type (`Policies/EntryPolicy.php:38-56`;
+`ContentStore.php:216-219`, `1655-1677`), each judged by rules
+1 to 3 under "What each caller reads", with `own` = `<verb>_<plural>` and `every` = `<verb>_entries`:
+a denial of either form, a token without `*` or either form, a role and grants without them. The
+two verbs are judged apart, so a token holding `edit_entries` on an account holding `*` is refused for
+want of `publish`. Otherwise 403 `{"message"}`, with no `WWW-Authenticate`.
+
+`edit` of the type is what shows its internal fields, so every caller who may create sees them: on a
+create they are ordinary fields, written and answered like the rest.
+
+### The data
+
+**Keys.** Exactly the names of the type's fields, `title` included, spelled as declared. Any other key
+is a 422 `{"message"}` with no `errors`: a name no field has, another case (`Title`), snake case
+(`created_at`), another type's field, `id`, `type`, `locale`, `uri`, `createdAt`, `updatedAt`,
+`content`, `template` (`ContentStore.php:2137-2139`). Keys are judged before values: with an unknown
+key present, no value is reported.
+
+**Strings.** Every string in the body, `locale` and every string in `data`, is first stripped at both
+ends of what PHP's `trim` strips, space, tab, line feed, carriage return, NUL and vertical tab, and of
+other whitespace, and an empty string is then `null` (Laravel's `TrimStrings` and
+`ConvertEmptyStringsToNull`, which PHP applies to a JSON body as to a query). So `"  Hello\t"` is
+stored as `Hello`, `"a\u0000"` as `a`, `"   "` is null, and whitespace inside a string is kept. The
+suite strips space, tab, line feed, carriage return and NUL; which characters beyond PHP's `trim` go is
+unspecified (PHP's `Str::trim` also strips Unicode spaces such as U+00A0).
+
+**Each field** (`ContentStore.php:2129-2286`, the field's `rules()`):
+
+| Given | Optional field | Required field |
+| --- | --- | --- |
+| left out | its `default`, or null | its `default`; else `false` for a boolean; else a 422 |
+| `null`, or a blank string | null, even with a `default` | `false` for a boolean; else a 422 |
+| a value | checked as below | checked as below |
+
+A required boolean is never "missing": it is `false` unless `true` is sent (`Boolean.php:46-54`, a
+checkbox has no unanswered state). A value is of the field's JSON type and meets its constraints, or
+the field is a 422:
+
+| `type` | Takes |
+| --- | --- |
+| `text` | a string of at most `max` characters, counted as Unicode code points after stripping (`😀` is one) |
+| `textarea` | a string. Every app takes up to 65535 bytes of UTF-8 on every database. A longer one is stored whole or refused with 422, never cut short and never a 500: the Rust and Go apps store it whole, as far as the body's 1 MiB goes; PHP does not hold to this on MySQL ("PHP behaviour not copied", 46) |
+| `integer` | a JSON number whose value as written is whole: `5`, `5.0`, `5e0`, `50e-1`, `-0.0` are 5 and 0; `5.5`, `5.0000000000000000001` and `1e-400` are 422s. Within the signed 32-bit range, `-2147483648` to `2147483647`, which PHP's column holds; outside it a 422. Within `min` and `max` |
+| `number` | a JSON number that is a finite double (`1e400` is a 422), within `min` and `max`. Stored and answered as the nearest double: a whole number written without point or exponent that no double holds exactly, `9007199254740993`, is stored as `9007199254740992` (round half to even), not refused |
+| `boolean` | `true` or `false` |
+| `date` | `YYYY-MM-DD` or an RFC 3339 date-time, as under "Where", "Dates and moments": a real calendar day; a date-time is the date it is written with, its time and offset dropped |
+| `moment` | the same two forms: a date-time is the instant it names, stored in UTC to the second, a fraction cut off (`08:30:00.999Z` is `08:30:00Z`); `YYYY-MM-DD` is midnight UTC that day. The last moment is `9999-12-31T23:59:59Z`, judged once the offset is applied and the fraction cut: `9999-12-31T23:59:59.9Z` is that moment, not past it, and a later instant is a 422. See "The ends of time" below |
+| `select` | one of `options`, exactly (`S` is not `s`) |
+
+**The ends of time.** What an instant after `9999-12-30T22:00:00Z`, up to and including
+`9999-12-31T23:59:59Z`, is answered is unspecified, but never a 500: PHP and Go store it, while the
+Rust framework's timestamps end at the former and Rust refuses it with 422. A year below 1000 is
+unspecified, as written or where only the offset carries the moment there
+(`1000-01-01T00:00:00+23:00`).
+
+A value of another JSON type is a 422 whatever it holds: a number or `true` on `text`, a string on
+`integer` or `number` (`"5"`), `1` or `"true"` on `boolean`, a number on `date`, a list or an object
+anywhere. A string that still holds NUL once stripped (`"a\u0000b"`) is a 422. `min` and `max`
+compare the value as the double it is stored as.
+
+**Errors.** A value fault is a 422 `{"message": "...", "errors": {...}}`. `errors` has exactly the
+fields at fault as keys, every one of them and no other, each a non-empty list of non-empty strings
+(`ApiController.php:136-137`). The wording is not part of the contract; the suite compares keys only.
+
+### The answer
+
+`201`, the entry's payload ("The entry payload"), equal to what `GET /entries/{type}/{id}` with the
+same `locale` answers a reader who sees its internal fields:
+
+- `id`: a new positive integer no other entry of the type has. Nothing else about it is specified.
+- `createdAt` and `updatedAt`: the same moment, the time of the write by the server's clock, to the
+  second.
+- `locale`: the locale written. Every field is present, holding what was stored under "The data".
+
+The entry exists in that locale only. In every other locale it is a 404 and is not listed, until a
+translation is added, which is a later slice's (`ContentStore.php:228-243`, an update with a locale).
+
+**Nothing is half-written.** A create refused with any status writes nothing: no entry, no translation
+row, in no locale (`ContentStore.php:2367-2416`, one transaction after validation). An app answers 201
+only once the entry is stored.
+
+### Order of checks
+
+1. A bearer token that is not stored: 401, as on every route ("Access").
+2. A handle no type has: 404, to nobody too, so a private type is not told apart from none.
+3. Nobody: 401. A token without the capabilities: 403. Before any look at the body, so a body that is
+   not JSON, an unknown key or a bad value from such a caller is still a 401 or a 403.
+4. A body past 1 MiB: 413, from the Rust and Go apps, whatever it holds and whatever it is sent as.
+5. The content type, the body, `locale`, the keys, then every value: 422.
+
+Where `locale` is bad and the caller is refused at 3, 401/403 or 422 is unspecified (PHP: 422, as it
+reads the locale before it authorizes). Among the 422s of 5, which is reported first is unspecified,
+except that an unknown key is reported instead of value faults.
+
+### The fixture types written to
+
+The suite writes only to `sample` (public) and `scrap` (private) of `fixtures/seed.json`, which hold no
+entries in the seed. It never reads them against the seed, so what it reads of the other types stays
+the seed's whatever ran before, and it never assumes them empty, so it can run twice. Before a run the
+app's seed command loads the seed afresh, which empties them. `sample` declares one field of each kind
+with every constraint above; `scrap` has one optional field, so a key of `sample` is another type's to
+it. The role `sample_writer` (`edit_samples`, `publish_samples`), its account `writer@example.test` and
+the tokens `writer` (`*`) and `writer_edit_only` (`edit_samples`) are there for "Who may create".
+
+### Left to later slices
+
+Updating, deleting and adding a translation (`PATCH`, `DELETE`); drafts, and so a writer who may edit
+and not publish; globals; relations, taxonomies, rich text (`content`), media and blocks; paths,
+`template` and a routed type's `uri`; ownership (`edit_others_*`, PHP's `owner_id` and
+`published_by`). None of them is specified for a create either.
+
 ## Refusals
 
 Every refusal is `{"message": "<text>"}` and nothing else, `Content-Type: application/json`
@@ -515,13 +676,17 @@ non-empty.
 | 422 | `page`, `perPage` or `sort` malformed or out of range, as above (`Operations.php:65-71`, `ApiController.php:183`, `ContentStore.php`) |
 | 422 | `locale` that is not a content locale, on either `/entries` route (`ContentStore.php:1610-1623`) |
 | 422 | `where` that is not JSON or not an object, or that names a key, operator or value the listing does not take, as under "Where" |
+| 401 | a create by nobody, on any type there is ("Create") |
+| 403 | a create by a token whose account, through it, lacks `edit` or `publish` of the type ("Create") |
+| 413 | a create whose body is past 1 MiB, from the Rust and Go apps ("Create") |
+| 422 | a create whose body, `locale` or keys are not taken, `{"message"}`; or whose values are not, with `errors` by field ("Create") |
 
 One fault at a time: where a request has several (an unknown type and `perPage=0`), which status
 wins is unspecified. PHP's own order is parse `where` as JSON and whole numbers, then the `perPage` cap, then `page`,
 then the type lookup, then `perPage` below 1, the locale, `where` and sorting, then the entry
 (`Operations.php:65-73`, `ContentStore.php:142-153`).
 
-There is no 403 on any read route ("Access").
+There is no 403 on any read route ("Access"). A create checks in its own order, under "Create".
 
 ## PHP behaviour not copied
 
@@ -529,7 +694,9 @@ There is no 403 on any read route ("Access").
    rich-text `content` field. Slice 1 has none, so an app must not emit it. The suite's
    `MAINSTAY_IGNORE_KEYS=content` strips it so the PHP app can be the reference.
 2. `required` on a PHP `Boolean` is "must be true on write" (`Boolean.php:46-54`, rule `accepted`),
-   separately from the property's nullability. Here `required` is only about reads: never null.
+   separately from the property's nullability. Here `required` is never null on a read, and `false`
+   where a create leaves it out ("Create"); every required boolean of the fixture is PHP's plain
+   `public bool`, which takes `false`.
 3. With the site plugin and its public pages on, PHP answers the 404 for a bad id from the plugin's
    catch-all with `{"message":""}` (`packages/site/src/RenderController.php:28`, `34`); the suite
    does not look at that message.
@@ -598,9 +765,54 @@ There is no 403 on any read route ("Access").
     limits under "Where", "Limits", are the Rust and Go apps' alone.
 35. A string value holding NUL is bound as it is and answered. The contract refuses a non-blank one
     (422).
-36. On all three databases a stored double such as `0.30000000000000004` or `9007199254740992` is not
-    found by that value. The Rust and Go apps must find it.
+36. A whole number no double holds is compared as the nearest double (`Number.php`, `(float)`): with
+    `9007199254740992` stored in a number field, `{"rating":9007199254740993}` finds it. The contract
+    compares exactly.
 37. A fullwidth digit in a date or moment value (`"２026-03-05"`) is a **500**. The contract refuses it
     (422).
 38. On MySQL and SQLite an offset that carries an instant past the year 9999 breaks the comparison:
     `{"createdAt":{"<=":"9999-12-31T23:59:59-23:00"}}` lists nothing (PostgreSQL lists every entry).
+39. Create takes values of the wrong JSON type and casts them (owner's decision: kept in PHP, refused
+    by the contract, not tested): `"5"` and `true` (as 1) on an integer, `"1.5"` on a number, `1`,
+    `0`, `"1"` and `"0"` on a boolean, and on a date or moment any string PHP's `date` rule parses
+    (`2026-3-5`, `2026-03-05 10:00:00`, a date-time with no zone, read as UTC), a lower-case `t` or
+    `z` included, and a number, read as a Unix time (`20260305` is `1970-08-23`).
+40. A fraction too small for a double to keep is taken on an integer: `5.0000000000000000001` is 5
+    and `1e-400` is 0, since PHP reads the nearest double. The contract judges the value as written
+    (422).
+41. PHP sends a double to the database as 17 digits of text. SQLite 3.40 reads some of those below
+    about 1e-290 in magnitude one unit in the last place off (3.46 reads them exactly). Unspecified.
+42. A number that is not a finite double (`1e400`, `-1e400`) on a number field without bounds is
+    stored as 0 on SQLite and is a **500** on PostgreSQL and MySQL. The contract refuses it (422).
+43. An integer outside the signed 32-bit range (`2147483648`) is stored on SQLite and is a **500** on
+    PostgreSQL and MySQL, whose columns are 32-bit. The contract refuses it (422).
+44. A moment past the year 9999 once its offset is applied (`9999-12-31T23:59:59-23:00`) is a **500**.
+    The contract refuses it (422).
+45. A string holding NUL inside is stored as it is on SQLite and MySQL and **cut at the NUL** on
+    PostgreSQL (`"a\u0000b"` is stored as `a`). The contract refuses it (422).
+46. A textarea past 65535 bytes on MySQL is a **500** (a `TEXT` column). The contract stores it whole
+    or refuses it with 422.
+47. `locale` given as a list or an object in a create's body is a **500** (`Operations.php:95`, a
+    `?string` parameter). The contract refuses it (422).
+48. A create's body is read from more than JSON: a form body (`application/x-www-form-urlencoded`,
+    `data[title]=...`) is written, `text/json` and any `+json` type are read as JSON, and `data` and
+    `locale` are taken from the query string where the body has none (Laravel's `input()`). The
+    contract reads `application/json` only; the suite sends none of these but `text/plain` and no
+    content type, which PHP refuses too.
+49. A body past PHP's `post_max_size` (8 MiB by default) is dropped by PHP before Laravel runs; the
+    built-in server then answers 200 with an HTML warning (`display_errors`), writing nothing. Up to
+    that size PHP takes any body. The Rust and Go apps answer 413 past 1 MiB.
+50. `template` (null, or a view the type renders with, `ContentStore.php:2197-2201`) and `content`
+    (PHP's rich-text document) are written by a create. The contract refuses both as unknown keys;
+    they belong to the paths and rich-text slices.
+51. A create's `locale` is judged before the caller is authorized: nobody sending `"locale":"de"` is
+    answered 422, not 401. Unspecified, as under "Create", "Order of checks".
+52. Writing a required internal field with no default needs a caller who sees it, or PHP answers 403
+    (`ContentStore.php:2167-2169`). No API create reaches it, since creating needs the `edit` that
+    shows internal fields.
+53. The 403 names the first capability missing (`This needs publish_samples.`); wording is not part
+    of the contract.
+54. A create's media type spelled in another case (`APPLICATION/JSON`, `Application/Json`) is a 422:
+    Laravel's `isJson()` looks for `/json` as written, so the body is not read. The Rust and Go apps
+    accept it, media types being case-insensitive (RFC 9110); unspecified.
+55. PHP also differs here, unspecified and not copied: a date `10000-01-01` stores `2000-01-01` and a NUL inside a date or time is accepted; `application/jsonx` and `application/json, text/plain` are read as JSON; `X-HTTP-Method-Override` and a form `_method` change the method (405); multipart with no boundary from nobody is a 200 holding a PHP warning.

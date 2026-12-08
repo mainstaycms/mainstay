@@ -149,6 +149,126 @@
           "internal": true
         }
       ]
+    },
+    {
+      "handle": "sample",
+      "label": "Sample",
+      "plural": "samples",
+      "public": true,
+      "fields": [
+        {
+          "name": "code",
+          "type": "text",
+          "required": true,
+          "max": 8
+        },
+        {
+          "name": "caption",
+          "type": "text",
+          "required": false,
+          "localized": true
+        },
+        {
+          "name": "notes",
+          "type": "textarea",
+          "required": false,
+          "localized": true
+        },
+        {
+          "name": "quantity",
+          "type": "integer",
+          "required": true,
+          "min": 1,
+          "max": 10
+        },
+        {
+          "name": "rank",
+          "type": "integer",
+          "required": false
+        },
+        {
+          "name": "score",
+          "type": "number",
+          "required": false,
+          "min": -1.5,
+          "max": 99.5
+        },
+        {
+          "name": "weight",
+          "type": "number",
+          "required": true,
+          "default": 1.5
+        },
+        {
+          "name": "active",
+          "type": "boolean",
+          "required": true
+        },
+        {
+          "name": "checked",
+          "type": "boolean",
+          "required": false
+        },
+        {
+          "name": "day",
+          "type": "date",
+          "required": false,
+          "localized": true
+        },
+        {
+          "name": "at",
+          "type": "moment",
+          "required": false
+        },
+        {
+          "name": "size",
+          "type": "select",
+          "required": true,
+          "options": [
+            "s",
+            "m",
+            "l"
+          ],
+          "default": "m"
+        },
+        {
+          "name": "tone",
+          "type": "select",
+          "required": false,
+          "options": [
+            "warm",
+            "cool"
+          ],
+          "default": "warm"
+        },
+        {
+          "name": "secret",
+          "type": "text",
+          "required": false,
+          "internal": true
+        },
+        {
+          "name": "tier",
+          "type": "integer",
+          "required": true,
+          "internal": true,
+          "default": 3
+        }
+      ]
+    },
+    {
+      "handle": "scrap",
+      "label": "Scrap",
+      "plural": "scraps",
+      "public": false,
+      "fields": [
+        {
+          "name": "text",
+          "type": "textarea",
+          "required": false,
+          "localized": true
+        }
+      ]
     }
   ],
   "entries": {
@@ -956,6 +1076,13 @@
     {
       "name": "viewer",
       "capabilities": []
+    },
+    {
+      "name": "sample_writer",
+      "capabilities": [
+        "edit_samples",
+        "publish_samples"
+      ]
     }
   ],
   "users": [
@@ -1022,6 +1149,13 @@
       "denials": [
         "edit_entries"
       ]
+    },
+    {
+      "email": "writer@example.test",
+      "name": "Test writer",
+      "role": "sample_writer",
+      "grants": [],
+      "denials": []
     }
   ],
   "tokens": [
@@ -1153,6 +1287,22 @@
         "edit_pages"
       ],
       "secret": "mst_FakeTestTokenStale000000000000000000000000000000"
+    },
+    {
+      "key": "writer",
+      "user": "writer@example.test",
+      "capabilities": [
+        "*"
+      ],
+      "secret": "mst_FakeTestTokenWriter00000000000000000000000000000"
+    },
+    {
+      "key": "writer_edit_only",
+      "user": "writer@example.test",
+      "capabilities": [
+        "edit_samples"
+      ],
+      "secret": "mst_FakeTestTokenWriterEditOnly000000000000000000000"
     }
   ]
 }

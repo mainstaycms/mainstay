@@ -9,6 +9,9 @@ export interface FieldDeclaration {
   localized?: boolean
   internal?: boolean
   options?: string[]
+  min?: number
+  max?: number
+  default?: string | number | boolean
 }
 
 export interface TypeDeclaration {
@@ -45,6 +48,10 @@ export const locales = seed.locales
 export const defaultLocale = locales[0]!
 export const types = seed.types
 export const publicTypes = types.filter((type) => type.public)
+
+/* The types the suite creates entries in. They grow with every run, so nothing reads them against the seed. */
+export const writtenHandles = ['sample', 'scrap']
+export const readTypes = types.filter(({ handle }) => !writtenHandles.includes(handle))
 
 export const secretOf = (key: string): string => {
   const token = seed.tokens.find((candidate) => candidate.key === key)
@@ -86,12 +93,16 @@ export const payloadOf = (handle: string, entry: SeedEntry, locale = defaultLoca
 
 const studly = (handle: string): string => handle.split('_').map((word) => word[0]!.toUpperCase() + word.slice(1)).join('')
 
-const jsonSchemaOf = ({ type, required, options }: FieldDeclaration): Payload => {
+const TEXT_MAX_LENGTH = 255
+
+const boundsOf = (min?: number, max?: number): Payload => ({ ...(min === undefined ? {} : { minimum: min }), ...(max === undefined ? {} : { maximum: max }) })
+
+const jsonSchemaOf = ({ type, required, options, min, max }: FieldDeclaration): Payload => {
   const schemas: Record<FieldType, Payload> = {
-    text: { type: 'string', maxLength: 255 },
+    text: { type: 'string', maxLength: max ?? TEXT_MAX_LENGTH },
     textarea: { type: 'string' },
-    integer: { type: 'integer' },
-    number: { type: 'number' },
+    integer: { type: 'integer', ...boundsOf(min, max) },
+    number: { type: 'number', ...boundsOf(min, max) },
     boolean: { type: 'boolean' },
     date: { type: 'string', format: 'date' },
     moment: { type: 'string', format: 'date-time' },
