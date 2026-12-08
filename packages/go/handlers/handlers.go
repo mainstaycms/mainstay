@@ -4,6 +4,7 @@ package handlers
 import (
 	"net/http"
 	"net/url"
+	"strings"
 
 	"go.laravel.com/web"
 
@@ -39,6 +40,20 @@ func Query(r *web.Request) (url.Values, error) {
 	}
 
 	return query, nil
+}
+
+// QueryWhere is the one where of the query. Any other shape of it is a 422:
+// passed over, it would list everything unfiltered.
+func QueryWhere(query url.Values) (string, error) {
+	shaped := len(query["where"]) > 1
+	for name := range query {
+		shaped = shaped || strings.HasPrefix(name, "where[")
+	}
+	if shaped {
+		return "", web.Errorf(http.StatusUnprocessableEntity, "where must be given once, as one JSON object")
+	}
+
+	return query.Get("where"), nil
 }
 
 // QueryLocale is the content locale the query asks for, and a 422 for one the

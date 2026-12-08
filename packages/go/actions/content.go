@@ -92,21 +92,53 @@ func FindEntry(ctx context.Context, declared content.Type, locale string, id int
 	return entries[0], nil
 }
 
-// EntriesPage returns one page of a type's entries in the listing's order, and
-// how many entries the type has, both of those written in the locale.
+// EntriesPage returns one page of the entries that meet the listing's
+// conditions, in its order, and how many meet them, both of those written in the
+// locale.
 func EntriesPage(ctx context.Context, declared content.Type, locale string, listing content.Listing) ([]content.Entry, int, error) {
-	total, err := entriesOf(declared, locale).Count(ctx)
+	matching := filtered(entriesOf(declared, locale), listing.Where)
+	total, err := matching.Count(ctx)
 	if err != nil {
 		return nil, 0, err
 	}
 
-	page := entriesOf(declared, locale)
+	page := matching
 	for _, order := range declared.Orders(listing.Sort) {
 		page = orderBy(page, db.From(ctx).Dialect(), order)
 	}
 	entries, err := readEntries(ctx, declared, page.Limit(listing.PerPage).Offset(listing.Offset()))
 
 	return entries, total, err
+}
+
+func filtered(query *db.Query, conditions []content.Condition) *db.Query {
+	for _, condition := range conditions {
+		column := condition.Table + "." + condition.Column
+		switch condition.Operator {
+		case content.IsNull:
+			query = query.WhereNull(column)
+		case content.IsNotNull:
+			query = query.WhereNotNull(column)
+		case content.NotIn:
+			query = query.WhereNotIn(column, condition.Values)
+		case content.In:
+			query = whereIn(query, column, condition)
+		default:
+			query = query.Where(column, string(condition.Operator), condition.Values[0])
+		}
+	}
+
+	return query
+}
+
+func whereIn(query *db.Query, column string, condition content.Condition) *db.Query {
+	if !condition.OrNull {
+		return query.WhereIn(column, condition.Values)
+	}
+
+	return query.WhereGroup(func(either *db.Query) *db.Query {
+		return either.WhereIn(column, condition.Values).OrWhere(column, "=", nil)
+	})
 }
 
 // The databases disagree on where null sorts, and MySQL has no "nulls last",

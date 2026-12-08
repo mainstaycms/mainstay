@@ -16,7 +16,7 @@ var articles = Type{
 }
 
 func TestParseListingDefaults(t *testing.T) {
-	listing, err := articles.ParseListing("", "", "")
+	listing, err := articles.ParseListing("", "", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -28,7 +28,7 @@ func TestParseListingDefaults(t *testing.T) {
 }
 
 func TestParseListingReadsPagingAndSort(t *testing.T) {
-	listing, err := articles.ParseListing("3", "10", " -views , ,title ,")
+	listing, err := articles.ParseListing("3", "10", " -views , ,title ,", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,7 +43,7 @@ func TestParseListingReadsPagingAndSort(t *testing.T) {
 // stripped the query value before PHP's own trim runs.
 func TestParseListingTrimsUnicodeWhitespace(t *testing.T) {
 	for _, space := range []string{"\u00a0", "\u2003"} {
-		listing, err := articles.ParseListing("", "", space+"-views"+space)
+		listing, err := articles.ParseListing("", "", space+"-views"+space, "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -74,7 +74,7 @@ func TestParseListingRefuses(t *testing.T) {
 
 	for _, test := range refused {
 		t.Run(test.name, func(t *testing.T) {
-			if _, err := articles.ParseListing(test.page, test.perPage, test.sort); err == nil {
+			if _, err := articles.ParseListing(test.page, test.perPage, test.sort, ""); err == nil {
 				t.Error("want an error")
 			}
 		})

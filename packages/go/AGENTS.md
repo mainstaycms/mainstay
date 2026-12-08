@@ -5,7 +5,7 @@ This is Mainstay's Go app: a headless content API on Laravel for Go. Its admin i
 ## Project Layout
 
 - `bootstrap/app.go` — Application options (`bootstrap.Options()`): API routes and prefix, database drivers, commands, services.
-- `content/` — The content model (type declaration, validation, listing, sort, payloads); no I/O.
+- `content/` — The content model (type declaration, validation, listing, filtering, sort, payloads); no I/O.
 - `site/` — This site's content types, as Go structs. A real site replaces them.
 - `access/` — Who may read what and what a token may hold; the only place that decides it, no I/O.
 - `actions/` — Content and token reads and writes, and the schema sync.

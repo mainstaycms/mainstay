@@ -21,7 +21,12 @@ func Index(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	listing, err := declared.ParseListing(query.Get("page"), query.Get("perPage"), query.Get("sort"))
+	where, err := handlers.QueryWhere(query)
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	listing, err := declared.ParseListing(query.Get("page"), query.Get("perPage"), query.Get("sort"), where)
 	if err != nil {
 		return web.Abortf(http.StatusUnprocessableEntity, "%s", err)
 	}

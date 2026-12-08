@@ -1,5 +1,5 @@
 // Package content is Mainstay's content model: how types are declared, how their
-// entries are validated, listed, sorted and described. It does no I/O.
+// entries are validated, listed, filtered, sorted and described. It does no I/O.
 package content
 
 import (

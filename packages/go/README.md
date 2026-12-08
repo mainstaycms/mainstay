@@ -1,8 +1,8 @@
 # Mainstay, Go
 
-Slices 1, 2b and 3 of Mainstay as a native app on [Laravel for Go](https://laravel.com/go/docs): the content
-API of `contract/api.openapi.yaml` (read-only entries, scalar fields, locales, API tokens), mounted at
-`/api/mainstay`. It passes the black-box suite in `contract/suite`.
+Slices 1 to 4 of Mainstay as a native app on [Laravel for Go](https://laravel.com/go/docs): the content
+API of `contract/api.openapi.yaml` (read-only entries, scalar fields, locales, API tokens, `where`
+filtering), mounted at `/api/mainstay`. It passes the black-box suite in `contract/suite`.
 
 ## Run it
 
@@ -45,6 +45,16 @@ The secret is the last line of output and is shown only then; the database holds
 There is no command yet to create accounts or roles, or to revoke a token (delete its row in
 `mainstay_tokens`). The only way to get accounts is `mainstay:seed`, whose fixture secrets are
 public: never load it into anything real.
+
+## Filtering
+
+`GET /entries/{type}?where={"status":"live","views":{">":10}}` lists the entries that meet every
+condition; `contract/content-model.md` ("Where") has the rules. A value that is not of its key's
+JSON type is a 422, and so are a repeated name, a text holding a NUL byte, a date or moment before
+the year 1000, an integer outside the signed 64-bit range, `where[..]` and `where` given twice. One
+`where` holds at most 16384 bytes once URL-decoded and trimmed, 100 conditions (an operator on a
+key) and 1000 values (nulls and the elements of lists included); past any of these it is a 422. A request line near 1 MB never reaches the app: Go's
+server answers it 431 in plain text.
 
 ## Locales
 
@@ -98,4 +108,4 @@ transaction; on MySQL a statement that fails leaves the earlier ones applied, an
 `mainstay:seed` loads the entries, roles, accounts and tokens of a seed file, replacing those there, and refuses a file whose
 locale or type list is not the declared one.
 
-A sort on a field is unindexed. Text order is the database's collation.
+A sort or a condition on a field is unindexed. Text order and equality are the database's collation.

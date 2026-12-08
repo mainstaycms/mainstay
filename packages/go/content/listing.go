@@ -16,7 +16,7 @@ const (
 
 var wholeNumber = regexp.MustCompile(`^-?[0-9]+$`)
 
-// Names a sort key may carry besides a type's own fields.
+// Names a sort or where key may carry besides a type's own fields.
 const (
 	IDKey        = "id"
 	CreatedAtKey = "createdAt"
@@ -32,12 +32,13 @@ type Listing struct {
 	Page    int
 	PerPage int
 	Sort    []SortKey
+	Where   []Condition
 }
 
-// ParseListing reads the raw page, perPage and sort query values. An empty
+// ParseListing reads the raw page, perPage, sort and where query values. An empty
 // value is a value not given. Anything malformed is an error the caller
 // answers with 422.
-func (t Type) ParseListing(page, perPage, sort string) (Listing, error) {
+func (t Type) ParseListing(page, perPage, sort, where string) (Listing, error) {
 	listing := Listing{}
 	var err error
 
@@ -48,6 +49,9 @@ func (t Type) ParseListing(page, perPage, sort string) (Listing, error) {
 		return Listing{}, err
 	}
 	if listing.Sort, err = t.parseSort(sort); err != nil {
+		return Listing{}, err
+	}
+	if listing.Where, err = t.parseWhere(where); err != nil {
 		return Listing{}, err
 	}
 
