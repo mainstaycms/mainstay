@@ -9,6 +9,7 @@ use Mainstay\Content\Entry;
 use Mainstay\Content\PublicRead;
 use Mainstay\Fields\Boolean;
 use Mainstay\Fields\Date;
+use Mainstay\Fields\Internal;
 use Mainstay\Fields\Number;
 use Mainstay\Fields\Select;
 use Mainstay\Fields\Text;
@@ -59,6 +60,12 @@ class BlogPost extends Entry
 
     #[Boolean]
     public bool $pinned;
+
+    #[Internal, Textarea(localized: true)]
+    public ?string $editorNote;
+
+    #[Internal, Number]
+    public int $budget;
 }
 
 #[PublicRead]
@@ -66,4 +73,17 @@ class Note extends Entry
 {
     #[Textarea(localized: true)]
     public ?string $text;
+}
+
+/* No #[PublicRead]: only a token reads it. */
+class Memo extends Entry
+{
+    #[Textarea(localized: true)]
+    public ?string $body;
+
+    #[Select(options: ['staff', 'board'])]
+    public string $audience;
+
+    #[Internal, Text]
+    public ?string $secretCode;
 }

@@ -5,13 +5,13 @@ every app passes the same black-box suite over HTTP.
 
 - `api.openapi.yaml`: the content API's routes, parameters and refusals, extracted from the PHP
   package. PHP is the reference until the suite is complete, then the suite is.
-- `content-model.md`: the content model so far (read-only entries, public read, scalar
-  fields, locales), with the PHP source of each rule and the PHP behaviour not copied.
-- `fixtures/seed.json`: the types and entries every app serves for the suite.
+- `content-model.md`: the content model so far (read-only entries, scalar fields, locales,
+  tokens and who may read what), with the PHP source of each rule and the PHP behaviour not copied.
+- `fixtures/seed.json`: the types, entries, roles, accounts and tokens every app serves for the suite.
 - `suite/`: the black-box suite (vitest, TypeScript, no dependency beyond the repo's vitest).
-- `php/`: the PHP reference app: the fixture types, the seed loader and a server.
+- `php/`: the PHP reference app: the fixture types, the seed loader, a server and its `artisan`.
 
-Still to extract: the block schema, the export/import format, and the rest of the API beyond slice 1.
+Still to extract: the block schema, the export/import format, and the rest of the API beyond reading entries and types.
 
 ## Running the suite
 
@@ -22,11 +22,16 @@ MAINSTAY_BASE_URL=http://127.0.0.1:8080/api/mainstay pnpm exec vitest run --conf
 ```
 
 `MAINSTAY_BASE_URL` is the API root, prefix included, with no trailing slash needed. The suite
-sends only `GET` and never writes, so it can be run again against the same process. It has its own
+sends only `GET` and writes nothing, so it can be run again against the same process. It has its own
 config and is not picked up by `pnpm test`.
 
 `MAINSTAY_IGNORE_KEYS` (comma-separated, default none) names keys the suite strips from payloads
 and type descriptions before comparing. The PHP reference sets `content`.
+
+`MAINSTAY_TOKEN_COMMAND` (default none) is the app's `mainstay:token` as a command line split on
+spaces, run from the repository root against the same database as the app under test, for PHP
+`php contract/php/artisan.php mainstay:token`. With it the suite checks the command too, and that
+**writes tokens**; without it those tests are skipped.
 
 ## Running the suite against PHP
 
@@ -49,18 +54,28 @@ The database is SQLite in `contract/php/database.sqlite`. For a server, give bot
 
 ## What each app provides
 
-- Serve the API of `content-model.md` under a prefix, with no authentication.
+- Serve the API of `content-model.md` under a prefix, to nobody and to bearer tokens.
+- Provide `mainstay:token` as `content-model.md` says.
 - Declare the types of `fixtures/seed.json` in its own code, and create their tables with its
   `mainstay:sync`.
 - Before the suite runs, hold exactly the entries of `fixtures/seed.json`, loaded on boot or by a
-  seed command of the app's own, which in Rust and Go loads entries only and refuses a file whose
-  types are not the declared ones. The file holds `locales` (the content locales, the default
-  first), `types` (handle, label, fields, a field with `localized: true` where it differs between
-  locales) and `entries` by type handle, each entry with its fixed `id`, `createdAt`, `updatedAt`,
+  seed command of the app's own, which in Rust and Go loads entries, roles, accounts and tokens and
+  refuses a file whose types are not the declared ones. The file holds `locales` (the content locales, the default
+  first), `types` (handle, label, plural, public, fields, a field with `localized: true` where it differs
+  between locales and `internal: true` where only some may see it) and `entries` by type handle, each entry with its fixed `id`, `createdAt`, `updatedAt`,
   `fields` (the shared fields) and `translations` (by locale, the localized fields). An entry is
   written in exactly the locales `translations` names. `title` is implicit, localized and in every
   translation; a field absent where it belongs is null. Ids and stamps are stored as given, not
   generated.
+- Access in the file: `roles` (`name`, `capabilities`; `administrator` and `editor` are PHP's own,
+  repeated there), `users` (`email`, `name`, `role` by name, `grants`, `denials`; no password, since
+  nothing signs in) and `tokens` (`key`, the suite's and the stored token's name; `user`, an email;
+  `capabilities`; `secret`). The secrets are fake test values, `mst_FakeTestToken...`, public in this
+  repository: **never load this file into anything real.** A seed command stores only
+  `hex(sha384(secret))`, never the secret, and inserts the rows as given rather than minting, which
+  would pick another secret and refuse some of these states (a `*` token on an account without `*` is
+  what a demotion leaves). PHP: `php/prepare.php` stores `Tokens::hash($secret)` in
+  `mainstay_tokens.token`.
 - The port and prefix are the app's own choice; the suite learns them only from `MAINSTAY_BASE_URL`.
 
 ## Databases

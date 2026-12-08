@@ -4,6 +4,7 @@
 
 use Contract\Article;
 use Contract\BlogPost;
+use Contract\Memo;
 use Contract\Note;
 use Mainstay\Mainstay;
 use Mainstay\MainstayServiceProvider;
@@ -19,7 +20,7 @@ $app = Application::create(
     options: ['load_environment_variables' => false, 'extra' => ['providers' => [MainstayServiceProvider::class]]],
 );
 
-$app->make(Mainstay::class)->types([Article::class, BlogPost::class, Note::class]);
+$app->make(Mainstay::class)->types([Article::class, BlogPost::class, Note::class, Memo::class]);
 
 /* SQLite in this folder unless DATABASE_URL names a server, as the Rust and Go apps are told. */
 $url = getenv('DATABASE_URL') ?: null;

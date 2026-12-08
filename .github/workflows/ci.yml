@@ -109,7 +109,7 @@ jobs:
 
       - uses: ramsey/composer-install@65e4f84970763564f46a70b8a54b90d033b3bdda # 4.0.0
 
-      - run: vendor/bin/phpunit packages/cms/tests/SchemaTest.php packages/cms/tests/ContentTest.php packages/site/tests/RenderTest.php packages/site/tests/UrisTest.php packages/site/tests/PatternsTest.php packages/cms/tests/MediaTest.php packages/cms/tests/FileTest.php packages/cms/tests/RelationTest.php packages/cms/tests/DraftTest.php packages/cms/tests/IdentityTest.php packages/cms/tests/AccountTest.php packages/cms/tests/PluginTest.php packages/cms/tests/SettingsTest.php packages/cms/tests/ApiTest.php packages/mcp/tests/McpTest.php packages/ai/tests/ConnectorTest.php packages/ai/tests/ModelCatalogTest.php packages/chat/tests/ChatTest.php packages/seo/tests/SeoTest.php packages/page-builder/tests/PageBuilderTest.php packages/parts/tests/PartsTest.php packages/forms/tests/FormsTest.php
+      - run: vendor/bin/phpunit packages/cms/tests/SchemaTest.php packages/cms/tests/ContentTest.php packages/site/tests/RenderTest.php packages/site/tests/UrisTest.php packages/site/tests/PatternsTest.php packages/cms/tests/MediaTest.php packages/cms/tests/FileTest.php packages/cms/tests/RelationTest.php packages/cms/tests/DraftTest.php packages/cms/tests/IdentityTest.php packages/cms/tests/AccountTest.php packages/cms/tests/PluginTest.php packages/cms/tests/SettingsTest.php packages/cms/tests/ApiTest.php packages/cms/tests/TokenTest.php packages/mcp/tests/McpTest.php packages/ai/tests/ConnectorTest.php packages/ai/tests/ModelCatalogTest.php packages/chat/tests/ChatTest.php packages/seo/tests/SeoTest.php packages/page-builder/tests/PageBuilderTest.php packages/parts/tests/PartsTest.php packages/forms/tests/FormsTest.php
         env:
           MAINSTAY_TEST_DB: ${{ matrix.db }}
           DB_DATABASE: mainstay
@@ -184,7 +184,7 @@ jobs:
         env:
           SA_PASSWORD: 'Mainstay-Passw0rd!'
 
-      - run: vendor/bin/phpunit packages/cms/tests/SchemaTest.php packages/cms/tests/ContentTest.php packages/site/tests/RenderTest.php packages/site/tests/UrisTest.php packages/site/tests/PatternsTest.php packages/cms/tests/MediaTest.php packages/cms/tests/FileTest.php packages/cms/tests/RelationTest.php packages/cms/tests/DraftTest.php packages/cms/tests/IdentityTest.php packages/cms/tests/AccountTest.php packages/cms/tests/PluginTest.php packages/cms/tests/SettingsTest.php packages/cms/tests/ApiTest.php packages/mcp/tests/McpTest.php packages/ai/tests/ConnectorTest.php packages/ai/tests/ModelCatalogTest.php packages/chat/tests/ChatTest.php packages/seo/tests/SeoTest.php packages/page-builder/tests/PageBuilderTest.php packages/parts/tests/PartsTest.php packages/forms/tests/FormsTest.php
+      - run: vendor/bin/phpunit packages/cms/tests/SchemaTest.php packages/cms/tests/ContentTest.php packages/site/tests/RenderTest.php packages/site/tests/UrisTest.php packages/site/tests/PatternsTest.php packages/cms/tests/MediaTest.php packages/cms/tests/FileTest.php packages/cms/tests/RelationTest.php packages/cms/tests/DraftTest.php packages/cms/tests/IdentityTest.php packages/cms/tests/AccountTest.php packages/cms/tests/PluginTest.php packages/cms/tests/SettingsTest.php packages/cms/tests/ApiTest.php packages/cms/tests/TokenTest.php packages/mcp/tests/McpTest.php packages/ai/tests/ConnectorTest.php packages/ai/tests/ModelCatalogTest.php packages/chat/tests/ChatTest.php packages/seo/tests/SeoTest.php packages/page-builder/tests/PageBuilderTest.php packages/parts/tests/PartsTest.php packages/forms/tests/FormsTest.php
         env:
           MAINSTAY_TEST_DB: sqlsrv
           DB_DATABASE: mainstay
@@ -327,6 +327,7 @@ jobs:
         env:
           MAINSTAY_BASE_URL: http://127.0.0.1:8080/api/mainstay
           MAINSTAY_IGNORE_KEYS: content
+          MAINSTAY_TOKEN_COMMAND: php contract/php/artisan.php mainstay:token
 
   # The Rust and Go apps are native and share no code with the PHP package, so
   # each proves itself twice: its own tests, then the black-box suite in
@@ -394,6 +395,7 @@ jobs:
 
       - name: Sync the schema and load the contract seed
         run: |
+          cargo run --locked -- migrate
           cargo run --locked -- mainstay:sync
           cargo run --locked -- db:seed
 
@@ -419,6 +421,8 @@ jobs:
           pnpm exec vitest run --config contract/suite/vitest.config.ts
         env:
           MAINSTAY_BASE_URL: http://127.0.0.1:8080/api/mainstay
+          # The suite runs it from the root; the app's database path is relative to its own.
+          MAINSTAY_TOKEN_COMMAND: env -C packages/rust cargo run --locked --quiet -- mainstay:token
 
   go:
     name: Go (${{ matrix.db }})
@@ -513,3 +517,4 @@ jobs:
           pnpm exec vitest run --config contract/suite/vitest.config.ts
         env:
           MAINSTAY_BASE_URL: http://127.0.0.1:8080/api/mainstay
+          MAINSTAY_TOKEN_COMMAND: env -C packages/go /tmp/mainstay mainstay:token

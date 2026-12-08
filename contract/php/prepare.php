@@ -5,6 +5,10 @@
 use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
+use Mainstay\Auth\Role;
+use Mainstay\Auth\Token;
+use Mainstay\Auth\Tokens;
+use Mainstay\Auth\User;
 use Mainstay\Mainstay;
 
 $app = require __DIR__.'/bootstrap.php';
@@ -66,3 +70,26 @@ foreach ($seed['entries'] as $handle => $entries) {
 
     echo "{$handle}: ".count($main).' entries, '.count($translations)." translations\n";
 }
+
+/* The migrations make `administrator` and `editor` already. */
+foreach ($seed['roles'] as $role) {
+    Role::query()->updateOrCreate(['name' => $role['name']], ['capabilities' => $role['capabilities']]);
+}
+
+/* No password: nobody signs in to these, and a token needs none. */
+foreach ($seed['users'] as $user) {
+    User::query()->create(['role_id' => Role::query()->where('name', $user['role'])->value('id')] + array_diff_key($user, ['role' => 0]));
+}
+
+/* Not Tokens::issue(), which picks its own secret and refuses states a later
+   change of role leaves behind. Only the hash is stored, as issue() stores it. */
+foreach ($seed['tokens'] as $token) {
+    Token::query()->create([
+        'user_id' => User::query()->where('email', $token['user'])->value('id'),
+        'name' => $token['key'],
+        'token' => Tokens::hash($token['secret']),
+        'capabilities' => $token['capabilities'],
+    ]);
+}
+
+echo count($seed['users']).' users, '.count($seed['tokens'])." tokens\n";

@@ -1,8 +1,9 @@
-# Content model, slices 1 and 2b
+# Content model, slices 1, 2b and 3
 
-The language-neutral model of what every Mainstay app serves: read-only entries, public read,
-scalar fields only (slice 1), in more than one content locale (slice 2b, "Locales"). Read off the PHP package (`packages/cms/src`); citations are `file:line`
-there. Out of scope and so unspecified: tokens, writes, drafts, relations, media, blocks, rich
+The language-neutral model of what every Mainstay app serves: read-only entries,
+scalar fields only (slice 1), in more than one content locale (slice 2b, "Locales"), to nobody or to
+an API token (slice 3, "Access"). Read off the PHP package (`packages/cms/src`); citations are `file:line`
+there. Out of scope and so unspecified: writes, login, admin screens, drafts, relations, media, blocks, rich
 text, globals, taxonomies, `depth`, `where`, `/schema`, `/path`, MCP. An app may ignore a query
 parameter it does not know (`where`, `depth`); the suite never sends one.
 
@@ -14,7 +15,7 @@ Every response is JSON with `Content-Type: application/json`. Requests send `Acc
 | Route | Answer |
 | --- | --- |
 | `GET /` | `{"name":"mainstay","version":"<non-empty string>"}` (`routes/api.php:15-18`) |
-| `GET /types` | `{"data":[description, ...]}` in declaration order (`ApiController.php:32-35`, `Operations.php:44-47`) |
+| `GET /types` | `{"data":[description, ...]}`, the types the caller may read, in declaration order (`ApiController.php:32-35`, `Operations.php:44-47`) |
 | `GET /types/{type}` | one description, not wrapped (`Operations.php:49-55`) |
 | `GET /entries/{type}` | `{"data":[payload, ...],"meta":{...}}` |
 | `GET /entries/{type}/{id}` | one payload, not wrapped |
@@ -28,11 +29,16 @@ A type is declared by
   it from the class name with `Str::snake` (`ContentType.php:38-41`).
 - `label`: the singular, human name (`Operations.php:170`, `Navigation.php:158-166`: the class name as a
   headline, so `BlogPost` is "Blog Post"). Declared outright here so no app has to inflect.
+- `plural`: the noun of the type's capabilities, `edit_<plural>`. PHP inflects the handle in English
+  (`Capabilities.php:172-188`: `article` is `articles`, `blog_post` is `blog_posts`); declared outright
+  here for the same reason.
+- `public`: whether nobody may read it, see "Access" (PHP's `#[PublicRead]` on the class).
 - `fields`: a list of `{name, type, required}` (plus `options` for `select`, and `localized: true`
-  for a field that differs between locales, `Field.php:88`). Any field type may be localized.
+  for a field that differs between locales, `Field.php:88`). Any field type may be localized, and any
+  declared field may be `internal: true` (PHP's `#[Internal]`, `Field.php:99`, `123-132`), see "Access".
 
 Every type also has an implicit field `title`, `text`, required and localized, which a declaration
-does not list (`Entry.php:30-31`). Slice 1 has only entry types: `shape` is always `"entry"`.
+does not list (`Entry.php:30-31`). There are only entry types: `shape` is always `"entry"`.
 
 A field `name` is camelCase `[a-z][A-Za-z0-9]*`, in Rust and Go at most 63 characters once
 snake_cased. Names are unique within a type and may not be
@@ -91,9 +97,10 @@ optional field reads as `null` (`Field.php:404-407`; PHP's `trim`, so ASCII whit
  "input":{"type":"object","title":"BlogPost","properties":{...},"required":[...],"additionalProperties":false}}
 ```
 
-`routed` is false and `public` true in slice 1 (`Operations.php:166-182`). `input` is the JSON
+`routed` is false and `public` is the type's, the same for every caller (`Operations.php:166-182`). `input` is the JSON
 Schema of the payload's fields (`Mainstay.php:493-514`): `properties` has `title` and every
-declared field, with the fragment above; an optional field's `type` becomes `[type, "null"]` and
+declared field the caller may see (an internal one is in neither `properties` nor `required` for
+anyone else), with the fragment above; an optional field's `type` becomes `[type, "null"]` and
 a `select`'s `enum` gains `null` (`Field.php:321-341`). `required` lists every property
 name, optional ones too, in any order, since JSON Schema asks for the key, not for a value
 (`Mainstay.php:504-512`). `title` is the handle in StudlyCase (`BlogPost`).
@@ -111,7 +118,8 @@ Keys, in this order, then the fields in declaration order with `title` first (`P
 - `locale`: the locale read, `en` or `nl`, see "Locales" (`Payload.php:30`).
 - `uri`: `null`, since no slice-1 type is routed (`Payload.php:31`, `ContentStore.php:1106`).
 - `createdAt`, `updatedAt`: moments, never null for a stored entry (`Payload.php:34-38`).
-- Every field is present, null where optional and unset; none is ever left out.
+- Every field is present, null where optional and unset; none is ever left out, except an internal
+  field from a caller who may not see it, whose key is absent (`ContentStore.php:2520`).
 
 JSON key order is not part of the contract. A key not listed here is a failure: the suite compares
 payloads whole.
@@ -193,7 +201,8 @@ is views descending then title ascending. Multi-key is supported and compared le
 - Booleans: false before true. Numbers numerically; `id` as a number; dates, moments, `createdAt`
   and `updatedAt` chronologically.
 - Text (`title`, `text`, `textarea`, `select`) is ordered by the database's collation, see below.
-- Refused with 422: a key that is not one of the above, in any case (`Title`), a key of another
+- Refused with 422: a key that is not one of the above or that is an internal field the caller may
+  not see ("Access"), in any case (`Title`), a key of another
   type, `uri`, `type`, `locale`, a lone `-` (`ContentStore.php:1936-1938`), and a key named twice in
   any direction (`title,-title`) (`ContentStore.php:1691-1695`).
 
@@ -218,6 +227,119 @@ The suite asserts a particular order between two strings only for values of its 
 sort alike under the collations it has been run on. Plain ASCII words are no guarantee: Lithuanian
 sorts `y` between `i` and `j`, Estonian sorts `z` between `s` and `t`.
 
+## Access
+
+Read access only. Who may write, publish or delete is not specified.
+
+### Who the caller is
+
+The one credential is `Authorization: Bearer <secret>` (`AuthenticateToken.php:26-49`). The scheme
+name is matched in any letter case and one space follows it. A token is read from nowhere else: not
+the query string, not the body, not a cookie.
+
+- No `Authorization` header, or one of another scheme (`Basic ...`, a bare secret): **nobody**. Not a
+  401 by itself, so a proxy's basic auth in front of the API does not break public reads.
+- `Bearer <secret>` for a stored token: that token's account, limited by the token.
+- `Bearer <anything else>`: **401**, never a fall back to nobody, on a public type too
+  (`AuthenticateToken.php:36-40`). Unknown, mistyped, revoked and a secret not starting `mst_` are
+  all this one case.
+
+That 401 comes before everything the API itself refuses: unknown type, unknown entry, bad `page`,
+`perPage`, `sort` or `locale`, and on `/` too. It does not come before routing: a path that is no
+route (`/entries/article/abc`) is still 404 and invalid UTF-8 still 400, whatever the header.
+
+### Secrets and storage
+
+A secret is `mst_` and 48 random characters from `[A-Za-z0-9]`, from a cryptographically secure
+source (`Tokens.php:55`, `Str::random`). Only `sha384(secret)`, the whole secret, prefix included,
+as 96 lowercase hex characters, is stored, uniquely (`Tokens.php:94-97`, the tokens migrations). A
+request is looked up by hashing what was sent and matching that column (`Tokens.php:87-92`), so the
+secret is never compared as a string and its case matters.
+
+A token has an account, a name and a list of capabilities. It has **no expiry**. It is revoked by
+deleting its row, and goes when its account does (foreign key, cascade); the next request with it is
+a 401. PHP revokes from the admin's Tokens screen or `Mainstay::tokens()->revoke($id)`; it has no
+command for it. PHP also records `last_used_at`, at most once a minute (`AuthenticateToken.php:42-44`);
+nothing in the API shows it and an app need not.
+
+### What each caller reads
+
+A type is public or private (`public` in its declaration). An account has one role (a name and a list
+of capabilities), `grants` and `denials`.
+
+| Caller | Public type | Private type | Internal fields |
+| --- | --- | --- | --- |
+| nobody | read | 401 | never |
+| any token | read | read | where `edit` is held |
+
+Any valid token reads every type, a token with no capability on an account with none included
+(`EntryPolicy.php:28-31`). **No read route answers 403**: capabilities decide only internal fields.
+
+The internal fields of a type are seen when the token's account, through the token, holds `edit` of
+that type (`EntryPolicy.php:33-36`). With `own` = `edit_<plural>` and `every` = `edit_entries`, all of
+(`User.php:69-80`):
+
+1. neither `own` nor `every` is in the account's `denials`; and
+2. the token's capabilities hold `*`, `own` or `every`; and
+3. the role holds `*`, `own` or `every`, or `grants` holds `own` or `every`.
+
+So: a denial of either form beats everything, `*` included. 2 and 3 need not match on the same name
+(a token with `edit_entries` on an account with only `edit_articles` sees articles' internals). `*` in
+`grants` or `denials` means nothing. No other verb counts (`publish_*`, `edit_others_*`,
+`edit_published_*`, `delete_*`). A name no declared type derives is stored and gives nothing. Role,
+grants and denials are read on every request, so a change applies to the next one.
+
+Internal fields, for a caller who may not see them: the key is absent from every payload (not null),
+absent from the type description, and a sort by it is the 422 an unknown key gets, with a message that
+differs from the unknown key's only in the name (`ContentStore.php:1926-1938`). For a caller who may,
+it is an ordinary field, null included.
+
+The built-in roles are `administrator` (`*`) and `editor` (every verb on all entries, globals, terms
+and media); a site adds its own.
+
+### Nobody and what is not public
+
+- `GET /types` lists nobody only the public types; a token is listed all of them.
+- `/types/{type}`, `/entries/{type}` and `/entries/{type}/{id}` of a private type are 401 to nobody
+  (`ApiController.php:130-133`, `ContentStore.php:1627-1636`). The id is not looked at first: an id
+  that is there, one that is not and one not written in the locale are all 401.
+- A handle no type has is 404 to nobody too, so nobody can tell a private type from none. That is
+  PHP's behaviour, kept.
+- `sort` is never judged before the 401, so it says nothing about a private type's fields.
+- Where nobody sends a private type a bad `page`, `perPage` or `locale`, 401 or 422 is unspecified
+  (PHP: 422).
+
+### The 401
+
+`{"message": "..."}` and `WWW-Authenticate: Bearer`, exactly that value, no realm and no `error`
+parameter, for both kinds (nobody refused, and a bad token). No other status carries the header.
+
+### Minting a token
+
+`mainstay:token <email> <name> [--capability=<name>]...` (`TokenCommand.php`), run on the server. It
+asks for no password.
+
+- The email is lowercased before the account is looked up.
+- No `--capability` is a token with none, which still reads. Repeats are dropped; a list holding `*` is
+  stored as `["*"]`. The name is trimmed.
+- Success: exit 0, the secret alone on the last non-empty line of standard output. PHP prints a
+  heading before it. It is never shown again.
+- Failure: a non-zero exit, no token stored and no secret printed, for an email with no account; a
+  name that is missing, blank or over 255 characters; a capability no declared type derives (the empty
+  string too); and a capability the account cannot hand out (`Capabilities.php:133-157`).
+- Derived names: `edit`, `edit_published`, `edit_others`, `publish`, `delete`, `delete_others` of each
+  `<plural>` and of `entries`; `edit_globals`, `publish_globals`, `manage_terms`, `upload_media`,
+  `edit_others_media`, `manage_users`, `manage_settings`; and `*`. PHP adds what its globals,
+  taxonomies, plugins and settings derive, none of which the fixture has.
+- What an account can hand out:
+  - `*`: only where its **role** holds `*` and it has no denial at all.
+  - `<verb>_<plural>`: where it holds that or `<verb>_entries` (rules 1 and 3 above).
+  - `<verb>_entries`: where it holds `<verb>_entries` itself, and no type's `<verb>_<plural>` is denied.
+  - a name of no type: where it holds it.
+
+This bounds only minting. A stored token may hold more than its account now does (the role changed
+since), and rules 1 to 3 then take the smaller.
+
 ## Refusals
 
 Every refusal is `{"message": "<text>"}` and nothing else, `Content-Type: application/json`
@@ -227,6 +349,7 @@ non-empty.
 
 | Status | When |
 | --- | --- |
+| 401 | a Bearer token that is not stored, on any API route; nobody on a private type ("Access") |
 | 404 | `/types/{type}` or `/entries/{type}...` for a handle no type has (`Operations.php:155-164`) |
 | 404 | a `{type}` holding a NUL byte (`%00`, `a%00b`) is a handle no type has, the same refusal and a worded message (`Operations.php:155-164`) |
 | 400 | a path segment that is not valid UTF-8 (`%ff`, `a%ffb`, `%c3`), whichever route: refused before routing by Laravel's `ValidatePathEncoding` (`Http/Middleware/ValidatePathEncoding.php:20-29`). The message is the framework's (`Malformed URL.`) and the suite does not look at it |
@@ -240,8 +363,7 @@ wins is unspecified. PHP's own order is parse whole numbers, then the `perPage` 
 then the type lookup, then `perPage` below 1, the locale and sorting, then the entry
 (`Operations.php:65-73`, `ContentStore.php:142-153`).
 
-Slice 1 has no token and no private type, so no 401 and no 403 (`Operations.php:39`,
-`ApiController.php:130-133`).
+There is no 403 on any read route ("Access").
 
 ## PHP behaviour not copied
 
@@ -270,3 +392,15 @@ Slice 1 has no token and no private type, so no 401 and no 403 (`Operations.php:
     sets it reads in that language, and one that is no content locale is a 422 with no `locale`
     sent. Here the default is the first content locale.
 15. Where each locale is served (`mainstay.locales` bases) shows only in `uri`, which is null here.
+16. Laravel's `bearerToken()` finds `Bearer ` anywhere in the header, takes what follows the last one
+    and cuts it at the first comma: `Basic x, Bearer <secret>`, `xBearer <secret>` and
+    `Bearer <secret>,junk` all authenticate. Such headers are unspecified; an app should not copy it.
+17. `Bearer` followed by nothing, by a tab, or a secret padded with extra spaces: what PHP does depends
+    on whether its web server strips trailing space. Unspecified, except that none may read more than
+    nobody unless the secret is a stored one.
+18. On MySQL, PHP's `mainstay:token` finds an account by an email spelled with other accents
+    (`ádmin@example.test` mints for `admin@example.test`). An app must refuse it.
+18. Two `Authorization` headers: unspecified.
+19. `OPTIONS` is answered 200 by the framework without looking at the token; CORS is unspecified.
+20. `where` and `depth` of a private type are judged partly before the 401 (not-JSON `where` and a
+    `depth` too deep are 422 to nobody). Neither is in the contract.

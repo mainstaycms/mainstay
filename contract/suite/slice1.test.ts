@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { get } from './client.ts'
 import { DEFAULT_PER_PAGE, MOST_PER_PAGE, expectedPage, expectJson, expectListing, expectRefusal, expectSortedListing, listing, titleOrderOf } from './expect.ts'
-import { defaultLocale, descriptionOf, entriesOf, normalizedDescription, payloadOf, types, withoutIgnoredKeys, type Json, type Payload } from './seed.ts'
+import { defaultLocale, descriptionOf, entriesOf, normalizedDescription, payloadOf, publicTypes, withoutIgnoredKeys, type Json, type Payload } from './seed.ts'
 
 describe('GET /', () => {
   it('names the app and its version', async () => {
@@ -16,15 +16,15 @@ describe('GET /', () => {
 })
 
 describe('GET /types', () => {
-  it('lists every declared type, in declaration order', async () => {
+  it('lists nobody the public types, in declaration order', async () => {
     const answer = await get('/types')
     expectJson(answer, 200)
     const body = answer.body as { data: Payload[] }
     expect(Object.keys(body)).toEqual(['data'])
-    expect(withoutIgnoredKeys(body.data).map(normalizedDescription)).toEqual(types.map(({ handle }) => normalizedDescription(descriptionOf(handle))))
+    expect(withoutIgnoredKeys(body.data).map(normalizedDescription)).toEqual(publicTypes.map(({ handle }) => normalizedDescription(descriptionOf(handle))))
   })
 
-  it.each(types.map(({ handle }) => handle))('describes %s at /types/{type}', async (handle) => {
+  it.each(publicTypes.map(({ handle }) => handle))('describes %s at /types/{type}', async (handle) => {
     const answer = await get(`/types/${handle}`)
     expectJson(answer, 200)
     expect(normalizedDescription(withoutIgnoredKeys(answer.body) as Payload)).toEqual(normalizedDescription(descriptionOf(handle)))
@@ -196,7 +196,7 @@ describe('GET /entries/{type}', () => {
 })
 
 describe('GET /entries/{type}/{id}', () => {
-  const everyEntry = types.flatMap(({ handle }) => entriesOf(handle).map((entry) => [handle, entry.id] as const))
+  const everyEntry = publicTypes.flatMap(({ handle }) => entriesOf(handle).map((entry) => [handle, entry.id] as const))
 
   it.each(everyEntry)('serves %s %i', async (handle, id) => {
     const entry = entriesOf(handle).find((candidate) => candidate.id === id)!

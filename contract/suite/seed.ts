@@ -7,12 +7,15 @@ export interface FieldDeclaration {
   type: FieldType
   required: boolean
   localized?: boolean
+  internal?: boolean
   options?: string[]
 }
 
 export interface TypeDeclaration {
   handle: string
   label: string
+  plural: string
+  public: boolean
   fields: FieldDeclaration[]
 }
 
@@ -29,6 +32,7 @@ export interface SeedEntry {
 interface Seed {
   locales: string[]
   types: TypeDeclaration[]
+  tokens: { key: string; secret: string }[]
   entries: Record<string, (SeedEntry & { translations: Record<string, Values> })[]>
 }
 
@@ -40,6 +44,13 @@ const seed: Seed = JSON.parse(readFileSync(new URL('../fixtures/seed.json', impo
 export const locales = seed.locales
 export const defaultLocale = locales[0]!
 export const types = seed.types
+export const publicTypes = types.filter((type) => type.public)
+
+export const secretOf = (key: string): string => {
+  const token = seed.tokens.find((candidate) => candidate.key === key)
+  if (!token) throw new Error(`seed.json holds no token ${key}`)
+  return token.secret
+}
 
 /* The entries written in the locale; there is no fallback, so the others are not there. */
 export const entriesOf = (handle: string, locale = defaultLocale): SeedEntry[] =>
@@ -49,9 +60,10 @@ export const entriesOf = (handle: string, locale = defaultLocale): SeedEntry[] =
 
 const titleField: FieldDeclaration = { name: 'title', type: 'text', required: true }
 
-const fieldsOf = (type: TypeDeclaration): FieldDeclaration[] => [titleField, ...type.fields]
+/* An internal field is there only for a reader who may see the type's internals. */
+const fieldsOf = (type: TypeDeclaration, internal: boolean): FieldDeclaration[] => [titleField, ...type.fields.filter((field) => internal || !field.internal)]
 
-const typeNamed = (handle: string): TypeDeclaration => {
+export const typeNamed = (handle: string): TypeDeclaration => {
   const type = types.find((candidate) => candidate.handle === handle)
   if (!type) throw new Error(`seed.json declares no type ${handle}`)
   return type
@@ -67,8 +79,8 @@ export const withoutIgnoredKeys = <T extends Json>(value: T): T => {
   return Object.fromEntries(kept.map(([key, item]) => [key, withoutIgnoredKeys(item)])) as T
 }
 
-export const payloadOf = (handle: string, entry: SeedEntry, locale = defaultLocale): Payload => {
-  const fields = Object.fromEntries(fieldsOf(typeNamed(handle)).map(({ name }) => [name, entry.fields[name] ?? null]))
+export const payloadOf = (handle: string, entry: SeedEntry, locale = defaultLocale, internal = false): Payload => {
+  const fields = Object.fromEntries(fieldsOf(typeNamed(handle), internal).map(({ name }) => [name, entry.fields[name] ?? null]))
   return { id: entry.id, type: handle, locale, uri: null, createdAt: entry.createdAt, updatedAt: entry.updatedAt, ...fields }
 }
 
@@ -92,15 +104,15 @@ const jsonSchemaOf = ({ type, required, options }: FieldDeclaration): Payload =>
   return schema
 }
 
-export const descriptionOf = (handle: string): Payload => {
+export const descriptionOf = (handle: string, internal = false): Payload => {
   const type = typeNamed(handle)
-  const fields = fieldsOf(type)
+  const fields = fieldsOf(type, internal)
   return {
     handle,
     label: type.label,
     shape: 'entry',
     routed: false,
-    public: true,
+    public: type.public,
     input: {
       type: 'object',
       title: studly(handle),

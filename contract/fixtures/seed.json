@@ -7,6 +7,8 @@
     {
       "handle": "article",
       "label": "Article",
+      "plural": "articles",
+      "public": true,
       "fields": [
         {
           "name": "slug",
@@ -72,6 +74,8 @@
     {
       "handle": "blog_post",
       "label": "Blog Post",
+      "plural": "blog_posts",
+      "public": true,
       "fields": [
         {
           "name": "slug",
@@ -87,18 +91,62 @@
           "name": "pinned",
           "type": "boolean",
           "required": true
+        },
+        {
+          "name": "editorNote",
+          "type": "textarea",
+          "required": false,
+          "localized": true,
+          "internal": true
+        },
+        {
+          "name": "budget",
+          "type": "integer",
+          "required": true,
+          "internal": true
         }
       ]
     },
     {
       "handle": "note",
       "label": "Note",
+      "plural": "notes",
+      "public": true,
       "fields": [
         {
           "name": "text",
           "type": "textarea",
           "required": false,
           "localized": true
+        }
+      ]
+    },
+    {
+      "handle": "memo",
+      "label": "Memo",
+      "plural": "memos",
+      "public": false,
+      "fields": [
+        {
+          "name": "body",
+          "type": "textarea",
+          "required": false,
+          "localized": true
+        },
+        {
+          "name": "audience",
+          "type": "select",
+          "required": true,
+          "options": [
+            "staff",
+            "board"
+          ]
+        },
+        {
+          "name": "secretCode",
+          "type": "text",
+          "required": false,
+          "internal": true
         }
       ]
     }
@@ -757,14 +805,17 @@
         "fields": {
           "slug": "hello",
           "pinned": true,
-          "words": 120
+          "words": 120,
+          "budget": 300
         },
         "translations": {
           "en": {
-            "title": "Hello"
+            "title": "Hello",
+            "editorNote": "heron"
           },
           "nl": {
-            "title": "Hallo"
+            "title": "Hallo",
+            "editorNote": "reiger"
           }
         }
       },
@@ -774,7 +825,8 @@
         "updatedAt": "2026-01-03T10:01:00Z",
         "fields": {
           "slug": "gruesse",
-          "pinned": false
+          "pinned": false,
+          "budget": 100
         },
         "translations": {
           "en": {
@@ -789,11 +841,13 @@
         "fields": {
           "slug": "privet",
           "pinned": false,
-          "words": 45
+          "words": 45,
+          "budget": 400
         },
         "translations": {
           "en": {
-            "title": "Привет"
+            "title": "Привет",
+            "editorNote": "otter"
           },
           "nl": {
             "title": "Hoi"
@@ -807,7 +861,8 @@
         "fields": {
           "slug": "hello-again",
           "pinned": true,
-          "words": 0
+          "words": 0,
+          "budget": 200
         },
         "translations": {
           "en": {
@@ -816,6 +871,288 @@
         }
       }
     ],
-    "note": []
-  }
+    "note": [],
+    "memo": [
+      {
+        "id": 1,
+        "createdAt": "2026-01-04T10:01:00Z",
+        "updatedAt": "2026-01-05T10:01:00Z",
+        "fields": {
+          "audience": "staff",
+          "secretCode": "walnut"
+        },
+        "translations": {
+          "en": {
+            "title": "Payroll",
+            "body": "salmon"
+          },
+          "nl": {
+            "title": "Loonlijst",
+            "body": "zalm"
+          }
+        }
+      },
+      {
+        "id": 2,
+        "createdAt": "2026-01-04T10:02:00Z",
+        "updatedAt": "2026-01-05T10:02:00Z",
+        "fields": {
+          "audience": "board"
+        },
+        "translations": {
+          "en": {
+            "title": "Merger"
+          }
+        }
+      },
+      {
+        "id": 3,
+        "createdAt": "2026-01-04T10:03:00Z",
+        "updatedAt": "2026-01-05T10:03:00Z",
+        "fields": {
+          "audience": "staff",
+          "secretCode": "almond"
+        },
+        "translations": {
+          "en": {
+            "title": "Roadmap"
+          },
+          "nl": {
+            "title": "Routekaart"
+          }
+        }
+      }
+    ]
+  },
+  "roles": [
+    {
+      "name": "administrator",
+      "capabilities": [
+        "*"
+      ]
+    },
+    {
+      "name": "editor",
+      "capabilities": [
+        "edit_entries",
+        "edit_published_entries",
+        "edit_others_entries",
+        "publish_entries",
+        "delete_entries",
+        "delete_others_entries",
+        "edit_globals",
+        "publish_globals",
+        "manage_terms",
+        "upload_media",
+        "edit_others_media"
+      ]
+    },
+    {
+      "name": "article_editor",
+      "capabilities": [
+        "edit_articles"
+      ]
+    },
+    {
+      "name": "viewer",
+      "capabilities": []
+    }
+  ],
+  "users": [
+    {
+      "email": "admin@example.test",
+      "name": "Test admin",
+      "role": "administrator",
+      "grants": [],
+      "denials": []
+    },
+    {
+      "email": "editor@example.test",
+      "name": "Test editor",
+      "role": "editor",
+      "grants": [],
+      "denials": []
+    },
+    {
+      "email": "article-editor@example.test",
+      "name": "Test article-editor",
+      "role": "article_editor",
+      "grants": [],
+      "denials": []
+    },
+    {
+      "email": "viewer@example.test",
+      "name": "Test viewer",
+      "role": "viewer",
+      "grants": [],
+      "denials": []
+    },
+    {
+      "email": "granted@example.test",
+      "name": "Test granted",
+      "role": "viewer",
+      "grants": [
+        "edit_memos"
+      ],
+      "denials": []
+    },
+    {
+      "email": "starred@example.test",
+      "name": "Test starred",
+      "role": "viewer",
+      "grants": [
+        "*"
+      ],
+      "denials": []
+    },
+    {
+      "email": "restricted@example.test",
+      "name": "Test restricted",
+      "role": "administrator",
+      "grants": [],
+      "denials": [
+        "edit_blog_posts"
+      ]
+    },
+    {
+      "email": "locked@example.test",
+      "name": "Test locked",
+      "role": "administrator",
+      "grants": [],
+      "denials": [
+        "edit_entries"
+      ]
+    }
+  ],
+  "tokens": [
+    {
+      "key": "admin",
+      "user": "admin@example.test",
+      "capabilities": [
+        "*"
+      ],
+      "secret": "mst_FakeTestTokenAdmin000000000000000000000000000000"
+    },
+    {
+      "key": "admin_reader",
+      "user": "admin@example.test",
+      "capabilities": [],
+      "secret": "mst_FakeTestTokenAdminReader000000000000000000000000"
+    },
+    {
+      "key": "admin_blog",
+      "user": "admin@example.test",
+      "capabilities": [
+        "edit_blog_posts"
+      ],
+      "secret": "mst_FakeTestTokenAdminBlog00000000000000000000000000"
+    },
+    {
+      "key": "admin_entries",
+      "user": "admin@example.test",
+      "capabilities": [
+        "edit_entries"
+      ],
+      "secret": "mst_FakeTestTokenAdminEntries00000000000000000000000"
+    },
+    {
+      "key": "admin_other_verbs",
+      "user": "admin@example.test",
+      "capabilities": [
+        "publish_entries",
+        "edit_published_entries",
+        "edit_others_entries",
+        "delete_entries",
+        "delete_others_entries",
+        "manage_users"
+      ],
+      "secret": "mst_FakeTestTokenAdminOtherVerbs00000000000000000000"
+    },
+    {
+      "key": "editor",
+      "user": "editor@example.test",
+      "capabilities": [
+        "*"
+      ],
+      "secret": "mst_FakeTestTokenEditor00000000000000000000000000000"
+    },
+    {
+      "key": "editor_memos",
+      "user": "editor@example.test",
+      "capabilities": [
+        "edit_memos"
+      ],
+      "secret": "mst_FakeTestTokenEditorMemos000000000000000000000000"
+    },
+    {
+      "key": "article_editor",
+      "user": "article-editor@example.test",
+      "capabilities": [
+        "edit_entries"
+      ],
+      "secret": "mst_FakeTestTokenArticleEditor0000000000000000000000"
+    },
+    {
+      "key": "viewer",
+      "user": "viewer@example.test",
+      "capabilities": [],
+      "secret": "mst_FakeTestTokenViewer00000000000000000000000000000"
+    },
+    {
+      "key": "viewer_overreach",
+      "user": "viewer@example.test",
+      "capabilities": [
+        "*"
+      ],
+      "secret": "mst_FakeTestTokenViewerOverreach00000000000000000000"
+    },
+    {
+      "key": "granted",
+      "user": "granted@example.test",
+      "capabilities": [
+        "edit_memos"
+      ],
+      "secret": "mst_FakeTestTokenGranted0000000000000000000000000000"
+    },
+    {
+      "key": "starred",
+      "user": "starred@example.test",
+      "capabilities": [
+        "*"
+      ],
+      "secret": "mst_FakeTestTokenStarred0000000000000000000000000000"
+    },
+    {
+      "key": "restricted",
+      "user": "restricted@example.test",
+      "capabilities": [
+        "*"
+      ],
+      "secret": "mst_FakeTestTokenRestricted0000000000000000000000000"
+    },
+    {
+      "key": "restricted_entries",
+      "user": "restricted@example.test",
+      "capabilities": [
+        "edit_entries"
+      ],
+      "secret": "mst_FakeTestTokenRestrictedEntries000000000000000000"
+    },
+    {
+      "key": "locked",
+      "user": "locked@example.test",
+      "capabilities": [
+        "*"
+      ],
+      "secret": "mst_FakeTestTokenLocked00000000000000000000000000000"
+    },
+    {
+      "key": "stale",
+      "user": "admin@example.test",
+      "capabilities": [
+        "edit_pages"
+      ],
+      "secret": "mst_FakeTestTokenStale000000000000000000000000000000"
+    }
+  ]
 }

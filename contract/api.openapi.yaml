@@ -32,7 +32,7 @@ paths:
         "200": { $ref: "#/components/responses/Object" }
   /types:
     get:
-      summary: The types the caller may read.
+      summary: "The types the caller may read: nobody the public ones, a token all of them."
       responses:
         "401": { $ref: "#/components/responses/Refusal" }
         "200":
@@ -42,7 +42,6 @@ paths:
       parameters: [{ $ref: "#/components/parameters/Type" }]
       responses:
         "401": { $ref: "#/components/responses/Refusal" }
-        "403": { $ref: "#/components/responses/Refusal" }
         "422": { $ref: "#/components/responses/Refusal" }
         "200": { $ref: "#/components/responses/Object" }
         "404": { $ref: "#/components/responses/Refusal" }
@@ -75,7 +74,6 @@ paths:
         - { $ref: "#/components/parameters/Depth" }
       responses:
         "401": { $ref: "#/components/responses/Refusal" }
-        "403": { $ref: "#/components/responses/Refusal" }
         "404": { $ref: "#/components/responses/Refusal" }
         "200": { $ref: "#/components/responses/Object" }
         "422": { $ref: "#/components/responses/Refusal" }
@@ -98,7 +96,6 @@ paths:
         - { $ref: "#/components/parameters/Depth" }
       responses:
         "401": { $ref: "#/components/responses/Refusal" }
-        "403": { $ref: "#/components/responses/Refusal" }
         "422": { $ref: "#/components/responses/Refusal" }
         "200": { $ref: "#/components/responses/Object" }
         "404": { $ref: "#/components/responses/Refusal" }
@@ -201,7 +198,7 @@ paths:
         "404": { $ref: "#/components/responses/Refusal" }
 components:
   securitySchemes:
-    bearer: { type: http, scheme: bearer, description: "Token of the form mst_ plus 48 characters. No token reads as nobody." }
+    bearer: { type: http, scheme: bearer, description: "Token of the form mst_ plus 48 characters, stored as its SHA-384; no expiry. No token reads as nobody, who reads public types only; a token that is not stored is a 401 on every route. Any valid token reads every type; internal fields need edit_<plural> or edit_entries. See content-model.md, Access." }
   parameters:
     Type: { name: type, in: path, required: true, schema: { type: string } }
     Id: { name: id, in: path, required: true, schema: { type: integer } }
@@ -233,8 +230,9 @@ components:
           schema: { type: object }
     Refusal:
       description: >
-        Every refusal is JSON with a message. 401 (with WWW-Authenticate: Bearer) for nobody refused,
-        403 for a known caller refused, 404 for a missing type, entry or draft, 422 for a failed write
+        Every refusal is JSON with a message. 401 (with WWW-Authenticate: Bearer) for nobody refused
+        and for a bearer token that is not stored, 403 for a known caller refused (never on /, /types
+        or /entries reads), 404 for a missing type, entry or draft, 422 for a failed write
         or a bad query (a 422 from validation also carries errors).
       content:
         application/json:

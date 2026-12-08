@@ -19,15 +19,21 @@ export const expectRefusal = (answer: Answer, status: number, { messageIsWorded 
   if (messageIsWorded) expect(body.message).not.toBe('')
 }
 
-export const expectedPage = (handle: string, { sort = [] as string[], page = 1, perPage = DEFAULT_PER_PAGE, titleOrder = undefined as string[] | undefined, locale = defaultLocale } = {}) => {
+export const expectedPage = (handle: string, { sort = [] as string[], page = 1, perPage = DEFAULT_PER_PAGE, titleOrder = undefined as string[] | undefined, locale = defaultLocale, internal = false } = {}) => {
   const total = entriesOf(handle, locale).length
   return {
-    data: pageOf(sortedEntries(handle, sort, titleOrder, locale), page, perPage).map((entry) => payloadOf(handle, entry, locale)),
+    data: pageOf(sortedEntries(handle, sort, titleOrder, locale), page, perPage).map((entry) => payloadOf(handle, entry, locale, internal)),
     meta: { page, perPage, total, lastPage: Math.max(1, Math.ceil(total / perPage)) },
   }
 }
 
-export const listing = async (handle: string, query: string) => get(`/entries/${handle}${query}`)
+export const listing = async (handle: string, query: string, headers: Record<string, string> = {}) => get(`/entries/${handle}${query}`, headers)
+
+/* Nobody is told a token would help. */
+export const expectUnauthenticated = (answer: Answer) => {
+  expectRefusal(answer, 401)
+  expect(answer.wwwAuthenticate).toBe('Bearer')
+}
 
 export const expectListing = (answer: Answer, expected: ReturnType<typeof expectedPage>) => {
   expectJson(answer, 200)

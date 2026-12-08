@@ -1,0 +1,203 @@
+import { describe, expect, it } from 'vitest'
+import { bearer, get, type Answer } from './client.ts'
+import { MOST_PER_PAGE, expectedPage, expectJson, expectListing, expectRefusal, expectUnauthenticated, listing, titleOrderOf } from './expect.ts'
+import { descriptionOf, entriesOf, locales, normalizedDescription, payloadOf, publicTypes, secretOf, typeNamed, types, withoutIgnoredKeys, type Json, type Payload } from './seed.ts'
+
+const handles = types.map(({ handle }) => handle)
+const privateHandles = handles.filter((handle) => !typeNamed(handle).public)
+const typesWithInternals = types.filter((type) => type.fields.some((field) => field.internal)).map(({ handle }) => handle)
+const otherLocale = locales[1]!
+
+/* Per fixture token, the types whose internal fields it reads. Written out rather than derived,
+   so the rule in content-model.md is checked and not restated. */
+const internalsOf: Record<string, string[]> = {
+  admin: ['blog_post', 'memo'],
+  admin_reader: [],
+  admin_blog: ['blog_post'],
+  admin_entries: ['blog_post', 'memo'],
+  admin_other_verbs: [],
+  editor: ['blog_post', 'memo'],
+  editor_memos: ['memo'],
+  article_editor: [],
+  viewer: [],
+  viewer_overreach: [],
+  granted: ['memo'],
+  starred: [],
+  restricted: ['memo'],
+  restricted_entries: ['memo'],
+  locked: [],
+  stale: [],
+}
+const tokenKeys = Object.keys(internalsOf)
+const sees = (key: string, handle: string) => internalsOf[key]!.includes(handle)
+const as = (key: string) => bearer(secretOf(key))
+
+const expectPayload = (answer: Answer, handle: string, id: number, { locale = locales[0]!, internal = false } = {}) => {
+  expectJson(answer, 200)
+  expect(answer.wwwAuthenticate).toBeNull()
+  const entry = entriesOf(handle, locale).find((candidate) => candidate.id === id)!
+  expect(withoutIgnoredKeys(answer.body as Json)).toEqual(payloadOf(handle, entry, locale, internal))
+}
+
+it('has a seed with a private type and internal fields on a public and a private one', () => {
+  expect(privateHandles).not.toEqual([])
+  expect(typesWithInternals.map((handle) => typeNamed(handle).public).sort()).toEqual([false, true])
+})
+
+describe('nobody', () => {
+  it.each(privateHandles.flatMap((handle) => [`/types/${handle}`, `/entries/${handle}`, `/entries/${handle}/1`]))('is refused %s with 401', async (path) => {
+    expectUnauthenticated(await get(path))
+  })
+
+  it.each([
+    ['an id nothing has', 'memo/999'],
+    ['an entry not written in the locale', `memo/2?locale=${otherLocale}`],
+  ])('learns nothing from %s: 401 all the same', async (_name, path) => {
+    expectUnauthenticated(await get(`/entries/${path}`))
+  })
+
+  it.each(['sort=nope', 'sort=title,title', 'sort=secretCode', 'page=99'])('is refused a private listing with %s with 401', async (query) => {
+    expectUnauthenticated(await listing('memo', `?${query}`))
+  })
+
+  it.each(['/types/nope', '/entries/nope', '/entries/nope/1'])('is told %s is not there, with 404', async (path) => {
+    const answer = await get(path)
+    expectRefusal(answer, 404)
+    expect(answer.wwwAuthenticate).toBeNull()
+  })
+
+  it.each(typesWithInternals.filter((handle) => typeNamed(handle).public))('is handed %s without its internal fields', async (handle) => {
+    expectListing(await listing(handle, ''), expectedPage(handle))
+    for (const { id } of entriesOf(handle, otherLocale)) {
+      expectPayload(await get(`/entries/${handle}/${id}?locale=${otherLocale}`), handle, id, { locale: otherLocale })
+    }
+  })
+
+  /* Header schemes other than Bearer are some other layer's, a proxy's basic auth for one. */
+  it.each([
+    ['another scheme', `Basic ${secretOf('admin')}`],
+    ['the secret with no scheme', secretOf('admin')],
+  ])('is who sends %s', async (_name, authorization) => {
+    expectUnauthenticated(await get('/entries/memo/1', { Authorization: authorization }))
+    expectPayload(await get('/entries/blog_post/1', { Authorization: authorization }), 'blog_post', 1)
+  })
+
+  it.each([
+    ['the query string', `/entries/memo/1?token=${secretOf('admin')}`, {}],
+    ['access_token', `/entries/memo/1?access_token=${secretOf('admin')}`, {}],
+    ['a cookie', '/entries/memo/1', { Cookie: `token=${secretOf('admin')}` }],
+  ])('is who sends a token in %s', async (_name, path, headers) => {
+    expectUnauthenticated(await get(path, headers as Record<string, string>))
+  })
+})
+
+describe('a token that is not one', () => {
+  const secret = secretOf('admin')
+  const wrong: [string, string][] = [
+    ['unknown, as a revoked one is', `mst_${'0'.repeat(48)}`],
+    ['without the prefix', secret.slice(4)],
+    ['in another case', secret.toUpperCase()],
+    ['one character short', secret.slice(0, -1)],
+    ['one character long', `${secret}0`],
+    ['followed by a word', `${secret} x`],
+    ['an SQL wildcard', 'mst_%'],
+  ]
+
+  it.each(wrong)('is refused when %s', async (_name, value) => {
+    expectUnauthenticated(await get('/entries/blog_post/1', bearer(value)))
+  })
+
+  it.each([
+    '/', '/types', '/types/article', '/types/memo', '/types/nope', '/entries/article', '/entries/article/101', '/entries/article/999',
+    '/entries/nope', '/entries/memo?locale=de', '/entries/article?perPage=0', '/entries/article?page=abc', '/entries/article?sort=nope',
+  ])('is refused %s with 401, before anything else about the request', async (path) => {
+    expectUnauthenticated(await get(path, bearer('mst_nope')))
+  })
+
+  it('does not come before routing: a path that is no route stays a 404, bad UTF-8 a 400', async () => {
+    expectRefusal(await get('/entries/article/abc', bearer('mst_nope')), 404, { messageIsWorded: false })
+    expectRefusal(await get('/entries/%ff', bearer('mst_nope')), 400, { messageIsWorded: false })
+  })
+})
+
+describe('a token', () => {
+  it.each(['Bearer', 'bearer', 'BEARER'])('is read under the scheme %s', async (scheme) => {
+    expectPayload(await get('/entries/memo/1', { Authorization: `${scheme} ${secretOf('viewer')}` }), 'memo', 1)
+  })
+
+  it.each(tokenKeys)('%s reads every type, with the internal fields it may', async (key) => {
+    for (const handle of handles) {
+      const internal = sees(key, handle)
+      expectListing(await listing(handle, `?perPage=${MOST_PER_PAGE}`, as(key)), expectedPage(handle, { perPage: MOST_PER_PAGE, internal }))
+    }
+    expectPayload(await get('/entries/blog_post/1', as(key)), 'blog_post', 1, { internal: sees(key, 'blog_post') })
+    expectPayload(await get('/entries/memo/2', as(key)), 'memo', 2, { internal: sees(key, 'memo') })
+  })
+
+  it.each(tokenKeys)('%s is described every type, as it reads it', async (key) => {
+    const listed = await get('/types', as(key))
+    expectJson(listed, 200)
+    const expected = handles.map((handle) => normalizedDescription(descriptionOf(handle, sees(key, handle))))
+    expect(withoutIgnoredKeys((listed.body as { data: Payload[] }).data).map(normalizedDescription)).toEqual(expected)
+    for (const [index, handle] of handles.entries()) {
+      const answer = await get(`/types/${handle}`, as(key))
+      expectJson(answer, 200)
+      expect(normalizedDescription(withoutIgnoredKeys(answer.body) as Payload)).toEqual(expected[index])
+    }
+  })
+
+  it('reads a private type by locale, with 404 and not 401 for what is not there', async () => {
+    expectListing(await listing('memo', `?locale=${otherLocale}`, as('viewer')), expectedPage('memo', { locale: otherLocale }))
+    for (const path of [`memo/2?locale=${otherLocale}`, 'memo/999']) {
+      expectRefusal(await get(`/entries/${path}`, as('viewer')), 404)
+    }
+    expectRefusal(await get('/types/nope', as('viewer')), 404)
+    expectRefusal(await listing('memo', '?locale=de', as('viewer')), 422)
+  })
+
+  it.each(['/', ...publicTypes.map(({ handle }) => `/types/${handle}`)])('with no capability reads %s as nobody does', async (path) => {
+    const answer = await get(path, as('viewer'))
+    expectJson(answer, 200)
+    expect(answer.body).toEqual((await get(path)).body)
+  })
+})
+
+describe('sort by an internal field', () => {
+  const sorts: [string, string, string[]][] = [
+    ['admin', 'blog_post', ['budget']],
+    ['admin_blog', 'blog_post', ['-budget']],
+    ['admin_entries', 'blog_post', ['editorNote']],
+    ['editor', 'blog_post', ['-editorNote', 'budget']],
+    ['editor_memos', 'memo', ['secretCode']],
+    ['granted', 'memo', ['-secretCode']],
+  ]
+
+  it.each(sorts)('is allowed to %s on %s by %s', async (key, handle, sort) => {
+    const answer = await listing(handle, `?sort=${sort.join(',')}`, as(key))
+    expectListing(answer, expectedPage(handle, { sort, internal: true }))
+  })
+
+  const messageFor = async (handle: string, key: string, headers: Record<string, string>) => {
+    const answer = await listing(handle, `?sort=${key}`, headers)
+    expectRefusal(answer, 422)
+    return (answer.body as { message: string }).message.replaceAll(key.replace(/^-/, ''), '?')
+  }
+
+  it.each([
+    ['nobody', 'blog_post', 'budget', {}],
+    ['nobody, descending', 'blog_post', '-editorNote', {}],
+    ['a token with no capability', 'blog_post', 'budget', as('viewer')],
+    ['a token for another verb', 'blog_post', 'editorNote', as('admin_other_verbs')],
+    ['a token for another type', 'blog_post', 'budget', as('editor_memos')],
+    ['an account denied it', 'blog_post', 'budget', as('restricted')],
+    ['a token with no capability, private type', 'memo', 'secretCode', as('viewer')],
+  ])('is refused to %s as a field there is none of', async (_name, handle, key, headers) => {
+    const unknown = key.startsWith('-') ? '-nothingHere' : 'nothingHere'
+    expect(await messageFor(handle, key, headers as Record<string, string>)).toBe(await messageFor(handle, unknown, headers as Record<string, string>))
+  })
+
+  it('leaves the other keys of the type sortable without it', async () => {
+    const titleOrder = await titleOrderOf('blog_post')
+    expectListing(await listing('blog_post', '?sort=title'), expectedPage('blog_post', { sort: ['title'], titleOrder }))
+  })
+})
