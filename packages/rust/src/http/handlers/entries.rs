@@ -5,11 +5,13 @@ use serde_json::{Value, json};
 
 use crate::access::caller::Caller;
 use crate::config::content::Content;
+use crate::content::filter::parse_where;
 use crate::content::listing::{Pagination, parse_sort};
 use crate::content::locale::requested_locale;
 use crate::content::payload::entry_payload;
 use crate::content::refusal::Refusal;
 use crate::content::{declared_type, store};
+use crate::http::where_parameter::where_parameter;
 
 #[laravel::query]
 pub struct ListingParameters {
@@ -31,13 +33,15 @@ pub async fn index(
     caller: Caller,
     Query(parameters): Query<ListingParameters>,
     content: Section<Content>,
+    request: Request,
 ) -> laravel::Result<Json<Value>> {
     let readable = caller.read(declared_type(&handle)?)?;
     let pagination = Pagination::parse(parameters.page.as_deref(), parameters.per_page.as_deref())?;
     let locale = requested_locale(parameters.locale.as_deref(), &content.locales)?;
+    let filters = parse_where(where_parameter(request.uri().query())?.as_deref(), readable)?;
     let sort = parse_sort(parameters.sort.as_deref(), readable)?;
 
-    let page = store::page_of(readable, locale, &sort, pagination).await?;
+    let page = store::page_of(readable, locale, &filters, &sort, pagination).await?;
     let payloads: Vec<Value> = page
         .entries
         .into_iter()

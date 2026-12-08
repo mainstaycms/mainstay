@@ -1,8 +1,8 @@
 # Mainstay for Rust
 
-Slices 1, 2b and 3 of Mainstay as a native app on [Laravel for Rust](https://laravel.com/rust/docs): the
-read-only content API of `contract/` (types, entries, listing with sort and pagination, content locales, API tokens
-and read permissions), stored in
+Slices 1, 2b, 3 and 4 of Mainstay as a native app on [Laravel for Rust](https://laravel.com/rust/docs): the
+read-only content API of `contract/` (types, entries, listing with filtering, sort and pagination, content locales,
+API tokens and read permissions), stored in
 PostgreSQL, MySQL or SQLite. The contract is in `../../contract`; this app passes its black-box
 suite.
 
@@ -40,6 +40,21 @@ laravel mainstay:token you@example.com "CI build" --capability=edit_blog_posts
 The secret is printed once, as the only line of standard output; only its SHA-384 is stored. A token
 does not expire: delete its row in `mainstay_tokens` to revoke it. Roles and accounts live in
 `mainstay_roles` and `mainstay_users`; this slice has no command that creates them.
+
+## Filtering
+
+`GET /entries/{type}?where={"status":"live","views":{">":10}}` lists the entries that meet every
+condition; the operators and what each value means are in `../../contract/content-model.md`
+("Where"). A key is `id`, `createdAt`, `updatedAt` or a field the caller may see, and a value has
+that key's JSON type. Anything else is a 422, as are a member named twice in one object,
+`where[..]` and `where` given twice. The limits:
+
+- `where` is at most 16384 bytes once URL-decoded and trimmed, and holds at most 100 conditions (one
+  operator on one key) and 1000 values (single values and list elements, nulls included).
+- A whole number on an integer field or `id` is within the signed 64-bit range, however it is written.
+- A string compared with a text holds no NUL, unless it is blank.
+- Dates are `YYYY-MM-DD` or an RFC 3339 date-time with upper-case `T` and `Z`, without leap seconds,
+  from the year 1000 on.
 
 ## Locales
 

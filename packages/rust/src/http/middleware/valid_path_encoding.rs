@@ -15,7 +15,7 @@ fn decodes_to_utf8(path: &str) -> bool {
     std::str::from_utf8(&percent_decoded(path)).is_ok()
 }
 
-fn percent_decoded(path: &str) -> Vec<u8> {
+pub(crate) fn percent_decoded(path: &str) -> Vec<u8> {
     let bytes = path.as_bytes();
     let mut decoded = Vec::with_capacity(bytes.len());
     let mut position = 0;

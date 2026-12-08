@@ -1,4 +1,4 @@
-use super::field::Field;
+use super::column::ListingColumn;
 use super::readable::Readable;
 use super::refusal::Refusal;
 
@@ -62,16 +62,8 @@ fn whole_number(name: &str, raw: Option<&str>) -> Result<Option<i64>, Refusal> {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub enum SortColumn {
-    Id,
-    CreatedAt,
-    UpdatedAt,
-    Field(Field),
-}
-
-#[derive(Clone, Debug, PartialEq)]
 pub struct SortKey {
-    pub column: SortColumn,
+    pub column: ListingColumn,
     pub is_descending: bool,
 }
 
@@ -91,7 +83,7 @@ pub fn parse_sort(raw: Option<&str>, readable: Readable) -> Result<Vec<SortKey>,
             None => (item, false),
         };
 
-        let column = sortable_column(name, readable)
+        let column = ListingColumn::named(name, readable)
             .ok_or_else(|| Refusal::unprocessable(format!("cannot sort by `{name}`")))?;
 
         if keys.iter().any(|(taken, _)| taken == name) {
@@ -103,9 +95,9 @@ pub fn parse_sort(raw: Option<&str>, readable: Readable) -> Result<Vec<SortKey>,
 
     let mut keys: Vec<SortKey> = keys.into_iter().map(|(_, key)| key).collect();
 
-    if !keys.iter().any(|key| key.column == SortColumn::Id) {
+    if !keys.iter().any(|key| key.column == ListingColumn::Id) {
         keys.push(SortKey {
-            column: SortColumn::Id,
+            column: ListingColumn::Id,
             is_descending: false,
         });
     }
@@ -113,22 +105,11 @@ pub fn parse_sort(raw: Option<&str>, readable: Readable) -> Result<Vec<SortKey>,
     Ok(keys)
 }
 
-fn sortable_column(name: &str, readable: Readable) -> Option<SortColumn> {
-    match name {
-        "id" => Some(SortColumn::Id),
-        "createdAt" => Some(SortColumn::CreatedAt),
-        "updatedAt" => Some(SortColumn::UpdatedAt),
-        _ => readable
-            .fields()
-            .find(|field| field.name == name)
-            .map(SortColumn::Field),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::content::content_type::ContentType;
+    use crate::content::field::Field;
 
     fn article() -> ContentType {
         ContentType::new("article", "Article", "articles")
@@ -145,10 +126,10 @@ mod tests {
             .into_iter()
             .map(|key| {
                 let name = match key.column {
-                    SortColumn::Id => "id".to_owned(),
-                    SortColumn::CreatedAt => "createdAt".to_owned(),
-                    SortColumn::UpdatedAt => "updatedAt".to_owned(),
-                    SortColumn::Field(field) => field.name.to_owned(),
+                    ListingColumn::Id => "id".to_owned(),
+                    ListingColumn::CreatedAt => "createdAt".to_owned(),
+                    ListingColumn::UpdatedAt => "updatedAt".to_owned(),
+                    ListingColumn::Field(field) => field.name.to_owned(),
                 };
                 (name, key.is_descending)
             })

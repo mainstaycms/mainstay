@@ -1,11 +1,12 @@
-use laravel::db::{self, AnyRow, Builder, Order, col, expr};
+use laravel::db::{self, AnyRow, Builder, Condition, Order, col, expr};
 use laravel::time::Timestamp;
 use laravel::time::civil::Date;
 use serde_json::{Map, Value, json};
 
 use super::content_type::ContentType;
 use super::field::{Field, FieldKind};
-use super::listing::{Pagination, SortColumn, SortKey};
+use super::filter::{Comparison, Filter, Test};
+use super::listing::{Pagination, SortKey};
 use super::readable::Readable;
 use super::table::column_name;
 
@@ -25,15 +26,22 @@ pub struct EntryPage {
 pub async fn page_of(
     readable: Readable<'_>,
     locale: &str,
+    filters: &[Filter],
     sort: &[SortKey],
     pagination: Pagination,
 ) -> laravel::Result<EntryPage> {
     let content_type = readable.content_type;
-    let total = entries_of(content_type, locale).count().await?;
+    let matching = db::all(filters.iter().map(|filter| condition(content_type, filter)));
+    let total = entries_of(content_type, locale)
+        .filter(matching.clone())
+        .count()
+        .await?;
     let entries = sort
         .iter()
         .flat_map(|key| orderings(content_type, key))
-        .fold(selected(readable, locale), |query, order| query.order_by(order))
+        .fold(selected(readable, locale).filter(matching), |query, order| {
+            query.order_by(order)
+        })
         .offset(pagination.offset())
         .limit(pagination.per_page)
         .into_query()
@@ -106,23 +114,46 @@ fn value(field: Field, row: &AnyRow) -> laravel::Result<Value> {
     })
 }
 
+/// The condition one filter stands for. SQL itself leaves null out of every comparison.
+fn condition(content_type: &ContentType, filter: &Filter) -> Condition {
+    let column = col(filter.column.qualified(content_type));
+
+    match &filter.test {
+        Test::Compare(comparison, value) => {
+            let value = value.clone();
+
+            match comparison {
+                Comparison::Equal => column.eq(value),
+                Comparison::NotEqual => column.ne(value),
+                Comparison::Less => column.lt(value),
+                Comparison::LessOrEqual => column.le(value),
+                Comparison::Greater => column.gt(value),
+                Comparison::GreaterOrEqual => column.ge(value),
+            }
+        }
+        Test::IsNull => column.is_null(),
+        Test::IsNotNull => column.is_not_null(),
+        Test::In { values, or_null } => {
+            let or_null = or_null.then(|| column.clone().is_null());
+
+            db::any([Some(column.is_in(values.clone())), or_null])
+        }
+        // An empty `not in` holds for null too, hence the second condition.
+        Test::NotIn(values) => column.clone().is_not_in(values.clone()) & column.is_not_null(),
+    }
+}
+
 /// The orderings one sort key stands for, in the order they apply. Text names no collation: the
 /// contract leaves its order to the database.
 fn orderings(content_type: &ContentType, key: &SortKey) -> Vec<Order> {
-    let main = content_type.main_table();
-    let (column, can_be_absent) = match key.column {
-        SortColumn::Id => (format!("{main}.id"), false),
-        SortColumn::CreatedAt => (format!("{main}.created_at"), false),
-        SortColumn::UpdatedAt => (format!("{main}.updated_at"), false),
-        SortColumn::Field(field) => (content_type.qualified(field), !field.is_required),
-    };
+    let column = key.column.qualified(content_type);
     let directed = if key.is_descending {
         col(&column).desc()
     } else {
         col(&column).asc()
     };
 
-    if !can_be_absent {
+    if !key.column.is_nullable() {
         return vec![directed];
     }
 
