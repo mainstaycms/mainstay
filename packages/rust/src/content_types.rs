@@ -39,6 +39,7 @@ pub fn declare() -> Vec<ContentType> {
             Field::text("code").max(8),
             Field::text("caption").optional().localized(),
             Field::textarea("notes").optional().localized(),
+            Field::text("motto").optional().localized().default("hello"),
             Field::integer("quantity").min(1).max(10),
             Field::integer("rank").optional(),
             Field::number("score").optional().min(-1.5).max(99.5),

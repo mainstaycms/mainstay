@@ -7,9 +7,11 @@ use serde_json::{Value, json};
 
 use crate::access::caller::Caller;
 use crate::config::content::Content;
+use crate::content::content_type::ContentType;
 use crate::content::filter::parse_where;
 use crate::content::listing::{Pagination, parse_sort};
 use crate::content::locale::requested_locale;
+use crate::content::owner::Owner;
 use crate::content::payload::entry_payload;
 use crate::content::refusal::Refusal;
 use crate::content::submission::Submission;
@@ -88,18 +90,82 @@ pub async fn store(
     content: Section<Content>,
     body: Body,
 ) -> laravel::Result<(StatusCode, Json<Value>)> {
-    let readable = caller.create(declared_type(&handle)?)?;
+    let creator = caller.create(declared_type(&handle)?)?;
+    let readable = creator.readable;
     let bytes = json_body(&headers, body).await?;
     let submission = Submission::parse(&bytes)?;
     let locale = requested_locale(submission.locale.as_deref(), &content.locales)?;
     let values = submission.values_for(readable.content_type)?;
 
-    let entry = store::create(readable, locale, &values).await?;
+    let entry = store::create(readable, locale, &values, creator.account_id).await?;
 
     Ok((
         StatusCode::CREATED,
         Json(entry_payload(entry, readable.content_type, locale)),
     ))
+}
+
+/// What the contract orders: the type, then the entry, then an update that names no locale needing
+/// the entry written in the default one, then who may update, and only then the rest of the body.
+/// The body is read early only for an entry not written in the default locale, to see whether it
+/// names a locale; one that cannot be read names none, so it is that 404.
+pub async fn update(
+    Params((handle, id)): Params<(String, EntryId)>,
+    caller: Caller,
+    headers: HeaderMap,
+    content: Section<Content>,
+    body: Body,
+) -> laravel::Result<Json<Value>> {
+    let content_type = declared_type(&handle)?;
+    caller.read(content_type)?;
+    let (entry_id, owner) = find_owner(content_type, id).await?;
+
+    let default_locale = requested_locale(None, &content.locales)?;
+    let is_written_by_default = store::is_written_in(content_type, entry_id, default_locale).await?;
+    let (read, unread) = if is_written_by_default {
+        (None, Some(body))
+    } else {
+        (Some(json_body(&headers, body).await), None)
+    };
+
+    if matches!(&read, Some(read) if !read.as_ref().is_ok_and(|bytes| Submission::names_locale(bytes))) {
+        return Err(Refusal::not_found(format!("there is no such {handle} in `{default_locale}`")).into());
+    }
+
+    let readable = caller.update(content_type, owner)?;
+    let bytes = match read {
+        Some(read) => read?,
+        None => json_body(&headers, unread.expect("a body not read yet")).await?,
+    };
+    let submission = Submission::parse(&bytes)?;
+    let locale = requested_locale(submission.locale.as_deref(), &content.locales)?;
+    let is_written = store::is_written_in(content_type, entry_id, locale).await?;
+    let change = submission.change_for(content_type, !is_written)?;
+    let entry = store::update(readable, locale, entry_id, &change).await?;
+
+    Ok(Json(entry_payload(entry, content_type, locale)))
+}
+
+/// No body is read, and no query parameter looked at.
+pub async fn destroy(Params((handle, id)): Params<(String, EntryId)>, caller: Caller) -> laravel::Result<StatusCode> {
+    let content_type = declared_type(&handle)?;
+    caller.read(content_type)?;
+    let (entry_id, owner) = find_owner(content_type, id).await?;
+    caller.delete(content_type, owner)?;
+
+    store::trash(content_type, entry_id).await?;
+
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// The entry's id and who made it, or the `404` of an entry that is not there, trashed or not
+/// of this type.
+async fn find_owner(content_type: &ContentType, id: EntryId) -> laravel::Result<(i64, Owner)> {
+    let missing = || Refusal::not_found(format!("there is no such {}", content_type.handle));
+    let entry_id = id.0.ok_or_else(missing)?;
+    let owner = store::owner_of(content_type, entry_id).await?.ok_or_else(missing)?;
+
+    Ok((entry_id, owner))
 }
 
 /// The `{id}` of a path. Anything but plain digits is no route, so it is a `404` before the caller

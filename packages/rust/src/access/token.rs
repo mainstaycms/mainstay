@@ -6,6 +6,7 @@ use sha2::{Digest, Sha384};
 use super::capability::{self, Account, EVERYTHING};
 use super::{ROLES_TABLE, TOKENS_TABLE, USERS_TABLE};
 use crate::content::content_type::ContentType;
+use crate::content::owner::Owner;
 
 const SECRET_PREFIX: &str = "mst_";
 const SECRET_RANDOM_LENGTH: usize = 48;
@@ -13,6 +14,7 @@ const LONGEST_NAME: usize = 255;
 
 /// What a stored token allows: its account as it is now, limited to the token's capabilities.
 pub struct Grant {
+    pub account_id: i64,
     account: Account,
     limit: Vec<String>,
 }
@@ -24,6 +26,16 @@ impl Grant {
 
     pub fn may_create(&self, content_type: &ContentType) -> bool {
         self.account.may_create(&self.limit, content_type)
+    }
+
+    pub fn may_update(&self, content_type: &ContentType, owner: Owner) -> bool {
+        self.account
+            .may_update(&self.limit, content_type, owner.is_account(self.account_id))
+    }
+
+    pub fn may_delete(&self, content_type: &ContentType, owner: Owner) -> bool {
+        self.account
+            .may_delete(&self.limit, content_type, owner.is_account(self.account_id))
     }
 }
 
@@ -46,6 +58,7 @@ pub async fn find(secret: &[u8]) -> laravel::Result<Option<Grant>> {
         .join(ROLES_TABLE, col("mainstay_roles.id").eq(col("mainstay_users.role_id")))
         .filter(col("mainstay_tokens.token").eq(hash(secret)))
         .select([
+            "mainstay_users.id as account_id",
             "mainstay_tokens.capabilities as token_capabilities",
             "mainstay_roles.capabilities as role_capabilities",
             "mainstay_users.grants",
@@ -60,6 +73,7 @@ pub async fn find(secret: &[u8]) -> laravel::Result<Option<Grant>> {
     let names = |column| row.try_get::<Json<Vec<String>>>(column).map(|json| json.0);
 
     Ok(Some(Grant {
+        account_id: row.try_get("account_id")?,
         account: Account {
             role: names("role_capabilities")?,
             grants: names("grants")?,

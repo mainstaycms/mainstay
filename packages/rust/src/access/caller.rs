@@ -4,16 +4,23 @@ use laravel::axum::http::request::Parts;
 
 use super::token::{self, Grant};
 use crate::content::content_type::ContentType;
+use crate::content::owner::Owner;
 use crate::content::readable::Readable;
 use crate::content::refusal::Refusal;
 
 const SCHEME: &[u8] = b"bearer";
 
 /// Who sent the request. Every API handler takes one, so a token that is not stored is refused on
-/// every route, and entries can only be read or created through the [`Readable`] it hands out.
+/// every route, and entries can only be read, created, updated or trashed through what it hands out.
 pub enum Caller {
     Nobody,
     Token(Grant),
+}
+
+/// A caller who may create, with the account the entry is made for.
+pub struct Creator<'a> {
+    pub readable: Readable<'a>,
+    pub account_id: i64,
 }
 
 impl Caller {
@@ -26,16 +33,43 @@ impl Caller {
     /// The type as its creator reads it, internal fields and all, since creating takes the `edit`
     /// that shows them: a `401` for nobody, public type or not, and a `403` for a token that may
     /// not.
-    pub fn create<'a>(&self, content_type: &'a ContentType) -> laravel::Result<Readable<'a>> {
-        let Self::Token(grant) = self else {
-            return Err(Refusal::unauthenticated("this needs an API token"));
-        };
+    pub fn create<'a>(&self, content_type: &'a ContentType) -> laravel::Result<Creator<'a>> {
+        let grant = self.signed_in()?;
 
         if !grant.may_create(content_type) {
             return Err(Refusal::forbidden("this token may not create entries of this type").into());
         }
 
+        Ok(Creator {
+            readable: Readable::new(content_type, true),
+            account_id: grant.account_id,
+        })
+    }
+
+    /// The type as the one who updates reads it, as for a create: a `401` for nobody and a `403` for
+    /// a token that may not update an entry of this owner.
+    pub fn update<'a>(&self, content_type: &'a ContentType, owner: Owner) -> laravel::Result<Readable<'a>> {
+        if !self.signed_in()?.may_update(content_type, owner) {
+            return Err(Refusal::forbidden("this token may not update this entry").into());
+        }
+
         Ok(Readable::new(content_type, true))
+    }
+
+    /// A `401` for nobody and a `403` for a token that may not trash an entry of this owner.
+    pub fn delete(&self, content_type: &ContentType, owner: Owner) -> laravel::Result<()> {
+        if !self.signed_in()?.may_delete(content_type, owner) {
+            return Err(Refusal::forbidden("this token may not delete this entry").into());
+        }
+
+        Ok(())
+    }
+
+    fn signed_in(&self) -> laravel::Result<&Grant> {
+        match self {
+            Self::Nobody => Err(Refusal::unauthenticated("this needs an API token")),
+            Self::Token(grant) => Ok(grant),
+        }
     }
 
     /// As [`Caller::read`], `None` for a type the caller is not to be listed.

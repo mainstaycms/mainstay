@@ -3,36 +3,18 @@
 
 use std::collections::HashSet;
 
-use laravel::config::Env;
 use laravel::db;
 use laravel::task;
 use laravel::testing::prelude::*;
+
+mod committed;
+
+use committed::app_on_a_database_of_its_own;
 
 const SCRAPS: &str = "/api/mainstay/entries/scrap";
 const ADMIN: &str = "mst_FakeTestTokenAdmin000000000000000000000000000000";
 const CREATES: usize = 40;
 const AT_ONCE: usize = 8;
-
-fn scratch_database_url() -> String {
-    let url: String = Env::from_process().get("DATABASE_URL").expect("DATABASE_URL");
-
-    if url.starts_with("sqlite:") {
-        return format!("sqlite://{}/committed.sqlite?mode=rwc", env!("CARGO_TARGET_TMPDIR"));
-    }
-
-    let (address, options) = url.split_once('?').unwrap_or((&url, ""));
-    let (server, name) = address.rsplit_once('/').expect("a database name");
-
-    format!("{server}/{name}_committed?{options}")
-}
-
-fn app_on_a_database_of_its_own() -> Application {
-    app::configure()
-        .for_testing(env!("CARGO_MANIFEST_DIR"))
-        .with_envs([("APP_ENV", "testing"), ("CACHE_STORE", "memory")])
-        .with_env("DATABASE_URL", scratch_database_url())
-        .create()
-}
 
 #[laravel::test(app = app_on_a_database_of_its_own)]
 async fn creates_commit_whole_or_not_at_all(app: Application) -> laravel::Result<()> {

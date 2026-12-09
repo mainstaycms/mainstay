@@ -9,10 +9,17 @@ use laravel::prelude::*;
 use super::content_type::ContentType;
 use super::field::{Field, FieldKind};
 
+/// The account that created the entry; null for a seeded one, which is nobody's own.
+pub const OWNER_COLUMN: &str = "owner_id";
+/// When the entry was trashed. A trashed row stays, so its id is never given to another entry.
+pub const TRASHED_COLUMN: &str = "deleted_at";
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ColumnKind {
     Id,
     ParentId,
+    /// The account that made a row: no constraint, so a seeded row can have none.
+    AccountId,
     String,
     Text,
     BigInteger,
@@ -35,6 +42,13 @@ impl Column {
             name: name.to_owned(),
             kind,
             is_nullable: false,
+        }
+    }
+
+    fn optional(name: &str, kind: ColumnKind) -> Self {
+        Self {
+            is_nullable: true,
+            ..Self::required(name, kind)
         }
     }
 
@@ -66,7 +80,7 @@ impl Column {
         let name = self.name.as_str();
         let definition = match self.kind {
             ColumnKind::Id => table.id(),
-            ColumnKind::ParentId => table.foreign_id(name),
+            ColumnKind::ParentId | ColumnKind::AccountId => table.foreign_id(name),
             ColumnKind::String => table.string(name),
             ColumnKind::Text => table.long_text(name),
             ColumnKind::BigInteger => table.big_integer(name),
@@ -113,6 +127,8 @@ impl ContentType {
         main.extend(columns_of(false));
         main.push(Column::required("created_at", ColumnKind::Timestamp));
         main.push(Column::required("updated_at", ColumnKind::Timestamp));
+        main.push(Column::optional(OWNER_COLUMN, ColumnKind::AccountId));
+        main.push(Column::optional(TRASHED_COLUMN, ColumnKind::Timestamp));
 
         let mut locales = vec![
             Column::required("id", ColumnKind::Id),
@@ -173,7 +189,17 @@ mod tests {
         };
         let [main, locales] = post.tables();
 
-        assert_eq!(names(&main), ["id", "published_on", "created_at", "updated_at"]);
+        assert_eq!(
+            names(&main),
+            [
+                "id",
+                "published_on",
+                "created_at",
+                "updated_at",
+                "owner_id",
+                "deleted_at"
+            ]
+        );
         assert_eq!(names(&locales), ["id", "parent_id", "locale", "title", "summary"]);
         assert_eq!(locales.name, "post_locales");
     }

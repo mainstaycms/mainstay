@@ -1,8 +1,8 @@
 # Mainstay for Rust
 
-Slices 1, 2b, 3, 4 and 5 of Mainstay as a native app on [Laravel for Rust](https://laravel.com/rust/docs): the
+Slices 1, 2b, 3, 4, 5 and 6 of Mainstay as a native app on [Laravel for Rust](https://laravel.com/rust/docs): the
 content API of `contract/` (types, entries, listing with filtering, sort and pagination, content locales,
-API tokens and permissions, creating entries), stored in
+API tokens and permissions, creating, updating, translating and trashing entries), stored in
 PostgreSQL, MySQL or SQLite. The contract is in `../../contract`; this app passes its black-box
 suite.
 
@@ -76,6 +76,26 @@ one transaction. The rules are in `../../contract/content-model.md` ("Create"). 
 - A textarea has no limit of its own beyond the body's.
 - Form method spoofing (`_method`, `X-HTTP-Method-Override`) is off.
 
+## Updating and trashing
+
+`PATCH /entries/{type}/{id}` with `{"data":{...},"locale":"nl"}` writes only the fields given, live at
+once, and answers the entry. A locale the entry is not written in is added as a translation, its
+localized fields left out taking their defaults. `DELETE /entries/{type}/{id}` trashes the entry in every
+locale and answers `204`. The rules are in `../../contract/content-model.md` ("Update", "Delete"). Of this app:
+
+- Who may is decided from the token and the entry's owner before the body is read: an update needs
+  `edit`, `edit_published` and `publish` of the type, a delete `delete`, each also as `edit_others` or
+  `delete_others` where the entry was made by another account. An entry stores its owner (`owner_id`,
+  the account that created it; none for a seeded one) and, once trashed, `deleted_at`. A trashed row stays,
+  so its id is never given to another entry.
+- An update with no `locale` of an entry not written in the default locale is a 404 before the caller is
+  judged, as the contract orders: for such an entry the body is read ahead of that, for its `locale` alone,
+  and one that cannot be read names none.
+- An id past 64 bits is a 404. A body is at most 1 MiB (`413`) on a PATCH; a delete reads none.
+- Racing writes to one entry take turns on its row, so each of several updates of different fields
+  is kept, a translation added at once is written once, and an update never revives a trashed entry.
+  Writes are run again after a deadlock or a busy SQLite, three times in all.
+
 ## Locales
 
 The content locales are `en`, the default, and `nl`; `MAINSTAY_LOCALES=en,nl` changes them, the
@@ -88,6 +108,8 @@ written in.
 As in the PHP package, each type has two tables: one named by its handle (`id`, the shared fields,
 `created_at`, `updated_at`) and `<handle>_locales` (`parent_id`, `locale`, the localized fields;
 unique on `parent_id` + `locale`). Columns are the snake_case of the field names. Fields are not indexed; add indexes when a type grows large enough to need them.
+
+`mainstay:sync` also gives a table made before slice 6 its nullable `owner_id` and `deleted_at`.
 
 `db:seed` writes the seed's own ids and moves PostgreSQL's sequences past them. Rows imported with
 their ids by other means need the same, or a later create collides with one.
@@ -123,9 +145,11 @@ mysql://root@127.0.0.1/mainstay
 sqlite://storage/app/database.sqlite?mode=rwc
 ```
 
-On SQLite, add `&journal_mode=wal&synchronous=normal` where entries are written. With the defaults
-reads block writes, and a create that waits past the busy timeout (5 seconds) under many writes at
-once is a `500` that wrote nothing.
+On SQLite, add `&journal_mode=wal&synchronous=normal` where entries are written, and `&busy_timeout=<ms>`
+to wait longer than the default 5 seconds. Writes take SQLite's one write lock with their first
+statement and wait for it up to the busy timeout, and are run again after that; with the defaults reads
+block writes, and a write that still waits past the timeout under very many writers is a `500` that wrote
+nothing.
 
 `db:seed` replaces every entry, role, account and token with those of `MAINSTAY_SEED_FILE` (default
 `../../contract/fixtures/seed.json`). That file's token secrets are public, so never seed a real

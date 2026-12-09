@@ -235,3 +235,31 @@ async fn a_column_no_longer_declared_is_kept(_app: Application) -> laravel::Resu
 
     Ok(())
 }
+
+#[laravel::test]
+async fn a_table_made_before_owners_and_the_trash_is_given_both_columns(_app: Application) -> laravel::Result<()> {
+    forget("probe_older").await?;
+    sync(&[probe("probe_older", [])]).await?;
+    insert_row("probe_older").await?;
+    let connection = db::default_connection()?;
+
+    for column in ["owner_id", "deleted_at"] {
+        connection
+            .schema()
+            .alter("probe_older", |table| {
+                table.drop_column(column);
+            })
+            .await?;
+    }
+
+    assert_eq!(
+        sync(&[probe("probe_older", [])]).await?,
+        [
+            "added column probe_older.owner_id",
+            "added column probe_older.deleted_at"
+        ]
+    );
+    assert!(sync(&[probe("probe_older", [])]).await?.is_empty());
+
+    Ok(())
+}

@@ -3,13 +3,20 @@ use laravel::time::Timestamp;
 use laravel::time::civil::Date;
 use serde_json::{Map, Value, json};
 
+use super::change::Change;
 use super::content_type::ContentType;
 use super::field::{Field, FieldKind};
 use super::filter::{Comparison, Filter, Test};
 use super::listing::{Pagination, SortKey};
+use super::owner::Owner;
 use super::readable::Readable;
+use super::refusal::Refusal;
 use super::seed::column_value;
-use super::table::column_name;
+use super::table::{OWNER_COLUMN, TRASHED_COLUMN, column_name};
+
+/// How often a write is run again where the database cancels it for a deadlock or a lock it could
+/// not wait for.
+const WRITE_ATTEMPTS: u32 = 3;
 
 pub struct Entry {
     pub id: i64,
@@ -68,24 +75,160 @@ pub async fn find(readable: Readable<'_>, locale: &str, id: i64) -> laravel::Res
         .transpose()
 }
 
-/// Writes a new entry in one locale and answers it as stored, or writes nothing at all. `values`
-/// holds the fields by name, as [`super::submission`] leaves them.
-pub async fn create(readable: Readable<'_>, locale: &str, values: &Map<String, Value>) -> laravel::Result<Entry> {
+/// Writes a new entry in one locale, made by the account, and answers it as stored, or writes nothing
+/// at all. `values` holds the fields by name, as [`super::submission`] leaves them.
+pub async fn create(
+    readable: Readable<'_>,
+    locale: &str,
+    values: &Map<String, Value>,
+    account_id: i64,
+) -> laravel::Result<Entry> {
     let content_type = readable.content_type;
-    let now = Timestamp::from_second(laravel::now().timestamp().as_second())?;
+    let now = now()?;
 
-    db::transaction(async |_| {
-        let stamped = Values::new().set("created_at", now).set("updated_at", now);
-        let main = with_fields(stamped, content_type, false, values)?;
-        let id = db::table(content_type.main_table()).insert_get_id(main, "id").await?;
+    db::default_connection()?
+        .transaction_with_attempts(WRITE_ATTEMPTS, async |_| {
+            let stamped = Values::new()
+                .set("created_at", now)
+                .set("updated_at", now)
+                .set(OWNER_COLUMN, account_id);
+            let main = with_fields(stamped, content_type, false, values)?;
+            let id = db::table(content_type.main_table()).insert_get_id(main, "id").await?;
 
-        insert_translation(content_type, id, locale, values).await?;
+            insert_translation(content_type, id, locale, values).await?;
 
-        find(readable, locale, id)
-            .await?
-            .ok_or_else(|| laravel::Error::msg("the entry just written can't be read"))
-    })
-    .await
+            find(readable, locale, id)
+                .await?
+                .ok_or_else(|| laravel::Error::msg("the entry just written can't be read"))
+        })
+        .await
+}
+
+/// Writes the fields the change gives, and no others, and answers the entry as stored in the locale.
+/// A translation the entry lacks is added from the change. Nothing is written where the entry is
+/// trashed, or lacks the translation and the change has none to add.
+///
+/// Writers of one entry take turns: the first statement is a write to its row, which holds the row
+/// (and on SQLite the database) to the end of the transaction. So two updates never read-and-write
+/// the same row at once, a translation is added once, and a trash cannot be undone by an update.
+pub async fn update(readable: Readable<'_>, locale: &str, id: i64, change: &Change) -> laravel::Result<Entry> {
+    let content_type = readable.content_type;
+
+    db::default_connection()?
+        .transaction_with_attempts(WRITE_ATTEMPTS, async |_| {
+            let stamped = with_given_fields(
+                Values::new().set("updated_at", now()?),
+                content_type,
+                false,
+                &change.given,
+            )?;
+            let touched = db::table(content_type.main_table())
+                .filter(is_live(id))
+                .update(stamped)
+                .await?;
+
+            if touched == 0 {
+                return Err(not_found(content_type, locale));
+            }
+
+            // Stamped again with the row held: a writer that waited for it would otherwise commit
+            // after one whose clock was read later, and the entry's updated_at would go back.
+            db::table(content_type.main_table())
+                .filter(is_live(id))
+                .update(Values::new().set("updated_at", now()?))
+                .await?;
+
+            write_translation(content_type, id, locale, change).await?;
+
+            find(readable, locale, id)
+                .await?
+                .ok_or_else(|| not_found(content_type, locale))
+        })
+        .await
+}
+
+async fn write_translation(content_type: &ContentType, id: i64, locale: &str, change: &Change) -> laravel::Result<()> {
+    let translation = db::table(content_type.locales_table())
+        .filter(col("parent_id").eq(id))
+        .filter(col("locale").eq(locale));
+
+    if translation.exists().await? {
+        let fields = given_fields(content_type, true, &change.given);
+
+        // Nothing to set is no statement: an update with no values is an error.
+        if fields.is_empty() {
+            return Ok(());
+        }
+
+        translation
+            .update(column_values(Values::new(), fields, &change.given)?)
+            .await?;
+
+        return Ok(());
+    }
+
+    match &change.new_translation {
+        Some(values) => insert_translation(content_type, id, locale, values).await,
+        None => Err(not_found(content_type, locale)),
+    }
+}
+
+/// Moves the entry to the trash, in every locale at once: its rows stay, so its id is never given
+/// to another entry. A trashed entry is not there to any read or write.
+pub async fn trash(content_type: &ContentType, id: i64) -> laravel::Result<()> {
+    let now = now()?;
+
+    let trashed = db::default_connection()?
+        .transaction_with_attempts(WRITE_ATTEMPTS, async |_| {
+            let marked = Values::new().set(TRASHED_COLUMN, now).set("updated_at", now);
+
+            db::table(content_type.main_table())
+                .filter(is_live(id))
+                .update(marked)
+                .await
+        })
+        .await?;
+
+    if trashed == 0 {
+        return Err(Refusal::not_found(format!("there is no such {}", content_type.handle)).into());
+    }
+
+    Ok(())
+}
+
+/// Who made the entry, `None` where there is no entry of the type with that id, or it is trashed.
+pub async fn owner_of(content_type: &ContentType, id: i64) -> laravel::Result<Option<Owner>> {
+    // Read as a row: `value` would take a null owner for no entry.
+    let rows = db::table(content_type.main_table())
+        .filter(is_live(id))
+        .select([OWNER_COLUMN])
+        .into_query()
+        .select()
+        .await?;
+
+    rows.first()
+        .map(|row| Ok(Owner(row.try_get::<Option<i64>>(OWNER_COLUMN)?)))
+        .transpose()
+}
+
+pub async fn is_written_in(content_type: &ContentType, id: i64, locale: &str) -> laravel::Result<bool> {
+    db::table(content_type.locales_table())
+        .filter(col("parent_id").eq(id))
+        .filter(col("locale").eq(locale))
+        .exists()
+        .await
+}
+
+fn now() -> laravel::Result<Timestamp> {
+    Ok(Timestamp::from_second(laravel::now().timestamp().as_second())?)
+}
+
+fn is_live(id: i64) -> Condition {
+    col("id").eq(id) & col(TRASHED_COLUMN).is_null()
+}
+
+fn not_found(content_type: &ContentType, locale: &str) -> laravel::Error {
+    Refusal::not_found(format!("there is no such {} in `{locale}`", content_type.handle)).into()
 }
 
 pub async fn insert_translation(
@@ -109,21 +252,48 @@ pub fn with_fields(
     is_localized: bool,
     values: &Map<String, Value>,
 ) -> laravel::Result<Values> {
-    content_type
+    let fields = content_type
         .fields_with_title()
-        .filter(|field| field.is_localized == is_localized)
-        .try_fold(row, |row, field| {
-            let value = column_value(values, field).map_err(laravel::Error::msg)?;
+        .filter(|field| field.is_localized == is_localized);
 
-            Ok(row.set(column_name(field), value))
-        })
+    column_values(row, fields, values)
 }
 
-/// The type's entries written in the locale; there is no fallback to another.
+/// As [`with_fields`], for the fields `values` holds only.
+fn with_given_fields(
+    row: Values,
+    content_type: &ContentType,
+    is_localized: bool,
+    values: &Map<String, Value>,
+) -> laravel::Result<Values> {
+    column_values(row, given_fields(content_type, is_localized, values), values)
+}
+
+fn given_fields(content_type: &ContentType, is_localized: bool, values: &Map<String, Value>) -> Vec<Field> {
+    content_type
+        .fields_with_title()
+        .filter(|field| field.is_localized == is_localized && values.contains_key(field.name))
+        .collect()
+}
+
+fn column_values(
+    row: Values,
+    fields: impl IntoIterator<Item = Field>,
+    values: &Map<String, Value>,
+) -> laravel::Result<Values> {
+    fields.into_iter().try_fold(row, |row, field| {
+        let value = column_value(values, field).map_err(laravel::Error::msg)?;
+
+        Ok(row.set(column_name(field), value))
+    })
+}
+
+/// The type's entries written in the locale, trashed ones left out; there is no fallback to another.
 fn entries_of(content_type: &ContentType, locale: &str) -> Builder {
     db::table(content_type.main_table())
         .join(content_type.locales_table(), content_type.locales_join())
         .filter(col(format!("{}.locale", content_type.locales_table())).eq(locale))
+        .filter(col(format!("{}.{TRASHED_COLUMN}", content_type.main_table())).is_null())
 }
 
 fn selected(readable: Readable, locale: &str) -> Builder {

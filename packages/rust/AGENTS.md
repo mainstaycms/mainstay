@@ -7,16 +7,16 @@ This is the Mainstay content API as a Laravel for Rust application. It has no fr
 - `src/app.rs` — Application configuration (`Application::configure()`), migrations, routing, and middleware.
 - `src/content_types.rs` — The content types a site declares; a real site replaces this file.
 - `src/console/` — Console commands (`mainstay:sync`, `mainstay:token`).
-- `src/access/` — Tokens, capabilities and who may read and create what; the only place that decides it.
+- `src/access/` — Tokens, capabilities and who may read, create, update and delete what; the only place that decides it.
 - `src/routes/` — Route definitions (`api.rs`).
 - `src/http/handlers/` — Request handlers organized by resource.
 - `src/http/middleware/` — Global middleware.
 - `src/http/json_body.rs` — The bounded JSON body of a write. A handler that writes takes the raw body, so the caller is judged first.
-- `src/content/` — The content model: types, fields, their tables, schema sync, listing and `where` rules, what a create takes, the store and the seed.
+- `src/content/` — The content model: types, fields, their tables, schema sync, listing and `where` rules, what a create or an update takes, the store and the seed.
 - `src/config/` — Application configuration structs.
 - `database/migrations/` — Migrations for fixed tables (roles, accounts, tokens); content tables come from `mainstay:sync`.
 - `database/seeders/` — The seeder that loads the contract's seed file.
-- `tests/` — Feature and direct component tests (`#[laravel::test]`).
+- `tests/` — Feature and direct component tests (`#[laravel::test]`). `*_committed.rs` run writes over several connections at once on a database of their own (`tests/committed/`).
 
 ## Commands
 
@@ -32,6 +32,14 @@ This is the Mainstay content API as a Laravel for Rust application. It has no fr
 - Keep handlers lean and resource-oriented, using standard CRUD actions (`index`, `show`, `create`, `store`, `edit`, `update`, `destroy`). When an operation doesn't fit those verbs, create a focused sub-resource handler module rather than adding custom verb functions to an existing resource.
 - Write expressive, direct, idiomatic Rust. Favor clear domain names, short cohesive functions, and shallow structure over layers of indirection (no speculative repositories or abstract wrappers). Use comments sparingly—only for a non-obvious *why*, never to narrate what the code does.
 - Keep tests straightforward and focused on app behavior. Write HTTP feature tests (`app.get`, `app.post`, etc.) with subsystem fakes (`queue::fake`, `mail::fake`, etc.), and test jobs, listeners, and scheduled logic directly in their own test files. Verify changes with real tests rather than throwaway scripts, and do not test framework behavior itself.
+
+## Writes
+
+- Who may write is decided before the body is read; an entry is found (404) before its caller is judged, as the contract orders. The one exception is an update of an entry not written in the default locale, whose body is read for its `locale` first (`Submission::names_locale`).
+- A write's transaction opens with a write to the entry's row (`UPDATE ... SET updated_at`), never a read: that row lock makes writers of one entry take turns on PostgreSQL and MySQL, and takes SQLite's write lock without the read-then-write upgrade that SQLite refuses at once. An update stamps `updated_at` a second time once it holds the row, so a writer that waited is never stamped before the one it waited for. Writes run through `transaction_with_attempts`, which runs them again after a deadlock or a busy SQLite.
+- An update writes only the fields given, with a plain `UPDATE`; never read a row and write it back whole.
+- Trashing sets `deleted_at` and leaves the row, so an id is never given again. Every read goes through `store::entries_of`, which leaves trashed rows out.
+- Values reach SQL as bound parameters only, through the `db` builder.
 
 ## Skills
 

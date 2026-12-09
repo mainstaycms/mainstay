@@ -7,15 +7,12 @@ use crate::content::content_type::ContentType;
 
 pub const EVERYTHING: &str = "*";
 const EDIT: &str = "edit";
+const EDIT_PUBLISHED: &str = "edit_published";
+const EDIT_OTHERS: &str = "edit_others";
 const PUBLISH: &str = "publish";
-const ENTRY_VERBS: [&str; 6] = [
-    EDIT,
-    "edit_published",
-    "edit_others",
-    PUBLISH,
-    "delete",
-    "delete_others",
-];
+const DELETE: &str = "delete";
+const DELETE_OTHERS: &str = "delete_others";
+const ENTRY_VERBS: [&str; 6] = [EDIT, EDIT_PUBLISHED, EDIT_OTHERS, PUBLISH, DELETE, DELETE_OTHERS];
 const EVERY_TYPE: &str = "entries";
 /// The names that belong to no entry type.
 const OTHER_NAMES: [&str; 7] = [
@@ -53,6 +50,20 @@ impl Account {
     /// A create puts the entry live at once, so it takes both verbs, each judged on its own.
     pub fn may_create(&self, limit: &[String], content_type: &ContentType) -> bool {
         [EDIT, PUBLISH].iter().all(|verb| self.may(verb, limit, content_type))
+    }
+
+    /// An update puts the change live at once, and every entry here is live, so it takes three
+    /// verbs, and a fourth where the entry is someone else's. Each is judged on its own.
+    pub fn may_update(&self, limit: &[String], content_type: &ContentType, is_own: bool) -> bool {
+        let verbs = [EDIT, EDIT_PUBLISHED, PUBLISH];
+
+        verbs.iter().all(|verb| self.may(verb, limit, content_type))
+            && (is_own || self.may(EDIT_OTHERS, limit, content_type))
+    }
+
+    /// A delete asks for no `edit`: trashing is not editing.
+    pub fn may_delete(&self, limit: &[String], content_type: &ContentType, is_own: bool) -> bool {
+        self.may(DELETE, limit, content_type) && (is_own || self.may(DELETE_OTHERS, limit, content_type))
     }
 
     fn may(&self, verb: &str, limit: &[String], content_type: &ContentType) -> bool {
@@ -185,6 +196,50 @@ mod tests {
         assert!(!may_create(&account(&["*"], &[], &["publish_memos"]), &["*"]));
         assert!(!may_create(&account(&["*"], &[], &["publish_entries"]), &["*"]));
         assert!(!may_create(&account(&["*"], &[], &["edit_entries"]), &["*"]));
+    }
+
+    #[test]
+    fn updating_needs_three_verbs_and_edit_others_on_an_entry_that_is_not_its_own() {
+        let memo = &types()[0];
+        let may_update = |account: &Account, limit: &[&str], is_own| account.may_update(&list(limit), memo, is_own);
+        let admin = account(&["*"], &[], &[]);
+        let verbs = ["edit_memos", "edit_published_memos", "publish_memos"];
+
+        assert!(may_update(&admin, &["*"], false));
+        assert!(may_update(&admin, &verbs, true));
+        assert!(!may_update(&admin, &verbs, false));
+        assert!(may_update(
+            &admin,
+            &[verbs[0], verbs[1], verbs[2], "edit_others_entries"],
+            false
+        ));
+        assert!(!may_update(&admin, &["edit_memos", "publish_memos"], true));
+        assert!(!may_update(&admin, &["edit_entries", "edit_published_entries"], true));
+        assert!(!may_update(
+            &account(&["*"], &[], &["edit_published_memos"]),
+            &["*"],
+            true
+        ));
+        assert!(!may_update(
+            &account(&["*"], &[], &["edit_others_entries"]),
+            &["*"],
+            false
+        ));
+        assert!(may_update(&account(&["*"], &[], &["edit_others_notes"]), &["*"], false));
+    }
+
+    #[test]
+    fn deleting_needs_delete_and_delete_others_on_an_entry_that_is_not_its_own() {
+        let memo = &types()[0];
+        let may_delete = |account: &Account, limit: &[&str], is_own| account.may_delete(&list(limit), memo, is_own);
+        let admin = account(&["*"], &[], &[]);
+
+        assert!(may_delete(&admin, &["delete_memos"], true));
+        assert!(!may_delete(&admin, &["delete_memos"], false));
+        assert!(may_delete(&admin, &["delete_entries", "delete_others_memos"], false));
+        assert!(!may_delete(&admin, &["edit_memos", "publish_memos"], true));
+        assert!(!may_delete(&account(&["*"], &[], &["delete_memos"]), &["*"], true));
+        assert!(may_delete(&account(&["*"], &[], &["edit_entries"]), &["*"], true));
     }
 
     #[test]

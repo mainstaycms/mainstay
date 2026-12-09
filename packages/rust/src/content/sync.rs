@@ -237,7 +237,7 @@ fn type_name(driver: Driver, kind: ColumnKind) -> &'static str {
 
     match driver {
         Driver::Postgres => match kind {
-            Kind::Id | Kind::ParentId | Kind::BigInteger => "bigint",
+            Kind::Id | Kind::ParentId | Kind::AccountId | Kind::BigInteger => "bigint",
             Kind::String => "character varying(255)",
             Kind::Text => "text",
             Kind::Double => "double precision",
@@ -246,7 +246,7 @@ fn type_name(driver: Driver, kind: ColumnKind) -> &'static str {
             Kind::Timestamp => "timestamp without time zone",
         },
         Driver::MySql | Driver::MariaDb => match kind {
-            Kind::Id | Kind::ParentId => "bigint unsigned",
+            Kind::Id | Kind::ParentId | Kind::AccountId => "bigint unsigned",
             Kind::BigInteger => "bigint",
             Kind::String => "varchar(255)",
             Kind::Text => "longtext",
@@ -256,7 +256,7 @@ fn type_name(driver: Driver, kind: ColumnKind) -> &'static str {
             Kind::Timestamp => "datetime",
         },
         Driver::Sqlite => match kind {
-            Kind::Id | Kind::ParentId | Kind::BigInteger => "integer",
+            Kind::Id | Kind::ParentId | Kind::AccountId | Kind::BigInteger => "integer",
             Kind::String => "varchar",
             Kind::Text => "text",
             Kind::Double => "double",

@@ -1,4 +1,4 @@
-//! Reads the body of a create into the values to store, or says what is wrong with it. A value
+//! Reads the body of a create or an update into the values to store, or says what is wrong with it. A value
 //! stays as written until its field reads it, since a parsed number no longer tells
 //! 5.0000000000000000001 from 5.
 
@@ -8,12 +8,14 @@ use laravel::validation::InvalidInput;
 use serde_json::value::RawValue;
 use serde_json::{Map, Value};
 
+use super::change::Change;
 use super::content_type::ContentType;
+use super::field::Field;
 use super::refusal::Refusal;
 use super::unique_json;
 use super::value::{reread, stored_value, trimmed};
 
-/// A create as sent: its locale and its data, the values not yet read.
+/// A create or an update as sent: its locale and its data, the values not yet read.
 #[derive(Debug)]
 pub struct Submission<'a> {
     /// Trimmed, and `None` where blank or absent, which asks for the default.
@@ -23,17 +25,7 @@ pub struct Submission<'a> {
 
 impl<'a> Submission<'a> {
     pub fn parse(body: &'a [u8]) -> Result<Self, Refusal> {
-        let not_json = || Refusal::unprocessable("the body is not valid JSON");
-        let text = std::str::from_utf8(body).map_err(|_| not_json())?;
-        // Checks the syntax only, so a number no double holds is left for its field to refuse.
-        let body: &RawValue = serde_json::from_str(text).map_err(|_| not_json())?;
-
-        if holds_lone_surrogate(body.get()) {
-            return Err(not_json());
-        }
-
-        let mut members = unique_json::members(body.get())
-            .map_err(|_| Refusal::unprocessable("the body must be a JSON object, naming each member once"))?;
+        let mut members = members_of(body)?;
         let data = members
             .remove("data")
             .and_then(|data| unique_json::members(data.get()).ok())
@@ -43,25 +35,84 @@ impl<'a> Submission<'a> {
         Ok(Self { locale, data })
     }
 
-    /// Every field of the type by name, as it is to be stored.
+    /// Every field of the type by name, as a create stores it.
     ///
     /// # Errors
     ///
     /// A key that is no field refuses the whole data before any value is read; otherwise every field
     /// at fault is named.
     pub fn values_for(&self, content_type: &ContentType) -> laravel::Result<Map<String, Value>> {
-        let is_field = |key: &str| content_type.fields_with_title().any(|field| field.name == key);
-
-        if let Some(key) = self.data.keys().find(|key| !is_field(key)) {
-            let problem = format!("there is no field `{}`", key.escape_debug());
-
-            return Err(Refusal::unprocessable(problem).into());
-        }
+        self.refuse_unknown_keys(content_type)?;
 
         let mut values = Map::new();
         let mut errors = InvalidInput::new();
 
-        for field in content_type.fields_with_title() {
+        self.read(content_type.fields_with_title(), &mut values, &mut errors);
+
+        finished(values, errors)
+    }
+
+    /// What an update writes: the fields given, read as a create reads them, and where it adds a
+    /// translation, the localized fields it leaves out as a create would store them.
+    ///
+    /// # Errors
+    ///
+    /// As [`Submission::values_for`]; a translation that is added also needs its required fields.
+    pub fn change_for(&self, content_type: &ContentType, adds_translation: bool) -> laravel::Result<Change> {
+        self.refuse_unknown_keys(content_type)?;
+
+        let is_given = |field: &Field| self.data.contains_key(field.name);
+        let mut given = Map::new();
+        let mut left_out = Map::new();
+        let mut errors = InvalidInput::new();
+
+        self.read(
+            content_type.fields_with_title().filter(is_given),
+            &mut given,
+            &mut errors,
+        );
+
+        if adds_translation {
+            let is_left_out_and_localized = |field: &Field| field.is_localized && !is_given(field);
+
+            self.read(
+                content_type.fields_with_title().filter(is_left_out_and_localized),
+                &mut left_out,
+                &mut errors,
+            );
+        }
+
+        let given = finished(given, errors)?;
+        let new_translation = adds_translation.then(|| {
+            content_type
+                .fields_with_title()
+                .filter(|field| field.is_localized)
+                .filter_map(|field| {
+                    let value = given.get(field.name).or_else(|| left_out.get(field.name))?;
+
+                    Some((field.name.to_owned(), value.clone()))
+                })
+                .collect()
+        });
+
+        Ok(Change { given, new_translation })
+    }
+
+    fn refuse_unknown_keys(&self, content_type: &ContentType) -> Result<(), Refusal> {
+        let is_field = |key: &str| content_type.fields_with_title().any(|field| field.name == key);
+
+        match self.data.keys().find(|key| !is_field(key)) {
+            Some(key) => Err(Refusal::unprocessable(format!(
+                "there is no field `{}`",
+                key.escape_debug()
+            ))),
+            None => Ok(()),
+        }
+    }
+
+    /// Reads each field as sent, a field the data leaves out as a create would store it.
+    fn read(&self, fields: impl Iterator<Item = Field>, values: &mut Map<String, Value>, errors: &mut InvalidInput) {
+        for field in fields {
             match stored_value(field, self.data.get(field.name).copied()) {
                 Ok(value) => {
                     values.insert(field.name.to_owned(), value);
@@ -71,12 +122,44 @@ impl<'a> Submission<'a> {
                 }
             }
         }
+    }
+}
 
-        if !errors.is_empty() {
-            return Err(errors.into());
+impl Submission<'_> {
+    /// Whether a body names a locale to write in: a JSON object whose `locale` is not null, absent or
+    /// blank. Whatever cannot be read as one names none, and is refused in its turn. `data` is not
+    /// looked at.
+    pub fn names_locale(body: &[u8]) -> bool {
+        let Ok(members) = members_of(body) else { return false };
+
+        match members.get("locale").map(|locale| reread::<Value>(locale)) {
+            None | Some(Ok(Value::Null)) => false,
+            Some(Ok(Value::String(locale))) => !trimmed(&locale).is_empty(),
+            Some(_) => true,
         }
+    }
+}
 
+/// The members of the body's object, each as written.
+fn members_of(body: &[u8]) -> Result<BTreeMap<String, &RawValue>, Refusal> {
+    let not_json = || Refusal::unprocessable("the body is not valid JSON");
+    let text = std::str::from_utf8(body).map_err(|_| not_json())?;
+    // Checks the syntax only, so a number no double holds is left for its field to refuse.
+    let body: &RawValue = serde_json::from_str(text).map_err(|_| not_json())?;
+
+    if holds_lone_surrogate(body.get()) {
+        return Err(not_json());
+    }
+
+    unique_json::members(body.get())
+        .map_err(|_| Refusal::unprocessable("the body must be a JSON object, naming each member once"))
+}
+
+fn finished(values: Map<String, Value>, errors: InvalidInput) -> laravel::Result<Map<String, Value>> {
+    if errors.is_empty() {
         Ok(values)
+    } else {
+        Err(errors.into())
     }
 }
 
@@ -255,6 +338,69 @@ mod tests {
             assert!(Submission::parse(body.as_bytes()).is_err(), "{:.40}", body);
         }
         assert!(Submission::parse(b"{\"data\":{\"title\":\"\xff\"}}").is_err());
+    }
+
+    #[test]
+    fn a_body_names_a_locale_only_when_it_is_an_object_that_does() {
+        for body in [
+            r#"{"data":{},"locale":"nl"}"#,
+            r#"{"locale":" nl "}"#,
+            r#"{"data":{},"locale":5}"#,
+            r#"{"data":{},"locale":["nl"]}"#,
+            r#"{"locale":"de"}"#,
+        ] {
+            assert!(Submission::names_locale(body.as_bytes()), "{body}");
+        }
+        for body in [
+            "",
+            "{not json",
+            "[]",
+            "null",
+            "{}",
+            r#"{"data":{}}"#,
+            r#"{"data":{},"locale":null}"#,
+            r#"{"data":{},"locale":" \t"}"#,
+            r#"{"data":5,"locale":""}"#,
+            r#"{"locale":"nl","locale":"nl"}"#,
+            r#"{"locale":"\ud800"}"#,
+        ] {
+            assert!(!Submission::names_locale(body.as_bytes()), "{body}");
+        }
+        assert!(!Submission::names_locale(b"{\"locale\":\"n\xffl\"}"));
+
+        let deep = format!(r#"{{"locale":"nl","x":{}{}}}"#, "[".repeat(600), "]".repeat(600));
+        assert!(Submission::names_locale(deep.as_bytes()));
+    }
+
+    fn change_of(body: &str, adds_translation: bool) -> laravel::Result<Change> {
+        let content_type = ContentType::new("memo", "Memo", "memos").fields([
+            Field::text("tag").localized().default("none"),
+            Field::integer("rank").optional(),
+        ]);
+
+        Submission::parse(body.as_bytes())
+            .expect("the body parses")
+            .change_for(&content_type, adds_translation)
+    }
+
+    #[test]
+    fn an_update_holds_the_fields_given_and_no_other() {
+        let change = change_of(r#"{"data":{"rank":null}}"#, false).expect("a change");
+
+        assert_eq!(Value::Object(change.given), json!({ "rank": null }));
+        assert!(change.new_translation.is_none());
+    }
+
+    #[test]
+    fn a_translation_added_takes_what_is_given_then_the_defaults_and_needs_a_title() {
+        let change = change_of(r#"{"data":{"title":"Hallo"}}"#, true).expect("a change");
+
+        assert_eq!(
+            Value::Object(change.new_translation.expect("a translation")),
+            json!({ "title": "Hallo", "tag": "none" })
+        );
+        assert!(change_of(r#"{"data":{"tag":"x"}}"#, true).is_err());
+        assert!(change_of(r#"{"data":{"tag":"x"}}"#, false).is_ok());
     }
 
     #[test]
