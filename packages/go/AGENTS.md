@@ -5,17 +5,18 @@ This is Mainstay's Go app: a headless content API on Laravel for Go. Its admin i
 ## Project Layout
 
 - `bootstrap/app.go` — Application options (`bootstrap.Options()`): API routes and prefix, database drivers, commands, services.
-- `content/` — The content model (type declaration, validation, listing, filtering, sort, creation, updates, payloads); no I/O. A create and an update read their body and values through the same `readRequest` and `Field.created`.
-- `site/` — This site's content types, as Go structs. A real site replaces them.
-- `access/` — Who may read, create, update and delete what (by an entry's owner) and what a token may hold; the only place that decides it, no I/O.
-- `actions/` — Content and token reads and writes, and the schema sync. Every read of entries skips the trashed; a write takes the entry's row first and writes only the columns it names.
+- `content/` — The content model (type declaration, validation, listing, filtering, sort, creation, updates, payloads); no I/O. A create, an update and a global's write read their body and values through the same `readRequest` and `Field.created`.
+- `site/` — This site's content types, as Go structs: entry types with `content.MustDeclare`, globals (one record each, such as a footer) with `content.MustDeclareGlobal`, in one list and one handle namespace. A real site replaces them.
+- `access/` — Who may read, create, update and delete what (by an entry's owner), who may write a global, and what a token may hold; the only place that decides it, no I/O.
+- `actions/` — Content and token reads and writes, and the schema sync. Every read of entries skips the trashed; a write takes the entry's row first and writes only the columns it names. A global's write (`globals.go`) takes its one record's row first in the same way.
 - `routes/` — API route definitions (`api.go`).
 - `handlers/` — Request handler packages organized by resource.
 - `services/` — Application services built in `services.New` and accessed via `services.From(ctx)`.
 - `commands/` — Console commands (`mainstay:sync`, `mainstay:seed`, `mainstay:token`).
 - Content and access tables come from `mainstay:sync`, not from migrations.
-- `tests/feature/` — Feature and direct component tests using `tests.New(t)`. What a test transaction would hide (concurrent writes, a rollback) is in `create_committed_test.go` and `update_committed_test.go`, which commit.
+- `tests/feature/` — Feature and direct component tests using `tests.New(t)`. What a test transaction would hide (concurrent writes, a rollback) is in `create_committed_test.go`, `update_committed_test.go` and `globals_committed_test.go`, which commit; the last sends its requests side by side.
 - A route that writes decides who may write, the entry's owner included, before it reads anything; a delete reads no body. A route that writes reads its own body (`middleware.LeaveBodyUnread`, `handlers.JSONBody`) after it has authorized the caller, not through `r.Bind` or `r.Validate`.
+- A global has no title, no plural (its capabilities are `edit_<handle>` and `publish_<handle>`, and `edit_globals`, `publish_globals` for all of them), no owner and no trash. Its main table holds one row, kept one by a unique `site_id` that every write names; its write is a merge that creates the record, adds the locale and writes only the fields given in one transaction.
 
 ## Commands
 

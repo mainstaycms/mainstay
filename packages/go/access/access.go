@@ -53,6 +53,12 @@ func (c Caller) AuthorizeCreate(declared content.Type) error {
 	return c.require(declared, content.Edit, content.Publish)
 }
 
+// AuthorizeGlobalWrite is AuthorizeCreate's judgment of a global, which no
+// account owns: whoever holds both verbs writes it.
+func (c Caller) AuthorizeGlobalWrite(declared content.Type) error {
+	return c.require(declared, content.Edit, content.Publish)
+}
+
 // AuthorizeUpdate is AuthorizeCreate's judgment of an entry that is there: each
 // verb apart, and edit_others as well where the entry is not the caller's own.
 func (c Caller) AuthorizeUpdate(declared content.Type, owner *int64) error {
@@ -100,7 +106,7 @@ func (c Caller) require(declared content.Type, verbs ...string) error {
 }
 
 func (c Caller) may(verb string, declared content.Type) bool {
-	own, every := declared.Capability(verb), content.EntriesCapability(verb)
+	own, every := declared.Capability(verb), declared.AllCapability(verb)
 
 	return c.hasToken &&
 		containsAny(c.token, content.Every, own, every) &&

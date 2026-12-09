@@ -38,7 +38,7 @@ func (t Type) DecodeValues(raw map[string]json.RawMessage, localized bool) (map[
 	}
 
 	values := map[string]any{}
-	for _, field := range t.FieldsWithTitle() {
+	for _, field := range t.AllFields() {
 		if field.Localized != localized {
 			continue
 		}

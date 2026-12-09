@@ -43,6 +43,16 @@ const seedDocument = `{
       {"name": "day", "type": "date", "required": false, "localized": true},
       {"name": "at", "type": "moment", "required": false},
       {"name": "notes", "type": "textarea", "required": false, "localized": true}
+    ]},
+    {"handle": "footer", "label": "Footer", "shape": "global", "public": true, "fields": [
+      {"name": "line", "type": "text", "required": true, "localized": true},
+      {"name": "note", "type": "text", "required": false, "localized": true},
+      {"name": "email", "type": "text", "required": true},
+      {"name": "rows", "type": "integer", "required": true, "default": 3},
+      {"name": "hidden", "type": "text", "required": false, "internal": true}
+    ]},
+    {"handle": "vault", "label": "Vault", "shape": "global", "public": false, "fields": [
+      {"name": "text", "type": "text", "required": false, "localized": true}
     ]}
   ],
   "entries": {
@@ -70,20 +80,26 @@ const seedDocument = `{
   "roles": [
     {"name": "administrator", "capabilities": ["*"]},
     {"name": "viewer", "capabilities": []},
-    {"name": "author", "capabilities": ["edit_samples", "edit_published_samples", "publish_samples", "delete_samples"]}
+    {"name": "author", "capabilities": ["edit_samples", "edit_published_samples", "publish_samples", "delete_samples"]},
+    {"name": "footer_editor", "capabilities": ["edit_footer", "publish_footer"]}
   ],
   "users": [
     {"email": "admin@example.test", "name": "Admin", "role": "administrator", "grants": [], "denials": []},
     {"email": "author@example.test", "name": "Author", "role": "author", "grants": [], "denials": []},
     {"email": "viewer@example.test", "name": "Viewer", "role": "viewer", "grants": ["*"], "denials": []},
-    {"email": "restricted@example.test", "name": "Restricted", "role": "administrator", "grants": [], "denials": ["edit_blog_posts"]}
+    {"email": "restricted@example.test", "name": "Restricted", "role": "administrator", "grants": [], "denials": ["edit_blog_posts"]},
+    {"email": "footer@example.test", "name": "Footer", "role": "footer_editor", "grants": [], "denials": []},
+    {"email": "locked@example.test", "name": "Locked", "role": "administrator", "grants": [], "denials": ["publish_footer"]}
   ],
   "tokens": [
     {"key": "admin", "user": "admin@example.test", "capabilities": ["*"], "secret": "mst_FakeAdmin"},
     {"key": "viewer", "user": "viewer@example.test", "capabilities": ["*"], "secret": "mst_FakeViewer"},
     {"key": "drafter", "user": "admin@example.test", "capabilities": ["edit_entries"], "secret": "mst_FakeDrafter"},
     {"key": "author", "user": "author@example.test", "capabilities": ["*"], "secret": "mst_FakeAuthor"},
-    {"key": "author_second", "user": "author@example.test", "capabilities": ["edit_samples", "edit_published_samples", "publish_samples", "delete_samples"], "secret": "mst_FakeAuthorSecond"}
+    {"key": "author_second", "user": "author@example.test", "capabilities": ["edit_samples", "edit_published_samples", "publish_samples", "delete_samples"], "secret": "mst_FakeAuthorSecond"},
+    {"key": "footer", "user": "footer@example.test", "capabilities": ["*"], "secret": "mst_FakeFooter"},
+    {"key": "footer_edit", "user": "footer@example.test", "capabilities": ["edit_footer"], "secret": "mst_FakeFooterEdit"},
+    {"key": "locked", "user": "locked@example.test", "capabilities": ["*"], "secret": "mst_FakeLocked"}
   ]
 }`
 
@@ -127,7 +143,7 @@ func TestTypesAreListedInDeclarationOrder(t *testing.T) {
 	client := seededClient(t)
 
 	client.GetJSON(apiRoot+"/types").AssertOK().
-		AssertJSONCount("data", 3).
+		AssertJSONCount("data", 4).
 		AssertJSONPath("data.0.handle", "article").
 		AssertJSONPath("data.1.input.title", "BlogPost").
 		AssertJSONPath("data.0.input.properties.rating.type", []any{"number", "null"})

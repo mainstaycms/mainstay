@@ -1,8 +1,8 @@
 # Mainstay, Go
 
-Slices 1 to 6 of Mainstay as a native app on [Laravel for Go](https://laravel.com/go/docs): the content
+Slices 1 to 7 of Mainstay as a native app on [Laravel for Go](https://laravel.com/go/docs): the content
 API of `contract/api.openapi.yaml` (entries with scalar fields, locales, API tokens, `where`
-filtering, creating, updating, translating and trashing entries), mounted at `/api/mainstay`. It passes the black-box suite in `contract/suite`.
+filtering, creating, updating, translating and trashing entries, reading and writing globals), mounted at `/api/mainstay`. It passes the black-box suite in `contract/suite`.
 
 ## Run it
 
@@ -37,7 +37,7 @@ Without a token only public types are read and nothing is written. A request wit
 `Authorization: Bearer <secret>` reads every type, and a type's internal fields where the token and
 its account may both edit it; it creates where they may both edit and publish it, updates where they
 may also edit it once published (and edit others' entries, for an entry another account created), and
-trashes where they may delete it (and delete others'). Each verb is judged apart. A secret that is
+trashes where they may delete it (and delete others'), and writes a global where they may edit and publish it. Each verb is judged apart. A secret that is
 not stored is a 401. `contract/content-model.md` ("Access") has the rules, and `access/`
 is the one package that applies them.
 
@@ -99,6 +99,30 @@ The router would parse a JSON body, and answer a malformed one, before the handl
 caller, so `middleware.LeaveBodyUnread` marks the create route as reading its own. The framework's
 `SpoofMethods` is removed: there are no HTML forms here.
 
+## Globals
+
+A global is a type with one record, such as a site's footer, declared beside the entry types with
+`content.MustDeclareGlobal[Footer](content.Options{Public: true})`. It has no title and no plural, its
+handle shares the entry types' namespace, and `GET /types` describes it with `"shape": "global"`.
+`GET /globals/{type}?locale=` reads it in one locale, and a global not written in that locale is a 404, with no
+fallback. `PUT /globals/{type}` with `{"data": {...}, "locale": "nl"}` is a merge, as a `PATCH` of an
+entry is: only the fields given change, and a locale it is not written in is added, the global with it where it
+was never written, each field left out holding what a create gives it. So a first write names its locale, and a
+`PUT` without one never writes anything new. `contract/content-model.md` ("Globals") has the rules.
+
+Who may write is decided before the body is read: a token whose account, through it, holds `edit_<handle>` and
+`publish_<handle>` (or `edit_globals` and `publish_globals`), each judged apart as for an entry; the entry forms
+count for nothing here, and no account owns a global. An internal field is seen through `edit_<handle>`. A
+body is read after that, and a body past 1 MiB is a 413 before a missing locale is a 404.
+
+The table of a global holds one row, since every write names its `site_id`, which is unique. The first
+write inserts the record with an upsert that changes nothing, so racing first writes make one record with one
+id and queue on its row; every other write takes the row with `SELECT ... FOR UPDATE`. Then, in the one
+transaction, the fields given are written (never a row read earlier, so writes of other fields all survive), the
+locale is added with an ignored insert on the unique `(parent_id, locale)` if it is not there, and `updated_at` is
+stamped with the later of the clock and what the record holds, so it never goes back. A write that fails
+leaves a global that was never written unwritten. A deadlock the database cancels is retried, twice at most.
+
 ## Locales
 
 The content locales are `site.Locales` in `site/types.go`, the default first: `en` and `nl`.
@@ -127,8 +151,8 @@ type BlogPost struct {
 The struct's name gives the handle (`blog_post`) and label (`Blog Post`); the `json` tag names
 the field. `string` is text, `int`/`int64` integer, `float64` number, `bool` boolean,
 `date.Date` date, `time.Time` moment. A pointer is optional. `cms:"textarea"` is unbounded text,
-`options:"a,b"` a select, `cms:"localized"` a value per locale. `title` is implicit, required
-and localized. `cms:"internal"` shows a field only to who may edit the type. `Plural` names the
+`options:"a,b"` a select, `cms:"localized"` a value per locale. An entry type's `title` is implicit,
+required and localized. `cms:"internal"` shows a field only to who may edit the type. `Plural` names the
 type's capabilities (`edit_<plural>`), and a type is private unless `Public` is set. `max` on a
 text is the most characters it holds (at most 255, the column's size), `min` and `max` bound an
 integer or number, and `default` is stored where a create leaves the field out. An integer takes
@@ -138,8 +162,8 @@ what 32 bits hold. A declaration no app could store panics at startup.
 
 A table per type, as in PHP: `<handle>` with `id`, a column per shared field, `created_at`,
 `updated_at`, `owner_id` and `deleted_at`, and `<handle>_locales` with `id`, `parent_id`, `locale` (unique together with
-`parent_id`) and a column per localized field. Columns are the field names in snake_case. There
-are no migrations.
+`parent_id`) and a column per localized field. Columns are the field names in snake_case. A global's table has
+a unique `site_id` in place of `owner_id` and `deleted_at`. There are no migrations.
 
 `mainstay:sync` also creates `mainstay_roles`, `mainstay_users` and `mainstay_tokens` where they are
 missing, and does not compare ones that exist.

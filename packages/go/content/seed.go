@@ -74,6 +74,10 @@ func ParseSeed(data []byte, locales Locales, declared Types) (Seed, error) {
 			return Seed{}, fmt.Errorf("seed has entries of undeclared type %s", handle)
 		}
 
+		if contentType.IsGlobal() {
+			return Seed{}, fmt.Errorf("seed has entries of global %s, which a seed leaves unwritten", handle)
+		}
+
 		decoded, err := decodeSeedEntries(contentType, locales, seeded)
 		if err != nil {
 			return Seed{}, err

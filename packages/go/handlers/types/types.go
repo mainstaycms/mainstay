@@ -23,7 +23,7 @@ func Index(r *web.Request) *web.Response {
 }
 
 func Show(r *web.Request) *web.Response {
-	declared, err := handlers.RouteType(r)
+	declared, err := handlers.RouteAnyType(r)
 	if err != nil {
 		return web.Fail(err)
 	}

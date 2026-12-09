@@ -15,6 +15,7 @@ import (
 	"mainstay/actions"
 	"mainstay/bootstrap"
 	"mainstay/content"
+	"mainstay/services"
 )
 
 // What a test transaction would hide: creates on connections of their own, and a
@@ -35,11 +36,20 @@ func committed(t *testing.T) context.Context {
 // committedTypes is committed with these types' tables, which it drops again.
 func committedTypes(t *testing.T, probes ...content.Type) context.Context {
 	t.Helper()
+
+	return committedClient(t, probes...).Context()
+}
+
+// committedClient is committedTypes for requests: the app serves these types.
+func committedClient(t *testing.T, probes ...content.Type) *laraveltest.Client {
+	t.Helper()
 	environment := map[string]string{"APP_ENV": "testing", "OTEL_SDK_DISABLED": "true"}
 	if url := os.Getenv("DATABASE_URL"); strings.HasPrefix(url, "sqlite:") {
 		environment["DATABASE_URL"] = "sqlite:" + filepath.Join(t.TempDir(), "committed.sqlite")
 	}
-	ctx := laraveltest.New(t, bootstrap.Options(), laraveltest.Env(environment)).Context()
+	client := laraveltest.New(t, bootstrap.Options(), laraveltest.Env(environment))
+	services.From(client.Context()).Types = content.Types(probes)
+	ctx := client.Context()
 
 	drop := func() {
 		// A test's context is over by the time its cleanups run.
@@ -58,7 +68,7 @@ func committedTypes(t *testing.T, probes ...content.Type) context.Context {
 		t.Fatal(err)
 	}
 
-	return ctx
+	return client
 }
 
 func create(ctx context.Context) (int64, error) {

@@ -73,14 +73,14 @@ func (a Account) canHandOut(types content.Types, name string) bool {
 		return slices.Contains(a.Role, content.Every) && len(a.Denials) == 0
 	}
 
-	for _, verb := range content.Verbs {
-		every := content.EntriesCapability(verb)
-		for _, declared := range types {
-			own := declared.Capability(verb)
+	for _, declared := range types {
+		for _, verb := range declared.Verbs() {
+			own, every := declared.Capability(verb), declared.AllCapability(verb)
 			if name == own {
 				return a.holds(own, every)
 			}
-			// The verb on every type is not to be had while one type is denied.
+			// The verb on every type of a shape is not to be had while one of
+			// them is denied.
 			if name == every && slices.Contains(a.Denials, own) {
 				return false
 			}

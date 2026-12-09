@@ -11,6 +11,7 @@ import (
 
 	"mainstay/handlers/about"
 	"mainstay/handlers/entries"
+	"mainstay/handlers/globals"
 	"mainstay/handlers/types"
 	"mainstay/middleware"
 )
@@ -32,6 +33,12 @@ func API(route *routing.Router, cfg *config.Config) {
 		Limits(web.Limits{Body: content.MaxBodyBytes, Uploads: content.MaxBodyBytes})
 
 	route.Patch("/entries/{type}/{id}", entries.Update).Where("id", routing.Number).
+		Middleware(middleware.LeaveBodyUnread{}).
+		Limits(web.Limits{Body: content.MaxBodyBytes, Uploads: content.MaxBodyBytes})
+
+	route.Get("/globals/{type}", globals.Show)
+
+	route.Put("/globals/{type}", globals.Update).
 		Middleware(middleware.LeaveBodyUnread{}).
 		Limits(web.Limits{Body: content.MaxBodyBytes, Uploads: content.MaxBodyBytes})
 

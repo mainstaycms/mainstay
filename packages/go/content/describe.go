@@ -21,7 +21,7 @@ type Input struct {
 }
 
 func (t Type) Describe() Description {
-	fields := t.FieldsWithTitle()
+	fields := t.AllFields()
 	properties := make(map[string]map[string]any, len(fields))
 	required := make([]string, 0, len(fields))
 	for _, field := range fields {
@@ -29,10 +29,15 @@ func (t Type) Describe() Description {
 		required = append(required, field.Name)
 	}
 
+	shape := "entry"
+	if t.IsGlobal() {
+		shape = string(Global)
+	}
+
 	return Description{
 		Handle: t.Handle,
 		Label:  t.Label,
-		Shape:  "entry",
+		Shape:  shape,
 		Input:  Input{Type: "object", Title: studlyCase(t.Handle), Properties: properties, Required: required},
 		Public: t.Public,
 	}

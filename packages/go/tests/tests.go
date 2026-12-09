@@ -24,6 +24,8 @@ var Types = content.NewTypes(
 	content.MustDeclare[Note](content.Options{Plural: "notes", Public: true}),
 	content.MustDeclare[Memo](content.Options{Plural: "memos"}),
 	content.MustDeclare[Sample](content.Options{Plural: "samples"}),
+	content.MustDeclareGlobal[Footer](content.Options{Public: true}),
+	content.MustDeclareGlobal[Vault](content.Options{}),
 )
 
 type Article struct {
@@ -55,6 +57,21 @@ type Sample struct {
 	Day    *date.Date `json:"day" cms:"localized"`
 	At     *time.Time `json:"at"`
 	Notes  *string    `json:"notes" cms:"textarea,localized"`
+}
+
+// Footer has a localized required field and a shared one without a default, so a
+// first write has to give both, and a shared one with, so it does not.
+type Footer struct {
+	Line   string  `json:"line" cms:"localized"`
+	Note   *string `json:"note" cms:"localized"`
+	Email  string  `json:"email"`
+	Rows   int64   `json:"rows" default:"3"`
+	Hidden *string `json:"hidden" cms:"internal"`
+}
+
+// Vault is private and has no shared field.
+type Vault struct {
+	Text *string `json:"text" cms:"localized"`
 }
 
 func New(t testing.TB, with ...laraveltest.Option) *laraveltest.Client {

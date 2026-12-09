@@ -14,6 +14,9 @@ type Update struct {
 	// Translation is every localized field of the translation to add, each as a
 	// create would store it, and nil where the entry is already written in Locale.
 	Translation map[string]any
+	// Record is every shared field of a global to write for the first time, each
+	// as a create would store it, and nil for an entry and a global that is there.
+	Record map[string]any
 }
 
 // Adding says the update writes the entry in a locale for the first time.
@@ -21,11 +24,26 @@ func (u Update) Adding() bool {
 	return u.Translation != nil
 }
 
+// Creating says the update writes a global that was never written.
+func (u Update) Creating() bool {
+	return u.Record != nil
+}
+
 // ParseUpdate reads the body of an update of an entry written in the locales
 // writtenIn. Faults in values come back together as FieldErrors, those of the
 // fields a new translation lacks included; any other error is about the body, its
 // locale or its keys.
 func (t Type) ParseUpdate(body []byte, locales Locales, writtenIn []string) (Update, error) {
+	return t.parseWrite(body, locales, writtenIn, false)
+}
+
+// ParseGlobalWrite is ParseUpdate for a global, which is written in no locale
+// until its first write, and then lacks every field it does not give.
+func (t Type) ParseGlobalWrite(body []byte, locales Locales, writtenIn []string) (Update, error) {
+	return t.parseWrite(body, locales, writtenIn, len(writtenIn) == 0)
+}
+
+func (t Type) parseWrite(body []byte, locales Locales, writtenIn []string, creating bool) (Update, error) {
 	request, err := t.readRequest(body, locales)
 	if err != nil {
 		return Update{}, err
@@ -36,11 +54,16 @@ func (t Type) ParseUpdate(body []byte, locales Locales, writtenIn []string) (Upd
 	if adding {
 		update.Translation = map[string]any{}
 	}
+	if creating {
+		update.Record = map[string]any{}
+	}
 
 	faults := FieldErrors{}
-	for _, field := range t.FieldsWithTitle() {
+	for _, field := range t.AllFields() {
 		raw, given := request.data[field.Name]
-		if !given && !(adding && field.Localized) {
+		addsTranslationField := adding && field.Localized
+		createsRecordField := creating && !field.Localized
+		if !given && !addsTranslationField && !createsRecordField {
 			continue
 		}
 		value, err := field.created(raw)
@@ -54,8 +77,11 @@ func (t Type) ParseUpdate(body []byte, locales Locales, writtenIn []string) (Upd
 		case given:
 			update.Shared[field.Name] = value
 		}
-		if adding && field.Localized {
+		if addsTranslationField {
 			update.Translation[field.Name] = value
+		}
+		if createsRecordField {
+			update.Record[field.Name] = value
 		}
 	}
 	if len(faults) > 0 {

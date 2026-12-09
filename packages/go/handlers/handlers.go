@@ -16,14 +16,72 @@ import (
 	"mainstay/services"
 )
 
-// RouteType is the content type the path names as the caller reads it: a 404
-// for a handle no type has, and a 401 for one the caller may not read.
+// RouteType is the entry type the path names as the caller reads it: a 404 for a
+// handle no entry type has, a global's included, and a 401 for one the caller
+// may not read.
 func RouteType(r *web.Request) (content.Type, error) {
+	declared, err := namedType(r)
+	if err != nil {
+		return content.Type{}, err
+	}
+	if declared.IsGlobal() {
+		return content.Type{}, noType(declared.Handle)
+	}
+
+	return readable(r, declared)
+}
+
+// RouteAnyType is RouteType for a type of either shape.
+func RouteAnyType(r *web.Request) (content.Type, error) {
+	declared, err := namedType(r)
+	if err != nil {
+		return content.Type{}, err
+	}
+
+	return readable(r, declared)
+}
+
+// RouteGlobal is the global the path names as the caller reads it: a 404 for a
+// handle no global has, an entry type's included, and a 401 for one the caller
+// may not read.
+func RouteGlobal(r *web.Request) (content.Type, error) {
+	declared, err := RouteGlobalToWrite(r)
+	if err != nil {
+		return content.Type{}, err
+	}
+
+	return readable(r, declared)
+}
+
+// RouteGlobalToWrite is the global the path names whole, for a route that
+// decides who may write it: only a 404 for a handle no global has.
+func RouteGlobalToWrite(r *web.Request) (content.Type, error) {
+	declared, err := namedType(r)
+	if err != nil {
+		return content.Type{}, err
+	}
+	if !declared.IsGlobal() {
+		return content.Type{}, noType(declared.Handle)
+	}
+
+	return declared, nil
+}
+
+func namedType(r *web.Request) (content.Type, error) {
 	handle := r.PathValue("type")
 	declared, found := services.From(r).Types.Find(handle)
 	if !found {
-		return content.Type{}, web.Errorf(http.StatusNotFound, "There is no type %q.", handle)
+		return content.Type{}, noType(handle)
 	}
+
+	return declared, nil
+}
+
+func noType(handle string) error {
+	return web.Errorf(http.StatusNotFound, "There is no type %q.", handle)
+}
+
+func readable(r *web.Request, declared content.Type) (content.Type, error) {
 	view, mayRead := access.CallerOf(r).View(declared)
 	if !mayRead {
 		return content.Type{}, access.Unauthenticated()
@@ -49,6 +107,20 @@ func Query(r *web.Request) (url.Values, error) {
 // route's body limit, and a 422 for another content type or a body that cannot
 // be read.
 func JSONBody(r *web.Request) ([]byte, error) {
+	body, err := ReadBody(r)
+	if err != nil {
+		return nil, err
+	}
+	if err := RequireJSON(r); err != nil {
+		return nil, err
+	}
+
+	return body, nil
+}
+
+// ReadBody is the bytes of the body, whatever it is sent as: a 413 past the
+// route's body limit, and a 422 for a body that cannot be read.
+func ReadBody(r *web.Request) ([]byte, error) {
 	body, err := io.ReadAll(r.Body)
 	if refusal, refused := errors.AsType[*web.Error](err); refused {
 		return nil, refusal
@@ -56,14 +128,20 @@ func JSONBody(r *web.Request) ([]byte, error) {
 	if err != nil {
 		return nil, web.Errorf(http.StatusUnprocessableEntity, "the body could not be read")
 	}
+
+	return body, nil
+}
+
+// RequireJSON is a 422 for a request not sent as application/json.
+func RequireJSON(r *web.Request) error {
 	// The parameters are cut off first: ParseMediaType gives no media type for
 	// one named twice.
 	essence, _, _ := strings.Cut(r.Header.Get("Content-Type"), ";")
 	if mediaType, _, _ := mime.ParseMediaType(essence); mediaType != "application/json" {
-		return nil, web.Errorf(http.StatusUnprocessableEntity, "the body must be sent as application/json")
+		return web.Errorf(http.StatusUnprocessableEntity, "the body must be sent as application/json")
 	}
 
-	return body, nil
+	return nil
 }
 
 // QueryWhere is the one where of the query. Any other shape of it is a 422:

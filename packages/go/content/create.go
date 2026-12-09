@@ -65,7 +65,7 @@ func (l Locales) fromBody(raw jsontext.Value) (string, error) {
 
 func (t Type) createdValues(data map[string]jsontext.Value) (map[string]any, error) {
 	values, faults := map[string]any{}, FieldErrors{}
-	for _, field := range t.FieldsWithTitle() {
+	for _, field := range t.AllFields() {
 		value, err := field.created(data[field.Name])
 		if err != nil {
 			faults[field.Name] = []string{field.Name + " " + err.Error()}

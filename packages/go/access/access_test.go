@@ -131,3 +131,96 @@ func TestASecretIsFreshAndStoredAsSHA384(t *testing.T) {
 		t.Errorf("got %s", got)
 	}
 }
+
+var banner = content.Type{
+	Handle: "banner", Shape: content.Global,
+	Fields: []content.Field{{Name: "secret", Type: content.Text, Internal: true}},
+}
+
+func TestAGlobalIsWrittenOnlyThroughItsOwnCapabilitiesAndNeverByItsOwner(t *testing.T) {
+	admin := []string{content.Every}
+	status := func(caller access.Caller) int {
+		if err := caller.AuthorizeGlobalWrite(banner); err != nil {
+			return web.StatusOf(err)
+		}
+
+		return http.StatusOK
+	}
+
+	if got := status(access.Caller{}); got != http.StatusUnauthorized {
+		t.Errorf("nobody: %d", got)
+	}
+	for _, row := range []struct {
+		name    string
+		account access.Account
+		token   []string
+		want    int
+	}{
+		{"everything", access.Account{Role: admin}, admin, 200},
+		{"its own names", access.Account{Role: []string{"edit_banner", "publish_banner"}}, []string{"edit_banner", "publish_banner"}, 200},
+		{"the names of every global", access.Account{Role: admin}, []string{"edit_globals", "publish_globals"}, 200},
+		{"the names of every global on the account", access.Account{Role: []string{"edit_globals", "publish_banner"}}, admin, 200},
+		{"the entry forms", access.Account{Role: admin}, []string{"edit_entries", "publish_entries"}, 403},
+		{"a plural", access.Account{Role: admin}, []string{"edit_banners", "publish_banners"}, 403},
+		{"edit only", access.Account{Role: admin}, []string{"edit_banner"}, 403},
+		{"publish denied", access.Account{Role: admin, Denials: []string{"publish_banner"}}, admin, 403},
+		{"publish denied for every global", access.Account{Role: admin, Denials: []string{"publish_globals"}}, admin, 403},
+		{"an entry form denied", access.Account{Role: admin, Denials: []string{"publish_entries", "edit_entries"}}, admin, 200},
+	} {
+		if got := status(access.TokenCaller(row.account, row.token)); got != row.want {
+			t.Errorf("%s: got %d, want %d", row.name, got, row.want)
+		}
+	}
+}
+
+func TestAGlobalsInternalFieldsAreSeenThroughItsEditCapabilityAlone(t *testing.T) {
+	admin := []string{content.Every}
+	for _, row := range []struct {
+		name    string
+		account access.Account
+		token   []string
+		sees    bool
+	}{
+		{"everything", access.Account{Role: admin}, admin, true},
+		{"its own name", access.Account{Role: []string{"edit_banner"}}, []string{"edit_globals"}, true},
+		{"entries", access.Account{Role: admin}, []string{"edit_entries"}, false},
+		{"publish", access.Account{Role: admin}, []string{"publish_banner"}, false},
+		{"denied every global", access.Account{Role: admin, Denials: []string{"edit_globals"}}, admin, false},
+		{"an entry form denied", access.Account{Role: admin, Denials: []string{"edit_entries"}}, admin, true},
+	} {
+		view, mayRead := access.TokenCaller(row.account, row.token).View(banner)
+		if !mayRead || (len(view.Fields) == 1) != row.sees {
+			t.Errorf("%s: read %v with fields %v", row.name, mayRead, view.Fields)
+		}
+	}
+}
+
+func TestWhatAnAccountCanPutOnATokenOfAGlobal(t *testing.T) {
+	withGlobal := content.Types{memo, banner}
+	admin := access.Account{Role: []string{content.Every}}
+	oneGlobal := access.Account{Role: []string{"edit_banner"}}
+	denied := access.Account{Role: []string{content.Every}, Denials: []string{"publish_banner"}}
+
+	for _, row := range []struct {
+		account   access.Account
+		requested []string
+		stored    []string
+	}{
+		{admin, []string{"publish_banner", "edit_globals"}, []string{"edit_globals", "publish_banner"}},
+		{oneGlobal, []string{"edit_banner"}, []string{"edit_banner"}},
+		{oneGlobal, []string{"publish_banner"}, nil},
+		{oneGlobal, []string{"edit_globals"}, nil},
+		{oneGlobal, []string{"edit_entries"}, nil},
+		{denied, []string{"publish_banner"}, nil},
+		{denied, []string{"publish_globals"}, nil},
+		{denied, []string{"edit_globals", "publish_entries"}, []string{"edit_globals", "publish_entries"}},
+		{admin, []string{"edit_banners"}, nil},
+		{admin, []string{"delete_banner"}, nil},
+		{admin, []string{"edit_published_banner"}, nil},
+	} {
+		stored, err := access.TokenCapabilities(withGlobal, row.account, row.requested)
+		if (err != nil) != (row.stored == nil) || !slices.Equal(stored, row.stored) {
+			t.Errorf("%q of %+v: got %q, %v, want %q", row.requested, row.account, stored, err, row.stored)
+		}
+	}
+}

@@ -24,7 +24,7 @@ func TestNobodyLearnsOnlyThatAPrivateTypeExists(t *testing.T) {
 			AssertHeader("WWW-Authenticate", "Bearer").
 			AssertExactJSON(map[string]string{"message": "Unauthenticated."})
 	}
-	client.GetJSON(apiRoot+"/types").AssertOK().AssertJSONCount("data", 3)
+	client.GetJSON(apiRoot+"/types").AssertOK().AssertJSONCount("data", 4)
 }
 
 func TestABearerSecretThatIsNotStoredIsRefusedEverywhere(t *testing.T) {

@@ -95,7 +95,7 @@ func insertTranslation(ctx context.Context, declared content.Type, id int64, loc
 // values by field name.
 func columnsOf(declared content.Type, values map[string]any, localized bool) db.Values {
 	columns := db.Values{}
-	for _, field := range declared.FieldsWithTitle() {
+	for _, field := range declared.AllFields() {
 		if field.Localized == localized {
 			columns[field.Column()] = values[field.Name]
 		}
@@ -356,16 +356,20 @@ func orderBy(query *db.Query, dialect db.Dialect, order content.Order) *db.Query
 func entriesOf(declared content.Type, locale string) *db.Query {
 	table, locales := declared.Table(), declared.LocalesTable()
 
-	return db.Table(table).
+	written := db.Table(table).
 		Join(locales, locales+".parent_id", "=", table+".id").
-		Where(locales+".locale", "=", locale).
-		WhereNull(table + "." + trashedColumn)
+		Where(locales+".locale", "=", locale)
+	if declared.IsGlobal() {
+		return written
+	}
+
+	return written.WhereNull(table + "." + trashedColumn)
 }
 
 // readEntries scans into a struct built from the declaration, so the framework
 // reads each column as its Go type on every database.
 func readEntries(ctx context.Context, declared content.Type, query *db.Query) ([]content.Entry, error) {
-	fields := declared.FieldsWithTitle()
+	fields := declared.AllFields()
 	table := declared.Table()
 
 	columns := []string{table + ".id", table + ".created_at", table + ".updated_at"}

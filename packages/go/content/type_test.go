@@ -3,6 +3,7 @@ package content
 import (
 	"fmt"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -148,4 +149,66 @@ func TestNewTypesRefusesAPluralWhoseCapabilitiesAreTaken(t *testing.T) {
 			NewTypes(declared...)
 		}()
 	}
+}
+
+type Banner struct {
+	Heading string `json:"heading"`
+}
+
+func TestAGlobalHasNoPluralNoTitleAndCapabilitiesNamedByItsHandle(t *testing.T) {
+	banner := MustDeclareGlobal[Banner](Options{Public: true})
+
+	if !banner.IsGlobal() || len(banner.AllFields()) != 1 {
+		t.Errorf("%+v", banner)
+	}
+	if got := banner.Capability(Edit); got != "edit_banner" {
+		t.Errorf("got %s", got)
+	}
+	if got := banner.AllCapability(Publish); got != "publish_globals" {
+		t.Errorf("got %s", got)
+	}
+	if got := banner.Describe(); got.Shape != "global" || got.Input.Properties["title"] != nil || got.Routed {
+		t.Errorf("%+v", got)
+	}
+	if payload := banner.PayloadOf("en", Entry{Values: map[string]any{"heading": "h"}}); payload["title"] != nil || len(payload) != 6 {
+		t.Errorf("%v", payload)
+	} else if _, routed := payload["uri"]; routed {
+		t.Errorf("a global has no uri: %v", payload)
+	}
+
+	capabilities := NewTypes(banner, Type{Handle: "note", Label: "Note", Plural: "notes"}).Capabilities()
+	for _, want := range []string{"edit_banner", "publish_banner", "edit_globals", "edit_notes", "delete_notes"} {
+		if !slices.Contains(capabilities, want) {
+			t.Errorf("no %s in %v", want, capabilities)
+		}
+	}
+	for _, refused := range []string{"edit_banners", "edit_published_banner", "edit_others_banner", "delete_banner"} {
+		if slices.Contains(capabilities, refused) {
+			t.Errorf("%s is no capability", refused)
+		}
+	}
+}
+
+func TestAGlobalWithAPluralOrAnEntryTypeWithAnotherShapeIsRefused(t *testing.T) {
+	for name, declared := range map[string]Type{
+		"a global with a plural":  {Handle: "banner", Label: "Banner", Shape: Global, Plural: "banners"},
+		"another shape":           {Handle: "banner", Label: "Banner", Shape: "page", Plural: "banners"},
+		"a global's reserved key": {Handle: "banner", Label: "Banner", Shape: Global, Fields: []Field{{Name: "id", Type: Text}}},
+	} {
+		if err := declared.Validate(); err == nil {
+			t.Errorf("%s: want an error", name)
+		}
+	}
+	if err := (Type{Handle: "banner", Label: "Banner", Shape: Global, Fields: []Field{{Name: "title", Type: Text}}}).Validate(); err == nil {
+		t.Error("a global names no title, which is reserved as every name is")
+	}
+}
+
+func TestAHandleIsSharedByEntryTypesAndGlobals(t *testing.T) {
+	defer func() {
+		if recover() == nil {
+			t.Error("want a panic")
+		}
+	}()
+	NewTypes(Type{Handle: "banner", Label: "Banner", Plural: "banners"}, Type{Handle: "banner", Label: "Banner", Shape: Global})
 }

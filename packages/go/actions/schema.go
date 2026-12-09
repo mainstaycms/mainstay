@@ -48,6 +48,8 @@ type column struct {
 	// addable says sync may add the column to a table that exists: it holds a
 	// declared field or a mark every entry may lack.
 	addable bool
+	// unique says no two rows hold one value in it.
+	unique bool
 }
 
 type table struct {
@@ -140,7 +142,7 @@ func tablesOf(declared content.Type) []table {
 		},
 	}
 
-	for _, field := range declared.FieldsWithTitle() {
+	for _, field := range declared.AllFields() {
 		holder := &main
 		if field.Localized {
 			holder = &locales
@@ -150,6 +152,15 @@ func tablesOf(declared content.Type) []table {
 	main.columns = append(main.columns,
 		column{name: "created_at", kind: content.Moment},
 		column{name: "updated_at", kind: content.Moment},
+	)
+	if declared.IsGlobal() {
+		// Every write names the one site, so the table holds one record however
+		// many first writes race.
+		main.columns = append(main.columns, column{name: siteColumn, kind: parentKey, unique: true})
+
+		return []table{main, locales}
+	}
+	main.columns = append(main.columns,
 		// The account that created the entry, and when it was trashed. A row is
 		// never deleted, so an id is never given twice.
 		column{name: ownerColumn, kind: parentKey, nullable: true, addable: true},
@@ -259,6 +270,18 @@ func compare(ctx context.Context, wanted table, live, sibling map[string]db.Colu
 		}
 		mismatches = append(mismatches, missing...)
 	}
+	for _, declared := range wanted.columns {
+		if _, exists := live[declared.name]; !exists || !declared.unique {
+			continue
+		}
+		unique, err := schema.HasUnique(ctx, wanted.name, declared.name)
+		if err != nil {
+			return nil, nil, err
+		}
+		if !unique {
+			mismatches = append(mismatches, wanted.name+": no unique index on "+declared.name)
+		}
+	}
 
 	return add, mismatches, nil
 }
@@ -308,6 +331,11 @@ func apply(ctx context.Context, pending change) error {
 	return schema.Create(ctx, pending.table.name, func(blueprint *schema.Blueprint) {
 		for _, wanted := range pending.table.columns {
 			define(blueprint, wanted)
+		}
+		for _, wanted := range pending.table.columns {
+			if wanted.unique {
+				blueprint.Unique(wanted.name).Name(pending.table.name + "_" + wanted.name + "_unique")
+			}
 		}
 		if parent := pending.table.parent; parent != "" {
 			blueprint.Unique("parent_id", "locale").Name(pending.table.name + "_unique")

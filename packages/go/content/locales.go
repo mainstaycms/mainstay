@@ -22,9 +22,10 @@ func NewLocales(fallback string, others ...string) Locales {
 }
 
 // Resolve turns the raw locale query value into one of the site's locales, so
-// nothing else reaches the database. A blank value is the default locale.
+// nothing else reaches the database. A blank value is the default locale, and
+// the ends are stripped as a body's are, NUL included.
 func (l Locales) Resolve(raw string) (string, error) {
-	locale := strings.TrimSpace(raw)
+	locale := trimmed(raw)
 	if locale == "" {
 		return l[0], nil
 	}

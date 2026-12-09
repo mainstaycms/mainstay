@@ -13,6 +13,7 @@ import (
 
 // Options is what a struct cannot say about its type.
 type Options struct {
+	// Plural names an entry type's capabilities; a global has none.
 	Plural string
 	// Public lets a caller without a token read the type.
 	Public bool
@@ -26,14 +27,25 @@ type Options struct {
 // cms:"localized" keeps a value per locale, cms:"internal" shows it only to who
 // may edit the type, and options:"a,b" makes a string a select. The tags max:"8"
 // on text, min:"1" and max:"10" on a number, and default:"..." say what a create
-// holds a value to. Every type has a title besides, so a struct declares none.
+// holds a value to. An entry type has a title besides, so a struct declares none.
 //
 // It panics on a declaration no app could store, as the program is wrong.
 func MustDeclare[T any](options Options) Type {
+	return mustDeclare[T](options, "")
+}
+
+// MustDeclareGlobal reads a global, a type with one record, off a struct as
+// MustDeclare does an entry type. A global has no title and no plural.
+func MustDeclareGlobal[T any](options Options) Type {
+	return mustDeclare[T](options, Global)
+}
+
+func mustDeclare[T any](options Options, shape Shape) Type {
 	structure := reflect.TypeFor[T]()
 	declared := Type{
 		Handle: str.Snake(structure.Name()),
 		Label:  str.Headline(structure.Name()),
+		Shape:  shape,
 		Plural: options.Plural,
 		Public: options.Public,
 		Fields: []Field{},

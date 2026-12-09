@@ -21,6 +21,8 @@ var Types = content.NewTypes(
 	content.MustDeclare[Memo](content.Options{Plural: "memos"}),
 	content.MustDeclare[Sample](content.Options{Plural: "samples", Public: true}),
 	content.MustDeclare[Scrap](content.Options{Plural: "scraps"}),
+	content.MustDeclareGlobal[Banner](content.Options{Public: true}),
+	content.MustDeclareGlobal[Vault](content.Options{}),
 )
 
 type Article struct {
@@ -77,4 +79,30 @@ type Sample struct {
 
 type Scrap struct {
 	Text *string `json:"text" cms:"textarea,localized"`
+}
+
+// Banner and Vault are globals the contract suite writes: the seed leaves them unwritten.
+type Banner struct {
+	Heading  string     `json:"heading" cms:"localized"`
+	Code     string     `json:"code" max:"8"`
+	Caption  *string    `json:"caption" cms:"localized"`
+	Notes    *string    `json:"notes" cms:"textarea,localized"`
+	Motto    *string    `json:"motto" cms:"localized" default:"hello"`
+	Quantity int64      `json:"quantity" min:"1" max:"10"`
+	Rank     *int64     `json:"rank"`
+	Score    *float64   `json:"score" min:"-1.5" max:"99.5"`
+	Weight   float64    `json:"weight" default:"1.5"`
+	Active   bool       `json:"active"`
+	Checked  *bool      `json:"checked"`
+	Day      *date.Date `json:"day" cms:"localized"`
+	At       *time.Time `json:"at"`
+	Size     string     `json:"size" options:"s,m,l" default:"m"`
+	Tone     *string    `json:"tone" options:"warm,cool" default:"warm"`
+	Secret   *string    `json:"secret" cms:"internal"`
+	Tier     int64      `json:"tier" default:"3" cms:"internal"`
+}
+
+type Vault struct {
+	Text   *string `json:"text" cms:"textarea,localized"`
+	Secret *string `json:"secret" cms:"internal"`
 }

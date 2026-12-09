@@ -14,19 +14,22 @@ type Entry struct {
 // Payload is an entry as the API serves it.
 type Payload map[string]any
 
-// PayloadOf builds the served form of an entry read in a locale: its envelope,
-// then every field of the type, null where nothing is stored.
+// PayloadOf builds the served form of an entry or a global read in a locale: its
+// envelope, then every field of the type, null where nothing is stored.
 func (t Type) PayloadOf(locale string, entry Entry) Payload {
 	payload := Payload{
 		"id":        entry.ID,
 		"type":      t.Handle,
 		"locale":    locale,
-		"uri":       nil,
 		"createdAt": formatMoment(entry.CreatedAt),
 		"updatedAt": formatMoment(entry.UpdatedAt),
 	}
+	// Only an entry can be routed.
+	if !t.IsGlobal() {
+		payload["uri"] = nil
+	}
 
-	for _, field := range t.FieldsWithTitle() {
+	for _, field := range t.AllFields() {
 		value := entry.Values[field.Name]
 		if moment, isMoment := value.(time.Time); isMoment {
 			value = formatMoment(moment)

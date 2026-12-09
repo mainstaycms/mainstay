@@ -47,10 +47,19 @@ type Field struct {
 	Default any `json:"default,omitempty"`
 }
 
+// Shape says whether a type holds many entries or one record. The zero shape is
+// an entry type.
+type Shape string
+
+// Global is a type with one record, such as a site's footer. It has no title and
+// no plural: its capabilities are named by its handle.
+const Global Shape = "global"
+
 type Type struct {
 	Handle string `json:"handle"`
 	Label  string `json:"label"`
-	// Plural is the noun of the type's capabilities, as in edit_<plural>.
+	Shape  Shape  `json:"shape,omitempty"`
+	// Plural is the noun of an entry type's capabilities, as in edit_<plural>.
 	Plural string `json:"plural"`
 	// Public lets a caller without a token read the type.
 	Public bool    `json:"public"`
@@ -139,13 +148,22 @@ func (f Field) Column() string {
 	return snakeCase(f.Name)
 }
 
-// FieldsWithTitle is the declared fields behind the implicit required title.
-func (t Type) FieldsWithTitle() []Field {
+func (t Type) IsGlobal() bool {
+	return t.Shape == Global
+}
+
+// AllFields is the declared fields, behind the implicit required title of an
+// entry type.
+func (t Type) AllFields() []Field {
+	if t.IsGlobal() {
+		return t.Fields
+	}
+
 	return append([]Field{{Name: TitleField, Type: Text, Required: true, Localized: true}}, t.Fields...)
 }
 
 func (t Type) Field(name string) (Field, bool) {
-	for _, field := range t.FieldsWithTitle() {
+	for _, field := range t.AllFields() {
 		if field.Name == name {
 			return field, true
 		}
@@ -170,8 +188,8 @@ func (t Type) Validate() error {
 		return fmt.Errorf("type %s has no label", t.Handle)
 	}
 
-	if !handlePattern.MatchString(t.Plural) {
-		return fmt.Errorf("type %s has no lower snake_case plural", t.Handle)
+	if err := t.validatePlural(); err != nil {
+		return err
 	}
 
 	seen := map[string]bool{}
@@ -183,6 +201,19 @@ func (t Type) Validate() error {
 			return fmt.Errorf("type %s declares field %s twice", t.Handle, field.Name)
 		}
 		seen[field.Name] = true
+	}
+
+	return nil
+}
+
+func (t Type) validatePlural() error {
+	switch {
+	case t.IsGlobal() && t.Plural != "":
+		return fmt.Errorf("global %s has a plural, but its capabilities are named by its handle", t.Handle)
+	case t.Shape != "" && !t.IsGlobal():
+		return fmt.Errorf("type %s has unknown shape %q", t.Handle, t.Shape)
+	case !t.IsGlobal() && !handlePattern.MatchString(t.Plural):
+		return fmt.Errorf("type %s has no lower snake_case plural", t.Handle)
 	}
 
 	return nil

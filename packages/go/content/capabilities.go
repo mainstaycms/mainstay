@@ -1,7 +1,8 @@
 package content
 
-// The capability names of the contract. A type's are a verb and its plural, and
-// the same verb of every entry type is the verb and "entries".
+// The capability names of the contract. A type's are a verb and its noun, an
+// entry type's plural or a global's handle, and the same verb of every entry
+// type is the verb and "entries", of every global the verb and "globals".
 const (
 	Every         = "*"
 	Edit          = "edit"
@@ -12,19 +13,49 @@ const (
 	DeleteOthers  = "delete_others"
 
 	everyEntries = "entries"
+	everyGlobals = "globals"
 )
 
-var Verbs = []string{Edit, EditPublished, EditOthers, Publish, Delete, DeleteOthers}
+// Verbs are those of an entry type, GlobalVerbs those of a global, which has no
+// owner and is never trashed.
+var (
+	Verbs       = []string{Edit, EditPublished, EditOthers, Publish, Delete, DeleteOthers}
+	GlobalVerbs = []string{Edit, Publish}
+)
 
-// OtherCapabilities belong to no content type.
+// OtherCapabilities belong to no content type. The two of every global are here
+// so that they exist on a site with no global too, as in PHP.
 var OtherCapabilities = []string{
 	"edit_globals", "publish_globals", "manage_terms", "upload_media", "edit_others_media",
 	"manage_users", "manage_settings",
 }
 
-// Capability is the name of a verb on this type, such as edit_blog_posts.
+// Verbs are the verbs the type has.
+func (t Type) Verbs() []string {
+	if t.IsGlobal() {
+		return GlobalVerbs
+	}
+
+	return Verbs
+}
+
+// Capability is the name of a verb on this type, such as edit_blog_posts or, of a
+// global, edit_banner.
 func (t Type) Capability(verb string) string {
+	if t.IsGlobal() {
+		return verb + "_" + t.Handle
+	}
+
 	return verb + "_" + t.Plural
+}
+
+// AllCapability is the name of the verb on every type of this one's shape.
+func (t Type) AllCapability(verb string) string {
+	if t.IsGlobal() {
+		return verb + "_" + everyGlobals
+	}
+
+	return EntriesCapability(verb)
 }
 
 // EntriesCapability is the name of a verb on every entry type.
@@ -37,7 +68,9 @@ func (types Types) Capabilities() []string {
 	names := append([]string{Every}, OtherCapabilities...)
 	for _, verb := range Verbs {
 		names = append(names, EntriesCapability(verb))
-		for _, declared := range types {
+	}
+	for _, declared := range types {
+		for _, verb := range declared.Verbs() {
 			names = append(names, declared.Capability(verb))
 		}
 	}
