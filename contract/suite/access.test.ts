@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { bearer, get, type Answer } from './client.ts'
 import { MOST_PER_PAGE, expectedPage, expectJson, expectListing, expectRefusal, expectUnauthenticated, listing, titleOrderOf } from './expect.ts'
-import { descriptionOf, entriesOf, locales, normalizedDescription, payloadOf, publicTypes, readTypes, secretOf, typeNamed, types, withoutIgnoredKeys, type Json, type Payload } from './seed.ts'
+import { descriptionOf, entriesOf, isGlobal, locales, normalizedDescription, payloadOf, publicTypes, readTypes, secretOf, typeNamed, types, withoutIgnoredKeys, type Json, type Payload } from './seed.ts'
 
 const handles = types.map(({ handle }) => handle)
 const privateHandles = handles.filter((handle) => !typeNamed(handle).public)
@@ -12,27 +12,32 @@ const otherLocale = locales[1]!
 /* Per fixture token, the types whose internal fields it reads. Written out rather than derived,
    so the rule in content-model.md is checked and not restated. */
 const internalsOf: Record<string, string[]> = {
-  admin: ['blog_post', 'memo', 'sample'],
+  admin: ['blog_post', 'memo', 'sample', 'banner', 'vault'],
   admin_reader: [],
   admin_blog: ['blog_post'],
   admin_entries: ['blog_post', 'memo', 'sample'],
   admin_other_verbs: [],
-  editor: ['blog_post', 'memo', 'sample'],
+  editor: ['blog_post', 'memo', 'sample', 'banner', 'vault'],
   editor_memos: ['memo'],
   article_editor: [],
   viewer: [],
   viewer_overreach: [],
   granted: ['memo'],
   starred: [],
-  restricted: ['memo', 'sample'],
+  restricted: ['memo', 'sample', 'banner', 'vault'],
   restricted_entries: ['memo', 'sample'],
-  locked: [],
+  locked: ['banner', 'vault'],
   stale: [],
   writer: ['sample'],
   writer_edit_only: ['sample'],
   writer_unpublished: ['sample'],
   writer_delete_only: [],
   admin_samples: ['sample'],
+  admin_globals: ['banner', 'vault'],
+  banner_writer: ['banner'],
+  banner_edit_only: ['banner'],
+  banner_publish_only: [],
+  banner_locked: ['blog_post', 'memo', 'sample', 'banner', 'vault'],
 }
 const tokenKeys = Object.keys(internalsOf)
 const sees = (key: string, handle: string) => internalsOf[key]!.includes(handle)
@@ -51,7 +56,9 @@ it('has a seed with a private type and internal fields on a public and a private
 })
 
 describe('nobody', () => {
-  it.each(privateHandles.flatMap((handle) => [`/types/${handle}`, `/entries/${handle}`, `/entries/${handle}/1`]))('is refused %s with 401', async (path) => {
+  const readPaths = (handle: string) => isGlobal(typeNamed(handle)) ? [`/types/${handle}`, `/globals/${handle}`] : [`/types/${handle}`, `/entries/${handle}`, `/entries/${handle}/1`]
+
+  it.each(privateHandles.flatMap(readPaths))('is refused %s with 401', async (path) => {
     expectUnauthenticated(await get(path))
   })
 
@@ -66,7 +73,7 @@ describe('nobody', () => {
     expectUnauthenticated(await listing('memo', `?${query}`))
   })
 
-  it.each(['/types/nope', '/entries/nope', '/entries/nope/1'])('is told %s is not there, with 404', async (path) => {
+  it.each(['/types/nope', '/entries/nope', '/entries/nope/1', '/globals/nope'])('is told %s is not there, with 404', async (path) => {
     const answer = await get(path)
     expectRefusal(answer, 404)
     expect(answer.wwwAuthenticate).toBeNull()
@@ -116,6 +123,7 @@ describe('a token that is not one', () => {
   it.each([
     '/', '/types', '/types/article', '/types/memo', '/types/nope', '/entries/article', '/entries/article/101', '/entries/article/999',
     '/entries/nope', '/entries/memo?locale=de', '/entries/article?perPage=0', '/entries/article?page=abc', '/entries/article?sort=nope',
+    '/globals/banner', '/globals/vault', '/globals/nope', '/globals/banner?locale=de',
   ])('is refused %s with 401, before anything else about the request', async (path) => {
     expectUnauthenticated(await get(path, bearer('mst_nope')))
   })

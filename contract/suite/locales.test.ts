@@ -37,7 +37,7 @@ describe('GET /entries/{type}?locale=', () => {
     expectListing(await listing('article', `?locale=${value}`), expectedPage('article'))
   })
 
-  it.each([`%20${otherLocale}%20`, `%C2%A0${otherLocale}`, `${otherLocale}%0A`])('trims locale=%s', async (value) => {
+  it.each([`%20${otherLocale}%20`, `%C2%A0${otherLocale}`, `${otherLocale}%0A`, `%00${otherLocale}%00`])('trims locale=%s', async (value) => {
     expectListing(await listing('article', `?locale=${value}`), expectedPage('article', { locale: otherLocale }))
   })
 

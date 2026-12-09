@@ -7,14 +7,14 @@ every app passes the same black-box suite over HTTP.
   package. PHP is the reference until the suite is complete, then the suite is.
 - `content-model.md`: the content model so far (entries with scalar fields, locales, tokens and
   who may read what, `where` filtering, creating, updating, translating and trashing entries and who
-  may), with the PHP source of each
+  may, reading and writing globals), with the PHP source of each
   rule and the PHP behaviour not copied.
 - `fixtures/seed.json`: the types, entries, roles, accounts and tokens every app serves for the suite.
 - `suite/`: the black-box suite (vitest, TypeScript, no dependency beyond the repo's vitest).
 - `php/`: the PHP reference app: the fixture types, the seed loader, a server and its `artisan`.
 
 Still to extract: the block schema, the export/import format, and the rest of the API beyond reading
-entries and types and creating, updating and trashing entries.
+entries and types, creating, updating and trashing entries, and reading and writing globals.
 
 ## Running the suite
 
@@ -30,8 +30,10 @@ its own config and is not picked up by `pnpm test`.
 The suite **writes entries**: it creates them in `sample` and `scrap`, and updates, translates and
 trashes only the ones it created, so what it reads of the other types is the seed's. Its files run one
 after another, since more than one writes and counts what is there. Load the seed with the app's own seed command
-before each run, as CI does; the suite does not assume the two types empty, so a second run against
-the same process passes too.
+before each run, as CI does. The suite does not assume the two types empty, but it also **writes the
+globals** `banner` and `vault`, which the seed leaves unwritten and the first tests of `globals.test.ts`
+need unwritten. A global cannot be taken back to unwritten, so a second run without reseeding fails
+those tests alone.
 
 `MAINSTAY_IGNORE_KEYS` (comma-separated, default none) names keys the suite strips from payloads
 and type descriptions before comparing. The PHP reference sets `content`.
@@ -62,21 +64,22 @@ The database is SQLite in `contract/php/database.sqlite`. For a server, give bot
 
 ## What each app provides
 
-- Serve the API of `content-model.md` under a prefix, to nobody and to bearer tokens: reading, and
-  creating, updating and trashing entries.
+- Serve the API of `content-model.md` under a prefix, to nobody and to bearer tokens: reading,
+  creating, updating and trashing entries, and reading and writing globals.
 - Provide `mainstay:token` as `content-model.md` says.
 - Declare the types of `fixtures/seed.json` in its own code, and create their tables with its
   `mainstay:sync`.
 - Before the suite runs, hold exactly the entries of `fixtures/seed.json`, loaded on boot or by a
   seed command of the app's own, which in Rust and Go loads entries, roles, accounts and tokens and
   refuses a file whose types are not the declared ones. The file holds `locales` (the content locales, the default
-  first), `types` (handle, label, plural, public, fields, a field with `localized: true` where it differs
+  first), `types` (handle, label, plural, public, fields; a global has `shape: "global"` and no plural, a field with `localized: true` where it differs
   between locales and `internal: true` where only some may see it) and `entries` by type handle, each entry with its fixed `id`, `createdAt`, `updatedAt`,
   `fields` (the shared fields) and `translations` (by locale, the localized fields). A field may
   declare `max` (text), `min` and `max` (integer, number) and `default`, which a create holds it to
   ("Declaring a type", "Create"), and a localized field's `default` holds in a translation an update
-  adds ("Update"). `sample` and `scrap` have no entries: the suite writes to them. An entry is
-  written in exactly the locales `translations` names. `title` is implicit, localized and in every
+  adds ("Update"). `sample` and `scrap` have no entries, and the globals `banner` and `vault` are not written: the
+  suite writes to them, and there is no way to seed a global. An entry is
+  written in exactly the locales `translations` names. `title` is implicit on an entry type, localized and in every
   translation; a field absent where it belongs is null. Ids and stamps are stored as given, not
   generated.
 - Access in the file: `roles` (`name`, `capabilities`; `administrator` and `editor` are PHP's own,

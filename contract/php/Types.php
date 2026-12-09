@@ -1,11 +1,12 @@
 <?php
 
-/* The types of ../fixtures/seed.json. Every entry type's title is localized without saying so. */
+/* The types of ../fixtures/seed.json. Every entry type's title is localized without saying so; a global has none. */
 
 namespace Contract;
 
 use Carbon\CarbonImmutable;
 use Mainstay\Content\Entry;
+use Mainstay\Content\GlobalSet;
 use Mainstay\Content\PublicRead;
 use Mainstay\Fields\Boolean;
 use Mainstay\Fields\Date;
@@ -145,4 +146,69 @@ class Scrap extends Entry
 {
     #[Textarea(localized: true)]
     public ?string $text;
+}
+
+/* The globals the suite writes: `sample`'s fields, with a localized `heading` in the title's place. */
+#[PublicRead]
+class Banner extends GlobalSet
+{
+    #[Text(required: true, localized: true)]
+    public string $heading;
+
+    #[Text(required: true, max: 8)]
+    public string $code;
+
+    #[Text(localized: true)]
+    public ?string $caption;
+
+    #[Textarea(localized: true)]
+    public ?string $notes;
+
+    #[Text(localized: true)]
+    public ?string $motto = 'hello';
+
+    #[Number(min: 1, max: 10)]
+    public int $quantity;
+
+    #[Number]
+    public ?int $rank;
+
+    #[Number(min: -1.5, max: 99.5)]
+    public ?float $score;
+
+    #[Number]
+    public float $weight = 1.5;
+
+    #[Boolean]
+    public bool $active;
+
+    #[Boolean]
+    public ?bool $checked;
+
+    #[Date(localized: true)]
+    public ?CarbonImmutable $day;
+
+    #[Date(time: true)]
+    public ?CarbonImmutable $at;
+
+    #[Select(options: ['s', 'm', 'l'])]
+    public string $size = 'm';
+
+    #[Select(options: ['warm', 'cool'])]
+    public ?string $tone = 'warm';
+
+    #[Internal, Text]
+    public ?string $secret;
+
+    #[Internal, Number]
+    public int $tier = 3;
+}
+
+class Vault extends GlobalSet
+{
+    #[Textarea(localized: true)]
+    public ?string $text;
+
+    #[Internal, Text]
+    public ?string $secret;
 }

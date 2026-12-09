@@ -1,12 +1,13 @@
-# Content model, slices 1, 2b, 3, 4, 5 and 6
+# Content model, slices 1, 2b, 3, 4, 5, 6 and 7
 
 The language-neutral model of what every Mainstay app serves: entries with
 scalar fields only (slice 1), in more than one content locale (slice 2b, "Locales"), to nobody or to
 an API token (slice 3, "Access"), filtered by `where` (slice 4, "Where"), created over the API
-(slice 5, "Create"), and updated, translated and trashed over it (slice 6, "Update", "Delete"). Read
+(slice 5, "Create"), updated, translated and trashed over it (slice 6, "Update", "Delete"), and
+globals, read and written (slice 7, "Globals"). Read
 off the PHP package (`packages/cms/src`); citations are `file:line` there.
 Out of scope and so unspecified: restoring and deleting for good, revisions, login, admin screens,
-drafts, relations, media, blocks, rich text, globals, taxonomies, paths, `depth`, `/schema`, `/path`,
+drafts, relations, media, blocks, rich text, taxonomies, paths, `depth`, `/schema`, `/path`,
 MCP. An app may ignore a query parameter it does not know
 (`depth`); the suite never sends one.
 
@@ -26,6 +27,8 @@ body. Requests send `Accept: application/json`.
 | `POST /entries/{type}` | `201`, the payload of the entry created, not wrapped; see "Create" |
 | `PATCH /entries/{type}/{id}` | `200`, the payload of the entry updated, not wrapped; see "Update" |
 | `DELETE /entries/{type}/{id}` | `204` and no body, the one answer that is not JSON; see "Delete" |
+| `GET /globals/{type}` | the global's payload in one locale, not wrapped; see "Globals" |
+| `PUT /globals/{type}` | `200`, the payload of the global written, not wrapped; see "Globals" |
 
 ## Declaring a type
 
@@ -53,7 +56,8 @@ A type is declared by
     and, for a localized field, what a translation added by an update stores ("Update").
 
 Every type also has an implicit field `title`, `text`, required and localized, which a declaration
-does not list (`Entry.php:30-31`). There are only entry types: `shape` is always `"entry"`.
+does not list (`Entry.php:30-31`). A type is an entry type, `shape` `"entry"`, unless it is declared a
+global, `"global"`, which differs as "Globals", "Declaring a global" says.
 
 A field `name` is camelCase `[a-z][A-Za-z0-9]*`, in Rust and Go at most 63 characters once
 snake_cased. Names are unique within a type and may not be
@@ -150,7 +154,9 @@ The content locales are `en`, the default, and `nl` (`mainstay.locales`, `config
   `Accept-Language` included.
 - The value is trimmed first, as `sort` is (`TrimStrings`, then `ConvertEmptyStringsToNull`,
   `Foundation/Configuration/Middleware.php:523-524`), so `%20nl%20` and `%C2%A0nl` are `nl` and `%20`
-  alone is `en`.
+  alone is `en`. NUL goes with the whitespace, as it does from a body's `locale` ("Update", "The
+  body"): `%00nl%00` is `nl`, while one inside (`n%00l`) is refused. (PHP's `Str::trim` leaves NUL;
+  unspecified there, and the Rust and Go apps strip it.)
 - Otherwise it is exactly `en` or `nl`, or a 422: `de`, `EN`, `Nl`, `nl-NL`, `en_US`, `en,nl`, `*`,
   `0` and `null` are refused. This holds whatever there is to read: an empty type, a page past the
   last.
@@ -415,7 +421,9 @@ the query string, not the body, not a cookie.
 - `Bearer <secret>` for a stored token: that token's account, limited by the token.
 - `Bearer <anything else>`: **401**, never a fall back to nobody, on a public type too
   (`AuthenticateToken.php:36-40`). Unknown, mistyped, revoked and a secret not starting `mst_` are
-  all this one case.
+  all this one case. So is the scheme alone, `Bearer` with nothing after it (`Bearer ` reaches an app
+  without its trailing space): an empty secret, which no token has. PHP answers nobody to it; the
+  Rust and Go apps fail closed (each app's own tests check it, the suite does not).
 
 That 401 comes before everything the API itself refuses: unknown type, unknown entry, bad `page`,
 `perPage`, `sort` or `locale`, and on `/` too. It does not come before routing: a path that is no
@@ -501,9 +509,12 @@ asks for no password.
   name that is missing, blank or over 255 characters; a capability no declared type derives (the empty
   string too); and a capability the account cannot hand out (`Capabilities.php:133-157`).
 - Derived names: `edit`, `edit_published`, `edit_others`, `publish`, `delete`, `delete_others` of each
-  `<plural>` and of `entries`; `edit_globals`, `publish_globals`, `manage_terms`, `upload_media`,
+  entry type's `<plural>` and of `entries`; `edit` and `publish` of each global's `<handle>` (`edit_banner`;
+  never a plural) and of `globals`; `manage_terms`, `upload_media`,
   `edit_others_media`, `manage_users`, `manage_settings`; and `*`. PHP adds what its globals,
-  taxonomies, plugins and settings derive, none of which the fixture has.
+  taxonomies, plugins and settings derive, none of which the fixture has. A global's names are handed
+  out as an entry type's are, `<verb>_<handle>` and `<verb>_globals` in place of `<verb>_<plural>` and
+  `<verb>_entries`.
 - What an account can hand out:
   - `*`: only where its **role** holds `*` and it has no denial at all.
   - `<verb>_<plural>`: where it holds that or `<verb>_entries` (rules 1 and 3 above).
@@ -666,7 +677,7 @@ and "Who may delete".
 
 ### Left to later slices
 
-Drafts, and so a writer who may edit and not publish; globals; relations, taxonomies, rich text
+Drafts, and so a writer who may edit and not publish; relations, taxonomies, rich text
 (`content`), media and blocks; paths, `template` and a routed type's `uri`; giving an entry to another
 owner; PHP's `published_by` and revisions. None of them is specified for a create either.
 
@@ -842,6 +853,181 @@ Deletes racing one another trash the entry once. Each is answered 204 or 404, at
 answers 204 to every delete that found the entry before the first one committed). With updates, see
 "Update", "Concurrent writes to one entry".
 
+## Globals
+
+A global is a type with **one record**, not many: a site's footer, its contact details. It is read with
+`GET /globals/{type}` and written with `PUT /globals/{type}` (`routes/api.php:31-32`,
+`ApiController.php:82-90`, `Operations.php:111-121`, `ContentStore.php:305-394`).
+
+```
+PUT /api/mainstay/globals/banner
+Authorization: Bearer mst_...
+Content-Type: application/json
+
+{"data":{"heading":"Hallo","code":"c","quantity":2},"locale":"nl"}
+```
+
+### Declaring a global
+
+As a type ("Declaring a type"), with `shape: "global"` and these differences (PHP: a class extending
+`GlobalSet` rather than `Entry`, `Content/GlobalSet.php`):
+
+- No `plural`. A global's capabilities are named by its **handle**: `edit_<handle>` and
+  `publish_<handle>`, with the all-globals forms `edit_globals` and `publish_globals`
+  (`Capabilities.php:24`, `183`). It has no other verbs: no `edit_published`, `edit_others`, `delete`.
+- No implicit `title` and no `content`: its fields are exactly those declared. Field names follow the entry rules, reserved names included, `title` and
+  `template` too. (PHP lets a global name a field `title`, `template` or `missing`; see "PHP behaviour
+  not copied".)
+- Handles share one namespace with entry types: no global and entry type have the same handle.
+
+`GET /types` lists globals with the entry types, in declaration order, under the same rules (nobody the
+public ones, a token all). A global's description is an entry type's (`Operations.php:166-182`) with
+`"shape":"global"`, `routed` false and `input` holding only the declared fields the caller may see (an
+empty `properties` is `{}`). Nothing else in this contract names a global's shape.
+
+### The global payload
+
+```json
+{"id":1,"type":"banner","locale":"nl","createdAt":"2026-12-09T10:42:16Z","updatedAt":"2026-12-09T10:42:17Z","heading":"Hallo","code":"c", ...}
+```
+
+As "The entry payload", without `uri` and without `title` (`Payload.php:24-40`; `uri` is an entry's
+only). `id` is a positive integer, the same in every locale, never changed by a write; nothing else about
+it is specified. `createdAt` is the time of the global's first write, in any locale, and `updatedAt` that
+of its last, the same in every locale. Every declared field the reader may see is present, null where
+optional and unset; an internal one is absent for a reader who may not see it.
+
+### Reading
+
+`GET /globals/{type}?locale=` reads it in one locale, `locale` read exactly as on `/entries` ("Locales":
+trimmed, absent or empty the default, anything that is no content locale a 422).
+
+- A global holds nothing until it is written, and is written per locale, as an entry is translated
+  (`ContentSchema.php:100-150`: the same two tables, the main one unique on the site). **A global not
+  written in the locale read is a 404**, never written included: there is no fallback to another locale
+  and no record of defaults (`ContentStore.php:305-321`). So a fresh install answers 404 for every global
+  in every locale.
+- Who reads is as for an entry type ("Access"): nobody reads a public global and is refused a private
+  one with 401 (written or not, whatever the locale holds); any token reads every global. No read
+  answers 403. Internal fields are seen through the token by rules 1 to 3 of "What each caller reads",
+  with `own` = `edit_<handle>` and `every` = `edit_globals` (`GlobalPolicy.php:22-25`). So `edit_entries`
+  shows no global's internals, and a denial of `edit_entries` hides none.
+- Order: a bearer token that is not stored, 401; a handle that is no global, 404 (to nobody too); a bad
+  `locale`; nobody on a private global, 401; not written in the locale, 404. Where nobody sends a private
+  global a bad `locale`, 401 or 422 is unspecified (PHP: 422).
+- `depth` is not specified; the suite sends none.
+
+### Writing
+
+`PUT` changes the global in one locale, live at once, and answers it with `200`, the payload as
+`GET /globals/{type}` with the locale written answers a reader who sees its internal fields.
+
+**A merge, not a replacement.** Despite the verb, a `PUT` is what `PATCH` is to an entry: **only the
+fields given change**, and every field left out keeps what is stored, in the locale written and in
+every other (`ContentStore.php:323-340`, "Only the keys given change"). There is no way to reset a
+global to its defaults but to give every field.
+
+**The body** is an update's ("Update", "The body"), every rule: `application/json` only; a JSON object
+with `data`, an object, and optionally `locale`; every other body a 422, `"data":[]` included; up to 1 MiB
+taken, 413 past it from the Rust and Go apps; strings stripped at both ends and blank as null, `locale`
+included; a `locale` that is not a string, or not a content locale once stripped, a 422.
+
+**The locale written:**
+
+- No locale (absent, `null` or blank): the default locale, which the global must be written in already,
+  or the write is a **404** and writes nothing. So the **first write of a global names its locale**; a
+  `PUT` without one never writes a global or a locale that is not there (`ContentStore.php:353-355`,
+  "the request's language never creates content").
+- A content locale the global is written in: that locale is updated.
+- A content locale it is not written in: that locale is **written**, and the global itself where it was
+  never written. Each field left out then holds what a create would give it ("Create", "Each field"): a
+  shared field already stored keeps its value; otherwise its `default`, else `false` for a required
+  boolean, else null where optional, else a 422 naming it. So the first write gives every required
+  field without a default, and adding a locale gives every such localized one.
+
+**Each field**, keys and values exactly as "Update", "The data": exactly the declared field names (any
+other key, `title`, `template`, `id`, a field of another global, is a 422 `{"message"}` with no `errors`,
+reported instead of value faults); left out keeps what is stored; `null` or blank is null where optional,
+even with a `default`, `false` for a required boolean, else a 422; a value is judged by every rule of
+"Create", "Each field" (the field's JSON type, `max`, `min`, the 32-bit range, dates and moments in two
+forms, options in exact case, no NUL), a fault the create's 422 with `errors` keyed by exactly the fields
+at fault. `{"data":{}}` on a locale that is there changes no field and is answered 200.
+
+**The answer.** `id` and `createdAt` as they were (the first write sets both); `updatedAt` the time of
+the write, for the global as a whole, so every locale reads the same one, every write answered 200
+setting it, `{"data":{}}` and a locale added included; the shared fields as now stored, the same in
+every locale; the localized ones of the locale written, another locale's untouched.
+
+**Nothing is half-written.** A write refused with any status changes nothing: no field, no locale added,
+no stamp, and a global never written stays unwritten in every locale (`ContentStore.php:2129-2286`,
+validation before one transaction). An app answers 200 only once the change is stored.
+
+### Who may write
+
+Nobody: 401, `WWW-Authenticate: Bearer`, on a public global as on a private one. A token: its account,
+through the token, must hold `edit` and `publish` of the global (`GlobalPolicy.php:27-35`,
+`ContentStore.php:350`), each judged apart by rules 1 to 3 under "What each caller reads", with `own` =
+`<verb>_<handle>` and `every` = `<verb>_globals`. The entry forms count for nothing here: a token of
+`edit_entries` and `publish_entries` is refused, a denial of `edit_entries` stops nothing. Otherwise 403
+`{"message"}`, with no `WWW-Authenticate`.
+
+**No owner.** A global belongs to no account: whoever holds the capabilities writes it, whoever wrote it
+before, and nothing records who did.
+
+### Order of checks
+
+1. A bearer token that is not stored: 401, as on every route.
+2. A handle that is no global, an entry type's included: 404, to nobody too.
+3. Nobody: 401. A token without the capabilities: 403. Before any look at the body, so a body that is not
+   JSON, an unknown key or a bad value from such a caller is still a 401 or a 403, and so is a write
+   without a locale to a global not written in the default one.
+4. A body past 1 MiB: 413, from the Rust and Go apps, whatever it holds.
+5. No locale named, and the global not written in the default locale: 404. A body names a locale as under
+   "Update", "Order of checks", step 4, so an unreadable body (not JSON, another content type, not an
+   object) names none and is this 404, as in PHP, which looks for the translation before it judges the
+   data (`ContentStore.php:353-355`).
+6. The content type, the body, `locale`, the keys, then every value: 422.
+
+Where `locale` is bad and the caller is refused at 3, which is answered is unspecified (PHP: 422, as it
+reads the locale before it authorizes). A bad `locale` is a locale named, so step 5 does not apply to it.
+Among the 422s of 6, which is reported first is unspecified, except that an unknown key is reported
+instead of value faults.
+
+### No list, no trash, no entries
+
+- No route lists globals: `GET /globals` is a 404, its message the router's.
+- `POST`, `PATCH` and `DELETE /globals/{type}` are **405**, changing nothing; a global is never created,
+  trashed or deleted as far as the API is concerned. The 405's message is not looked at.
+- A global is no entry type and an entry type no global: `/entries/{global}` and `/entries/{global}/{id}`
+  are 404 for every method, and `/globals/{entry type}` is 404 (`Operations.php:155-164`). Nobody is
+  answered 404 on these as on a handle nothing has, a private global's included.
+- No `where`, `sort`, `page` or `perPage`: there is one record.
+
+### Concurrent writes to one global
+
+What every app guarantees, as PHP does (`ContentStore.php:342-394`, the unique index on the main table's
+site and on `(parent_id, locale)`):
+
+- First writes racing, in one locale or several: the global is written once, every request answered 200,
+  one `id`; each locale named is written, holding one of the values given in it.
+- Requests adding the same locale at once: one adds it and the others update it; every one is 200.
+- Writes racing on different fields keep every one of them; on the same field, the one written last is
+  kept, the others lost without notice, each having been answered 200 with its own value. There is no
+  conflict check (no `ETag`, no `If-Match`).
+- `updatedAt` never goes back, as for an entry ("Update", "Concurrent writes to one entry").
+- None of this is ever a 500, on any database.
+
+### The fixture globals
+
+`fixtures/seed.json` declares `banner` (public: `sample`'s fields, with a required localized `heading`
+in the title's place) and `vault` (private: a localized optional `text` and an internal `secret`), and
+writes neither: the suite writes them, and its first tests need them unwritten, so **the suite needs the
+seed loaded afresh before it runs** (every run reseeds). The role `banner_writer` (`edit_banner`,
+`publish_banner`) and its account `banner-writer@example.test` with tokens `banner_writer` (`*`),
+`banner_edit_only` and `banner_publish_only`; the account `banner-locked@example.test`, an administrator
+denied `publish_banner`, with `banner_locked` (`*`); and the admin's `admin_globals` (`edit_globals`,
+`publish_globals`) are there for "Who may write".
+
 ## Refusals
 
 Every refusal is `{"message": "<text>"}` and nothing else, `Content-Type: application/json`
@@ -869,14 +1055,20 @@ non-empty.
 | 404 | an update or delete of an entry that is not there or is trashed; an update without a locale of an entry not written in the default locale ("Update", "Which entry") |
 | 413 | an update whose body is past 1 MiB, from the Rust and Go apps |
 | 422 | an update whose body, `locale`, keys or values are not taken, as a create's ("Update") |
+| 404 | `/globals/{type}` for a handle that is no global; `GET` of a global not written in the locale read; a `PUT` without a locale of a global not written in the default one ("Globals") |
+| 401 | `GET` of a private global by nobody; `PUT` of any global by nobody ("Globals") |
+| 403 | a `PUT` by a token whose account, through it, lacks `edit` or `publish` of the global ("Globals") |
+| 405 | `POST`, `PATCH` or `DELETE /globals/{type}`; the message is not looked at ("Globals") |
+| 413 | a `PUT` whose body is past 1 MiB, from the Rust and Go apps |
+| 422 | a `PUT` whose body, `locale`, keys or values are not taken, as an update's; a `GET` with a bad `locale` ("Globals") |
 
 One fault at a time: where a request has several (an unknown type and `perPage=0`), which status
 wins is unspecified. PHP's own order is parse `where` as JSON and whole numbers, then the `perPage` cap, then `page`,
 then the type lookup, then `perPage` below 1, the locale, `where` and sorting, then the entry
 (`Operations.php:65-73`, `ContentStore.php:142-153`).
 
-There is no 403 on any read route ("Access"). A create, an update and a delete check in their own
-order, under "Create", "Update" and "Delete".
+There is no 403 on any read route ("Access"). A create, an update, a delete and a global's write check
+in their own order, under "Create", "Update", "Delete" and "Globals".
 
 ## PHP behaviour not copied
 
@@ -1037,3 +1229,20 @@ order, under "Create", "Update" and "Delete".
     (`published_by`, `ContentStore.php:1252-1274`). Neither shows in the API; revisions are a later slice.
 66. The 403 names the first capability missing (`This needs edit_published_samples.`), and the 404
     names PHP's class (`Contract\Sample 7 is not there to write.`); wording is not part of the contract.
+67. A global's `PUT` with `locale` given as a list or an object is a **500** (`Operations.php:118`, a
+    `?string` parameter), as in a create (47). The contract refuses it (422); untested.
+68. `"data":[]` in a global's `PUT` is read as `{}`: 200, changing nothing but `updatedAt`. The contract
+    refuses a list (422); untested.
+69. A global's `PUT` judges `locale` before anything else: nobody sending `"locale":"de"` is answered 422,
+    not 401; so does its `GET` (`?locale=de` to nobody on a private global). Unspecified ("Globals").
+70. The leniency of 39 and 62, and the faults of 43 to 46 (an integer past 32 bits, a NUL inside a
+    string, a textarea past 65535 bytes on MySQL), hold for a global's `PUT` as for a create. Not tested.
+71. PHP lets a global declare fields named `title`, `template` and `missing` (`ContentSchema.php:81-83`
+    reserves them only on entries). The contract reserves them on every type, so a declaration moves
+    between apps.
+72. `depth` on `GET /globals/{type}` is judged before the 401, as on entries (21): nobody asking a private
+    global with `depth=9` is answered 422. Not in the contract.
+73. A global's `PUT` reads `locale` and `data` from the query string where the body has none, as an
+    update does (60). Unspecified; the suite sends none.
+74. A global's write files a revision of what it replaced and names its publisher (65). Neither shows in
+    the API.

@@ -14,10 +14,12 @@ export interface FieldDeclaration {
   default?: string | number | boolean
 }
 
+/* A type is an entry type unless it says it is a global, which has no plural: its capabilities are named by its handle. */
 export interface TypeDeclaration {
   handle: string
   label: string
-  plural: string
+  shape?: 'global'
+  plural?: string
   public: boolean
   fields: FieldDeclaration[]
 }
@@ -49,9 +51,11 @@ export const defaultLocale = locales[0]!
 export const types = seed.types
 export const publicTypes = types.filter((type) => type.public)
 
-/* The types the suite creates entries in. They grow with every run, so nothing reads them against the seed. */
+export const isGlobal = (type: TypeDeclaration): boolean => type.shape === 'global'
+
+/* The entry types the suite creates entries in. They grow with every run, so nothing reads them against the seed. */
 export const writtenHandles = ['sample', 'scrap']
-export const readTypes = types.filter(({ handle }) => !writtenHandles.includes(handle))
+export const readTypes = types.filter((type) => !isGlobal(type) && !writtenHandles.includes(type.handle))
 
 export const secretOf = (key: string): string => {
   const token = seed.tokens.find((candidate) => candidate.key === key)
@@ -67,8 +71,9 @@ export const entriesOf = (handle: string, locale = defaultLocale): SeedEntry[] =
 
 const titleField: FieldDeclaration = { name: 'title', type: 'text', required: true }
 
-/* An internal field is there only for a reader who may see the type's internals. */
-const fieldsOf = (type: TypeDeclaration, internal: boolean): FieldDeclaration[] => [titleField, ...type.fields.filter((field) => internal || !field.internal)]
+/* An internal field is there only for a reader who may see the type's internals. A global has no title. */
+export const fieldsOf = (type: TypeDeclaration, internal: boolean): FieldDeclaration[] =>
+  [...(isGlobal(type) ? [] : [titleField]), ...type.fields.filter((field) => internal || !field.internal)]
 
 export const typeNamed = (handle: string): TypeDeclaration => {
   const type = types.find((candidate) => candidate.handle === handle)
@@ -121,7 +126,7 @@ export const descriptionOf = (handle: string, internal = false): Payload => {
   return {
     handle,
     label: type.label,
-    shape: 'entry',
+    shape: isGlobal(type) ? 'global' : 'entry',
     routed: false,
     public: type.public,
     input: {

@@ -176,22 +176,56 @@ paths:
   /globals/{type}:
     parameters: [{ $ref: "#/components/parameters/Type" }]
     get:
+      summary: The global of that type, one record per type, in one locale.
+      description: >
+        A global not written in the locale read, never written included, is a 404, with no fallback and
+        no defaults. Nobody reads a public global and is refused a private one with 401; any token reads
+        every global, internal fields where it holds edit_<handle> or edit_globals. There is no 403. A
+        handle that is no global (an entry type's included) is a 404. See content-model.md, "Globals".
       parameters:
         - { $ref: "#/components/parameters/Locale" }
         - { $ref: "#/components/parameters/Depth" }
       responses:
         "401": { $ref: "#/components/responses/Refusal" }
-        "403": { $ref: "#/components/responses/Refusal" }
         "422": { $ref: "#/components/responses/Refusal" }
-        "200": { $ref: "#/components/responses/Object" }
+        "200":
+          description: >
+            The global's payload: id, type, locale, createdAt, updatedAt and its declared fields; no uri
+            and no title.
+          content:
+            application/json:
+              schema: { type: object }
         "404": { $ref: "#/components/responses/Refusal" }
     put:
+      summary: Writes the fields given of the global in one locale, writing the global or that locale where it is missing.
+      description: >
+        Despite the verb, a merge, as PATCH on an entry: only the fields given change, one left out keeps
+        what is stored. The body, strings, nulls and values are an update's. With a locale named that
+        the global is not written in, that locale is written (the global itself the first time), each
+        field left out taking what a create would give it: its default, false for a required boolean,
+        null where optional, else a 422 naming it. Without a locale (absent, null or blank) the default
+        locale is written and must be there already, or 404, so a first write names its locale.
+        updatedAt is the time of the write, createdAt that of the first. Nobody is a 401; a token needs
+        edit and publish of the global (edit_<handle> or edit_globals, publish_<handle> or
+        publish_globals), or 403; a global has no owner. Checked in this order: a token that is not
+        stored (401), the global (404), the caller (401, 403), the body's size (413), the default
+        locale's absence where none is named (404), then the content type, body, locale, keys and values
+        (422). A refused write changes nothing. POST, PATCH and DELETE are 405. See content-model.md, "Globals".
       requestBody: { $ref: "#/components/requestBodies/Write" }
       responses:
         "401": { $ref: "#/components/responses/Refusal" }
         "403": { $ref: "#/components/responses/Refusal" }
         "404": { $ref: "#/components/responses/Refusal" }
-        "200": { $ref: "#/components/responses/Object" }
+        "200":
+          description: The global's payload as GET /globals/{type} reads it in the locale written, internal fields included.
+          content:
+            application/json:
+              schema: { type: object }
+        "413":
+          description: A body past 1 MiB, from the Rust and Go apps; PHP's limit is its web server's.
+          content:
+            application/json:
+              schema: { type: object, required: [message], properties: { message: { type: string } } }
         "422": { $ref: "#/components/responses/Refusal" }
   /drafts:
     get:
@@ -256,7 +290,7 @@ paths:
         "404": { $ref: "#/components/responses/Refusal" }
 components:
   securitySchemes:
-    bearer: { type: http, scheme: bearer, description: "Token of the form mst_ plus 48 characters, stored as its SHA-384; no expiry. No token reads as nobody, who reads public types only; a token that is not stored is a 401 on every route. Any valid token reads every type; internal fields need edit_<plural> or edit_entries. See content-model.md, Access." }
+    bearer: { type: http, scheme: bearer, description: "Token of the form mst_ plus 48 characters, stored as its SHA-384; no expiry. No token reads as nobody, who reads public types only; a token that is not stored is a 401 on every route. Any valid token reads every type; internal fields need edit_<plural> or edit_entries, of a global edit_<handle> or edit_globals. See content-model.md, Access." }
   parameters:
     Type: { name: type, in: path, required: true, schema: { type: string } }
     Id: { name: id, in: path, required: true, schema: { type: integer } }
@@ -289,8 +323,8 @@ components:
     Refusal:
       description: >
         Every refusal is JSON with a message. 401 (with WWW-Authenticate: Bearer) for nobody refused
-        and for a bearer token that is not stored, 403 for a known caller refused (never on /, /types
-        or /entries reads), 404 for a missing type, entry or draft, 422 for a failed write
+        and for a bearer token that is not stored, 403 for a known caller refused (never on /, /types,
+        /entries or /globals reads), 404 for a missing type, entry or draft, 422 for a failed write
         or a bad query (a 422 from validation also carries errors, keyed by field name, each a list of
         messages).
       content:

@@ -44,6 +44,16 @@ describe.skipIf(!program)('mainstay:token', () => {
   })
 
   it.each([
+    ['banner-writer@example.test', ['edit_banner', 'publish_banner'], true],
+    ['admin@example.test', ['edit_globals'], true],
+    ['banner-writer@example.test', ['publish_banner'], false],
+  ])('mints a global\'s own capabilities, named by its handle: %s with %j', async (email, capabilities, internal) => {
+    const answer = await get('/types/banner', bearer(mint(email, capabilities)))
+    expectJson(answer, 200)
+    expect('secret' in ((answer.body as Payload).input as { properties: Payload }).properties).toBe(internal)
+  })
+
+  it.each([
     ['an email with no account', ['nobody@example.test', 'suite']],
     ['no name', ['admin@example.test']],
     ['an empty name', ['admin@example.test', '']],
@@ -58,6 +68,9 @@ describe.skipIf(!program)('mainstay:token', () => {
     ['everything, from an administrator with a denial', ['restricted@example.test', 'suite', '--capability=*']],
     ['an all-types form one type of which is denied', ['restricted@example.test', 'suite', '--capability=edit_entries']],
     ['an all-types form from an account holding one type', ['article-editor@example.test', 'suite', '--capability=edit_entries']],
+    ['a global\'s capability by a plural', ['admin@example.test', 'suite', '--capability=edit_banners']],
+    ['every global\'s, from an account holding one', ['banner-writer@example.test', 'suite', '--capability=edit_globals']],
+    ['a global\'s the account lacks', ['banner-writer@example.test', 'suite', '--capability=publish_vault']],
   ])('refuses %s: a failing exit and no secret', (_name, args) => {
     const result = run(args)
     expect(result.error).toBeUndefined()

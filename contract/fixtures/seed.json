@@ -276,6 +276,145 @@
           "localized": true
         }
       ]
+    },
+    {
+      "handle": "banner",
+      "label": "Banner",
+      "shape": "global",
+      "public": true,
+      "fields": [
+        {
+          "name": "heading",
+          "type": "text",
+          "required": true,
+          "localized": true
+        },
+        {
+          "name": "code",
+          "type": "text",
+          "required": true,
+          "max": 8
+        },
+        {
+          "name": "caption",
+          "type": "text",
+          "required": false,
+          "localized": true
+        },
+        {
+          "name": "notes",
+          "type": "textarea",
+          "required": false,
+          "localized": true
+        },
+        {
+          "name": "motto",
+          "type": "text",
+          "required": false,
+          "localized": true,
+          "default": "hello"
+        },
+        {
+          "name": "quantity",
+          "type": "integer",
+          "required": true,
+          "min": 1,
+          "max": 10
+        },
+        {
+          "name": "rank",
+          "type": "integer",
+          "required": false
+        },
+        {
+          "name": "score",
+          "type": "number",
+          "required": false,
+          "min": -1.5,
+          "max": 99.5
+        },
+        {
+          "name": "weight",
+          "type": "number",
+          "required": true,
+          "default": 1.5
+        },
+        {
+          "name": "active",
+          "type": "boolean",
+          "required": true
+        },
+        {
+          "name": "checked",
+          "type": "boolean",
+          "required": false
+        },
+        {
+          "name": "day",
+          "type": "date",
+          "required": false,
+          "localized": true
+        },
+        {
+          "name": "at",
+          "type": "moment",
+          "required": false
+        },
+        {
+          "name": "size",
+          "type": "select",
+          "required": true,
+          "options": [
+            "s",
+            "m",
+            "l"
+          ],
+          "default": "m"
+        },
+        {
+          "name": "tone",
+          "type": "select",
+          "required": false,
+          "options": [
+            "warm",
+            "cool"
+          ],
+          "default": "warm"
+        },
+        {
+          "name": "secret",
+          "type": "text",
+          "required": false,
+          "internal": true
+        },
+        {
+          "name": "tier",
+          "type": "integer",
+          "required": true,
+          "internal": true,
+          "default": 3
+        }
+      ]
+    },
+    {
+      "handle": "vault",
+      "label": "Vault",
+      "shape": "global",
+      "public": false,
+      "fields": [
+        {
+          "name": "text",
+          "type": "textarea",
+          "required": false,
+          "localized": true
+        },
+        {
+          "name": "secret",
+          "type": "text",
+          "required": false,
+          "internal": true
+        }
+      ]
     }
   ],
   "entries": {
@@ -1092,6 +1231,13 @@
         "publish_samples",
         "delete_samples"
       ]
+    },
+    {
+      "name": "banner_writer",
+      "capabilities": [
+        "edit_banner",
+        "publish_banner"
+      ]
     }
   ],
   "users": [
@@ -1165,6 +1311,22 @@
       "role": "sample_writer",
       "grants": [],
       "denials": []
+    },
+    {
+      "email": "banner-writer@example.test",
+      "name": "Test banner-writer",
+      "role": "banner_writer",
+      "grants": [],
+      "denials": []
+    },
+    {
+      "email": "banner-locked@example.test",
+      "name": "Test banner-locked",
+      "role": "administrator",
+      "grants": [],
+      "denials": [
+        "publish_banner"
+      ]
     }
   ],
   "tokens": [
@@ -1340,6 +1502,47 @@
         "delete_samples"
       ],
       "secret": "mst_FakeTestTokenAdminSamples00000000000000000000000"
+    },
+    {
+      "key": "admin_globals",
+      "user": "admin@example.test",
+      "capabilities": [
+        "edit_globals",
+        "publish_globals"
+      ],
+      "secret": "mst_FakeTestTokenAdminGlobals00000000000000000000000"
+    },
+    {
+      "key": "banner_writer",
+      "user": "banner-writer@example.test",
+      "capabilities": [
+        "*"
+      ],
+      "secret": "mst_FakeTestTokenBannerWriter00000000000000000000000"
+    },
+    {
+      "key": "banner_edit_only",
+      "user": "banner-writer@example.test",
+      "capabilities": [
+        "edit_banner"
+      ],
+      "secret": "mst_FakeTestTokenBannerEditOnly000000000000000000000"
+    },
+    {
+      "key": "banner_publish_only",
+      "user": "banner-writer@example.test",
+      "capabilities": [
+        "publish_banner"
+      ],
+      "secret": "mst_FakeTestTokenBannerPublishOnly000000000000000000"
+    },
+    {
+      "key": "banner_locked",
+      "user": "banner-locked@example.test",
+      "capabilities": [
+        "*"
+      ],
+      "secret": "mst_FakeTestTokenBannerLocked00000000000000000000000"
     }
   ]
 }
