@@ -337,7 +337,9 @@ class ContentStore
      | its insert was in a transaction of the write's own, a savepoint inside
      | a caller's, so a caller's Postgres transaction goes on. The rows are
      | read again with a lock where a plain read would answer from the
-     | caller's older snapshot and miss them.
+     | caller's older snapshot and miss them. A save can lose twice -- the
+     | row to a first save in another locale, then its locale's row to a save
+     | adding the same locale -- so it runs three times at most.
      */
     public function saveGlobal(string $type, array $data, ?string $locale = null, bool $overrideAccess = false): GlobalSet
     {
@@ -366,7 +368,7 @@ class ContentStore
 
                 break;
             } catch (UniqueConstraintViolationException $exception) {
-                if (($row !== null && $translations->has($locale)) || $attempt > 1) {
+                if (($row !== null && $translations->has($locale)) || $attempt > 2) {
                     throw $exception;
                 }
             }
