@@ -3,14 +3,18 @@ package content
 // The capability names of the contract. A type's are a verb and its plural, and
 // the same verb of every entry type is the verb and "entries".
 const (
-	Every   = "*"
-	Edit    = "edit"
-	Publish = "publish"
+	Every         = "*"
+	Edit          = "edit"
+	EditPublished = "edit_published"
+	EditOthers    = "edit_others"
+	Publish       = "publish"
+	Delete        = "delete"
+	DeleteOthers  = "delete_others"
 
 	everyEntries = "entries"
 )
 
-var Verbs = []string{Edit, "edit_published", "edit_others", Publish, "delete", "delete_others"}
+var Verbs = []string{Edit, EditPublished, EditOthers, Publish, Delete, DeleteOthers}
 
 // OtherCapabilities belong to no content type.
 var OtherCapabilities = []string{

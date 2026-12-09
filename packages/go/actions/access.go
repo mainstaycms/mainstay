@@ -72,10 +72,11 @@ func createAccessTables(ctx context.Context) ([]string, error) {
 // has it. The role, grants and denials are read as they are now.
 func FindCaller(ctx context.Context, secret string) (access.Caller, bool, error) {
 	type row struct {
-		Role    db.JSON[[]string] `db:"role_capabilities"`
-		Grants  db.JSON[[]string] `db:"grants"`
-		Denials db.JSON[[]string] `db:"denials"`
-		Token   db.JSON[[]string] `db:"token_capabilities"`
+		AccountID int64             `db:"account_id"`
+		Role      db.JSON[[]string] `db:"role_capabilities"`
+		Grants    db.JSON[[]string] `db:"grants"`
+		Denials   db.JSON[[]string] `db:"denials"`
+		Token     db.JSON[[]string] `db:"token_capabilities"`
 	}
 	var rows []row
 	err := db.Table(tokensTable).
@@ -83,6 +84,7 @@ func FindCaller(ctx context.Context, secret string) (access.Caller, bool, error)
 		Join(rolesTable, rolesTable+".id", "=", usersTable+".role_id").
 		Where(tokensTable+".token_hash", "=", access.HashSecret(secret)).
 		Select(
+			usersTable+".id as account_id",
 			rolesTable+".capabilities as role_capabilities",
 			usersTable+".grants",
 			usersTable+".denials",
@@ -94,7 +96,7 @@ func FindCaller(ctx context.Context, secret string) (access.Caller, bool, error)
 	}
 
 	found := rows[0]
-	account := access.Account{Role: found.Role.V, Grants: found.Grants.V, Denials: found.Denials.V}
+	account := access.Account{ID: found.AccountID, Role: found.Role.V, Grants: found.Grants.V, Denials: found.Denials.V}
 
 	return access.TokenCaller(account, found.Token.V), true, nil
 }
@@ -153,7 +155,7 @@ func findAccount(ctx context.Context, email string) (int64, access.Account, erro
 
 	found := rows[0]
 
-	return found.ID, access.Account{Role: found.Role.V, Grants: found.Grants.V, Denials: found.Denials.V}, nil
+	return found.ID, access.Account{ID: found.ID, Role: found.Role.V, Grants: found.Grants.V, Denials: found.Denials.V}, nil
 }
 
 func insertToken(ctx context.Context, userID int64, name, secret string, capabilities []string) error {

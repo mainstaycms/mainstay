@@ -5,7 +5,6 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"maps"
 	"math"
 	"slices"
 	"strings"
@@ -15,8 +14,8 @@ import (
 	"go.laravel.com/date"
 )
 
-// MaxCreateBytes is the longest body a create takes.
-const MaxCreateBytes = 1 << 20
+// MaxBodyBytes is the longest body a create or an update takes.
+const MaxBodyBytes = 1 << 20
 
 // Create is an entry to be written in one locale: Values holds every field of
 // the type by name, as it is stored.
@@ -35,32 +34,16 @@ func (FieldErrors) Error() string {
 // ParseCreate reads the body of a create. Faults in values come back together as
 // FieldErrors; any other error is about the body, its locale or its keys.
 func (t Type) ParseCreate(body []byte, locales Locales) (Create, error) {
-	// The decoder refuses invalid UTF-8, a lone surrogate and a repeated name.
-	var request struct {
-		Data   jsontext.Value `json:"data"`
-		Locale jsontext.Value `json:"locale"`
-	}
-	if err := json.Unmarshal(body, &request); err != nil {
-		return Create{}, errors.New("the body must be a JSON object, with no name twice")
-	}
-	if request.Data.Kind() != jsontext.KindBeginObject {
-		return Create{}, errors.New("data must be an object of fields")
-	}
-	var data map[string]jsontext.Value
-	if err := json.Unmarshal(request.Data, &data); err != nil {
-		return Create{}, fmt.Errorf("reading data: %w", err)
-	}
-
-	locale, err := locales.fromBody(request.Locale)
+	request, err := t.readRequest(body, locales)
 	if err != nil {
 		return Create{}, err
 	}
-	values, err := t.createdValues(data)
+	values, err := t.createdValues(request.data)
 	if err != nil {
 		return Create{}, err
 	}
 
-	return Create{Locale: locale, Values: values}, nil
+	return Create{Locale: request.locale, Values: values}, nil
 }
 
 // fromBody is the locale a create names, absent and null being the default.
@@ -81,12 +64,6 @@ func (l Locales) fromBody(raw jsontext.Value) (string, error) {
 }
 
 func (t Type) createdValues(data map[string]jsontext.Value) (map[string]any, error) {
-	for _, name := range slices.Sorted(maps.Keys(data)) {
-		if _, declared := t.Field(name); !declared {
-			return nil, fmt.Errorf("type %s has no field %.64q", t.Handle, name)
-		}
-	}
-
 	values, faults := map[string]any{}, FieldErrors{}
 	for _, field := range t.FieldsWithTitle() {
 		value, err := field.created(data[field.Name])

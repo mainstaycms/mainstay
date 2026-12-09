@@ -69,17 +69,21 @@ const seedDocument = `{
   },
   "roles": [
     {"name": "administrator", "capabilities": ["*"]},
-    {"name": "viewer", "capabilities": []}
+    {"name": "viewer", "capabilities": []},
+    {"name": "author", "capabilities": ["edit_samples", "edit_published_samples", "publish_samples", "delete_samples"]}
   ],
   "users": [
     {"email": "admin@example.test", "name": "Admin", "role": "administrator", "grants": [], "denials": []},
+    {"email": "author@example.test", "name": "Author", "role": "author", "grants": [], "denials": []},
     {"email": "viewer@example.test", "name": "Viewer", "role": "viewer", "grants": ["*"], "denials": []},
     {"email": "restricted@example.test", "name": "Restricted", "role": "administrator", "grants": [], "denials": ["edit_blog_posts"]}
   ],
   "tokens": [
     {"key": "admin", "user": "admin@example.test", "capabilities": ["*"], "secret": "mst_FakeAdmin"},
     {"key": "viewer", "user": "viewer@example.test", "capabilities": ["*"], "secret": "mst_FakeViewer"},
-    {"key": "drafter", "user": "admin@example.test", "capabilities": ["edit_entries"], "secret": "mst_FakeDrafter"}
+    {"key": "drafter", "user": "admin@example.test", "capabilities": ["edit_entries"], "secret": "mst_FakeDrafter"},
+    {"key": "author", "user": "author@example.test", "capabilities": ["*"], "secret": "mst_FakeAuthor"},
+    {"key": "author_second", "user": "author@example.test", "capabilities": ["edit_samples", "edit_published_samples", "publish_samples", "delete_samples"], "secret": "mst_FakeAuthorSecond"}
   ]
 }`
 

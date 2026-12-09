@@ -1,6 +1,8 @@
 package routes
 
 import (
+	"net/http"
+
 	"go.laravel.com/config"
 	"go.laravel.com/routing"
 	"go.laravel.com/web"
@@ -14,6 +16,7 @@ import (
 )
 
 func API(route *routing.Router, cfg *config.Config) {
+	unrouted := route
 	route = route.Middleware(middleware.Authenticate{})
 
 	route.Get("/", about.Show)
@@ -26,5 +29,20 @@ func API(route *routing.Router, cfg *config.Config) {
 
 	route.Post("/entries/{type}", entries.Store).
 		Middleware(middleware.LeaveBodyUnread{}).
-		Limits(web.Limits{Body: content.MaxCreateBytes, Uploads: content.MaxCreateBytes})
+		Limits(web.Limits{Body: content.MaxBodyBytes, Uploads: content.MaxBodyBytes})
+
+	route.Patch("/entries/{type}/{id}", entries.Update).Where("id", routing.Number).
+		Middleware(middleware.LeaveBodyUnread{}).
+		Limits(web.Limits{Body: content.MaxBodyBytes, Uploads: content.MaxBodyBytes})
+
+	// No body is read, so a malformed one cannot be answered ahead of the 404 and
+	// the 403.
+	route.Delete("/entries/{type}/{id}", entries.Destroy).Where("id", routing.Number).
+		Middleware(middleware.LeaveBodyUnread{})
+
+	// A path no route has is a 404 whatever the body: the router would parse a
+	// malformed one first and answer 400.
+	unrouted.Fallback(func(*web.Request) *web.Response {
+		return web.Abort(http.StatusNotFound)
+	}).Middleware(middleware.LeaveBodyUnread{})
 }

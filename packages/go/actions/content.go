@@ -3,6 +3,7 @@ package actions
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"net/http"
@@ -103,13 +104,23 @@ func columnsOf(declared content.Type, values map[string]any, localized bool) db.
 	return columns
 }
 
-// CreateEntry stores a new entry written in one locale, both of its rows or
-// neither, and returns it as it reads back.
-func CreateEntry(ctx context.Context, declared content.Type, create content.Create) (content.Entry, error) {
+// The columns of an entry's main table that no field has.
+const (
+	ownerColumn   = "owner_id"
+	trashedColumn = "deleted_at"
+)
+
+func writeTime(ctx context.Context) time.Time {
+	return date.Now(ctx).UTC().Truncate(time.Second)
+}
+
+// CreateEntry stores a new entry of an account written in one locale, both of
+// its rows or neither, and returns it as it reads back.
+func CreateEntry(ctx context.Context, declared content.Type, create content.Create, ownerID int64) (content.Entry, error) {
 	return db.TransactionValue(ctx, func(ctx context.Context) (content.Entry, error) {
-		now := date.Now(ctx).UTC().Truncate(time.Second)
+		now := writeTime(ctx)
 		shared := columnsOf(declared, create.Values, false)
-		shared["created_at"], shared["updated_at"] = now, now
+		shared["created_at"], shared["updated_at"], shared[ownerColumn] = now, now, ownerID
 
 		id, err := db.Table(declared.Table()).InsertGetID(ctx, shared)
 		if err != nil {
@@ -123,6 +134,148 @@ func CreateEntry(ctx context.Context, declared content.Type, create content.Crea
 	})
 }
 
+// EntryRecord is what who may write an entry depends on: its owner, none for a
+// seeded one, and the locales it is written in.
+type EntryRecord struct {
+	Owner     *int64
+	WrittenIn []string
+}
+
+// FindEntryRecord answers 404 where the type has no entry with that id, or one
+// that is trashed.
+func FindEntryRecord(ctx context.Context, declared content.Type, id int64) (EntryRecord, error) {
+	table, locales := declared.Table(), declared.LocalesTable()
+
+	var rows []struct {
+		Owner  *int64 `db:"owner_id"`
+		Locale string `db:"locale"`
+	}
+	err := db.Table(table).
+		Join(locales, locales+".parent_id", "=", table+".id").
+		Where(table+".id", "=", id).
+		WhereNull(table+"."+trashedColumn).
+		Select(table+"."+ownerColumn, locales+".locale").
+		GetInto(ctx, &rows)
+	if err != nil {
+		return EntryRecord{}, err
+	}
+	if len(rows) == 0 {
+		return EntryRecord{}, notFound(declared, id)
+	}
+
+	record := EntryRecord{Owner: rows[0].Owner}
+	for _, row := range rows {
+		record.WrittenIn = append(record.WrittenIn, row.Locale)
+	}
+
+	return record, nil
+}
+
+func notFound(declared content.Type, id int64) error {
+	return web.Errorf(http.StatusNotFound, "The type %s has no entry %d.", declared.Handle, id)
+}
+
+// EntryNotWrittenIn is the 404 for an entry read or written in a locale it is not
+// written in.
+func EntryNotWrittenIn(declared content.Type, id int64, locale string) error {
+	return web.Errorf(http.StatusNotFound, "The type %s has no entry %d in %s.", declared.Handle, id, locale)
+}
+
+// UpdateEntry writes the fields an update names, and the translation it adds,
+// all or nothing, and returns the entry as it reads back in the update's
+// locale. Only the named columns are written, never a row read earlier, so
+// requests that name other fields of one entry all keep theirs. Every writer of
+// an entry first takes its row, so they queue in one order and cannot deadlock,
+// and an entry trashed meanwhile is a 404 that revives nothing.
+func UpdateEntry(ctx context.Context, declared content.Type, id int64, update content.Update) (content.Entry, error) {
+	return db.TransactionValue(ctx, func(ctx context.Context) (content.Entry, error) {
+		shared := givenColumns(declared, update.Shared)
+		shared["updated_at"] = writeTime(ctx)
+		touched, err := notTrashed(declared, id).Update(ctx, shared)
+		if err != nil {
+			return content.Entry{}, fmt.Errorf("updating a %s: %w", declared.Handle, err)
+		}
+		if touched == 0 {
+			return content.Entry{}, notFound(declared, id)
+		}
+		// The stamp is read again with the row held: a writer that waited for it
+		// would otherwise commit after one whose clock was read later, and the
+		// entry's updatedAt would go back.
+		if _, err := notTrashed(declared, id).Update(ctx, db.Values{"updated_at": writeTime(ctx)}); err != nil {
+			return content.Entry{}, fmt.Errorf("stamping a %s: %w", declared.Handle, err)
+		}
+		if err := writeTranslation(ctx, declared, id, update); err != nil {
+			return content.Entry{}, fmt.Errorf("updating a %s in %s: %w", declared.Handle, update.Locale, err)
+		}
+
+		return FindEntry(ctx, declared, update.Locale, id)
+	})
+}
+
+func notTrashed(declared content.Type, id int64) *db.Query {
+	return db.Table(declared.Table()).Where("id", "=", id).WhereNull(trashedColumn)
+}
+
+// givenColumns is the columns of the fields in values, and only those.
+func givenColumns(declared content.Type, values map[string]any) db.Values {
+	columns := db.Values{}
+	for name, value := range values {
+		field, _ := declared.Field(name)
+		columns[field.Column()] = value
+	}
+
+	return columns
+}
+
+// writeTranslation adds the translation or updates the one there. The row of the
+// entry is held, so a request adding what another added first finds it and
+// updates it instead.
+func writeTranslation(ctx context.Context, declared content.Type, id int64, update content.Update) error {
+	locales := declared.LocalesTable()
+	if update.Adding() {
+		row := givenColumns(declared, update.Translation)
+		row["parent_id"], row["locale"] = id, update.Locale
+		added, err := db.Table(locales).InsertOrIgnore(ctx, row)
+		if err != nil || added > 0 {
+			return err
+		}
+		// An ignored insert says a row was there, and the ignoring also hides a
+		// refusal that was not that.
+		there, err := translationOf(locales, id, update.Locale).Count(ctx)
+		if err != nil {
+			return err
+		}
+		if there != 1 {
+			return errors.New("the translation was neither added nor there")
+		}
+	}
+	if len(update.Localized) == 0 {
+		return nil
+	}
+	_, err := translationOf(locales, id, update.Locale).Update(ctx, givenColumns(declared, update.Localized))
+
+	return err
+}
+
+func translationOf(locales string, id int64, locale string) *db.Query {
+	return db.Table(locales).Where("parent_id", "=", id).Where("locale", "=", locale)
+}
+
+// TrashEntry marks the entry trashed in every locale, and answers 404 where it
+// is not there or another request trashed it first. The row stays, so its id is
+// never given to another entry.
+func TrashEntry(ctx context.Context, declared content.Type, id int64) error {
+	trashed, err := notTrashed(declared, id).Update(ctx, db.Values{trashedColumn: writeTime(ctx)})
+	if err != nil {
+		return fmt.Errorf("trashing a %s: %w", declared.Handle, err)
+	}
+	if trashed == 0 {
+		return notFound(declared, id)
+	}
+
+	return nil
+}
+
 // FindEntry answers 404 where the type has no entry with that id written in the
 // locale.
 func FindEntry(ctx context.Context, declared content.Type, locale string, id int64) (content.Entry, error) {
@@ -131,7 +284,7 @@ func FindEntry(ctx context.Context, declared content.Type, locale string, id int
 		return content.Entry{}, err
 	}
 	if len(entries) == 0 {
-		return content.Entry{}, web.Errorf(http.StatusNotFound, "The type %s has no entry %d in %s.", declared.Handle, id, locale)
+		return content.Entry{}, EntryNotWrittenIn(declared, id, locale)
 	}
 
 	return entries[0], nil
@@ -205,7 +358,8 @@ func entriesOf(declared content.Type, locale string) *db.Query {
 
 	return db.Table(table).
 		Join(locales, locales+".parent_id", "=", table+".id").
-		Where(locales+".locale", "=", locale)
+		Where(locales+".locale", "=", locale).
+		WhereNull(table + "." + trashedColumn)
 }
 
 // readEntries scans into a struct built from the declaration, so the framework

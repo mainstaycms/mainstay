@@ -60,6 +60,7 @@ type Sample struct {
 	Code     string     `json:"code" max:"8"`
 	Caption  *string    `json:"caption" cms:"localized"`
 	Notes    *string    `json:"notes" cms:"textarea,localized"`
+	Motto    *string    `json:"motto" cms:"localized" default:"hello"`
 	Quantity int64      `json:"quantity" min:"1" max:"10"`
 	Rank     *int64     `json:"rank"`
 	Score    *float64   `json:"score" min:"-1.5" max:"99.5"`

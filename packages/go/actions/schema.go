@@ -45,9 +45,9 @@ type column struct {
 	name     string
 	kind     content.FieldType
 	nullable bool
-	// isField says the column holds a declared field, so sync may add it to a
-	// table that exists.
-	isField bool
+	// addable says sync may add the column to a table that exists: it holds a
+	// declared field or a mark every entry may lack.
+	addable bool
 }
 
 type table struct {
@@ -145,9 +145,16 @@ func tablesOf(declared content.Type) []table {
 		if field.Localized {
 			holder = &locales
 		}
-		holder.columns = append(holder.columns, column{name: field.Column(), kind: field.Type, nullable: !field.Required, isField: true})
+		holder.columns = append(holder.columns, column{name: field.Column(), kind: field.Type, nullable: !field.Required, addable: true})
 	}
-	main.columns = append(main.columns, column{name: "created_at", kind: content.Moment}, column{name: "updated_at", kind: content.Moment})
+	main.columns = append(main.columns,
+		column{name: "created_at", kind: content.Moment},
+		column{name: "updated_at", kind: content.Moment},
+		// The account that created the entry, and when it was trashed. A row is
+		// never deleted, so an id is never given twice.
+		column{name: ownerColumn, kind: parentKey, nullable: true, addable: true},
+		column{name: trashedColumn, kind: content.Moment, nullable: true, addable: true},
+	)
 
 	return []table{main, locales}
 }
@@ -234,7 +241,7 @@ func compare(ctx context.Context, wanted table, live, sibling map[string]db.Colu
 				mismatches = append(mismatches, fmt.Sprintf("%s: %s in the database, declared %s", where,
 					shape(strings.ToLower(found.Type), found.Nullable), shape(types[declared.kind], declared.nullable)))
 			}
-		case !declared.isField:
+		case !declared.addable:
 			mismatches = append(mismatches, where+": missing, so this is no content table")
 		case inSibling:
 			mismatches = append(mismatches, where+": the column is in the sibling table, so whether the field is localized has changed")

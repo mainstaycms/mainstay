@@ -1,8 +1,8 @@
 # Mainstay, Go
 
-Slices 1 to 5 of Mainstay as a native app on [Laravel for Go](https://laravel.com/go/docs): the content
+Slices 1 to 6 of Mainstay as a native app on [Laravel for Go](https://laravel.com/go/docs): the content
 API of `contract/api.openapi.yaml` (entries with scalar fields, locales, API tokens, `where`
-filtering, creating entries), mounted at `/api/mainstay`. It passes the black-box suite in `contract/suite`.
+filtering, creating, updating, translating and trashing entries), mounted at `/api/mainstay`. It passes the black-box suite in `contract/suite`.
 
 ## Run it
 
@@ -21,7 +21,7 @@ Tests (`go test ./...`) run on the database `DATABASE_URL` names. On PostgreSQL 
 framework makes its own `_test_N` databases beside it, so the user must be allowed to create
 databases; on SQLite they run in memory.
 
-The contract suite, from the repository root. It creates entries in `sample` and `scrap`, so seed
+The contract suite, from the repository root. It creates, updates and trashes entries in `sample` and `scrap`, so seed
 again before each run:
 
 ```
@@ -33,9 +33,11 @@ database, the suite checks that command too, and writes tokens.
 
 ## Access
 
-Without a token only public types are read and nothing is created. A request with
+Without a token only public types are read and nothing is written. A request with
 `Authorization: Bearer <secret>` reads every type, and a type's internal fields where the token and
-its account may both edit it; it creates where they may both edit and publish it. A secret that is
+its account may both edit it; it creates where they may both edit and publish it, updates where they
+may also edit it once published (and edit others' entries, for an entry another account created), and
+trashes where they may delete it (and delete others'). Each verb is judged apart. A secret that is
 not stored is a 401. `contract/content-model.md` ("Access") has the rules, and `access/`
 is the one package that applies them.
 
@@ -66,7 +68,32 @@ caller is judged before the body is read. The entry and its translation are writ
 transaction. A body past 1 MiB is a 413; Go's server may close the connection on a client still
 sending a much longer one before it reads the answer. A moment outside the years 1000 to 9999 in UTC
 is a 422, and a fraction of a second is cut off first, so `9999-12-31T23:59:59.9Z` is taken. A
-textarea is bounded by the body alone. There is no update or delete yet.
+textarea is bounded by the body alone.
+
+## Updating and trashing
+
+`PATCH /entries/{type}/{id}` with `{"data": {...}, "locale": "nl"}` writes only the fields it names
+and answers the entry with a 200; named with a locale the entry is not written in, it adds that
+translation, each localized field left out holding what a create gives it. `DELETE /entries/{type}/{id}`
+trashes the entry in every locale and answers 204. `contract/content-model.md` ("Update", "Delete") has
+the rules. As for a create, the caller is judged before the body is read, by the entry's owner, the
+account that created it (`owner_id`; none for a seeded entry, which is another account's to every
+account). The one look at a body ahead of that is the contract's own order: an entry not written in the
+default locale is a 404 to an update that names no locale, so for such an entry the body is peeked at
+for its locale alone, and one that cannot be read names none.
+
+A write takes the entry's row first (`UPDATE ... WHERE deleted_at IS NULL`), stamps `updated_at` again once it holds it, then writes its translation,
+in one transaction, so racing writers queue in one order and cannot deadlock. Only the named columns are
+written, never a row read earlier, so updates of different fields all survive. A translation is added with
+an ignored insert on the unique `(parent_id, locale)`, so of several requests adding it one inserts it and
+the rest update it. An update or delete that finds the entry trashed is a 404 and revives nothing. SQLite
+runs its transactions as `BEGIN IMMEDIATE` and waits five seconds for the lock, which the framework's
+driver sets, so parallel writers wait their turn and are not answered "database is locked".
+
+Trashing sets `deleted_at` and keeps the row, so an id is never given to another entry, whatever the
+database and whether or not it was the highest. Nothing in this API shows a trashed entry; restoring and
+deleting for good are a later slice. `owner_id` holds no foreign key: deleting an account (there is
+no command for it) leaves its entries owned by an id that no account has.
 
 The router would parse a JSON body, and answer a malformed one, before the handler could refuse the
 caller, so `middleware.LeaveBodyUnread` marks the create route as reading its own. The framework's
@@ -109,8 +136,8 @@ what 32 bits hold. A declaration no app could store panics at startup.
 
 ## How content is stored
 
-A table per type, as in PHP: `<handle>` with `id`, a column per shared field, `created_at` and
-`updated_at`, and `<handle>_locales` with `id`, `parent_id`, `locale` (unique together with
+A table per type, as in PHP: `<handle>` with `id`, a column per shared field, `created_at`,
+`updated_at`, `owner_id` and `deleted_at`, and `<handle>_locales` with `id`, `parent_id`, `locale` (unique together with
 `parent_id`) and a column per localized field. Columns are the field names in snake_case. There
 are no migrations.
 

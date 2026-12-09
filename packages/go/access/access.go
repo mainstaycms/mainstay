@@ -15,6 +15,7 @@ import (
 // Account is what an account may do: its role's capabilities, and what it was
 // granted and denied besides.
 type Account struct {
+	ID                    int64
 	Role, Grants, Denials []string
 }
 
@@ -49,10 +50,47 @@ func (c Caller) View(declared content.Type) (content.Type, bool) {
 // through its account, may not both edit and publish the type. Who passes may
 // edit it, so sees every field.
 func (c Caller) AuthorizeCreate(declared content.Type) error {
+	return c.require(declared, content.Edit, content.Publish)
+}
+
+// AuthorizeUpdate is AuthorizeCreate's judgment of an entry that is there: each
+// verb apart, and edit_others as well where the entry is not the caller's own.
+func (c Caller) AuthorizeUpdate(declared content.Type, owner *int64) error {
+	verbs := []string{content.Edit, content.EditPublished, content.Publish}
+	if !c.owns(owner) {
+		verbs = append(verbs, content.EditOthers)
+	}
+
+	return c.require(declared, verbs...)
+}
+
+// AuthorizeDelete asks for delete, and delete_others where the entry is not the
+// caller's own. Neither edit nor publish matters to a delete.
+func (c Caller) AuthorizeDelete(declared content.Type, owner *int64) error {
+	verbs := []string{content.Delete}
+	if !c.owns(owner) {
+		verbs = append(verbs, content.DeleteOthers)
+	}
+
+	return c.require(declared, verbs...)
+}
+
+// AccountID is the account the caller's token belongs to, and false for nobody.
+func (c Caller) AccountID() (int64, bool) {
+	return c.account.ID, c.hasToken
+}
+
+// owns says the entry was created by the caller's account, whichever of its
+// tokens did. An entry with no owner is nobody's.
+func (c Caller) owns(owner *int64) bool {
+	return c.hasToken && owner != nil && *owner == c.account.ID
+}
+
+func (c Caller) require(declared content.Type, verbs ...string) error {
 	if !c.hasToken {
 		return Unauthenticated()
 	}
-	for _, verb := range []string{content.Edit, content.Publish} {
+	for _, verb := range verbs {
 		if !c.may(verb, declared) {
 			return web.Errorf(http.StatusForbidden, "This needs %s.", declared.Capability(verb))
 		}

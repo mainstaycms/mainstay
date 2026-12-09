@@ -28,6 +28,13 @@ var committedProbe = content.MustDeclare[CommittedProbe](content.Options{Plural:
 
 func committed(t *testing.T) context.Context {
 	t.Helper()
+
+	return committedTypes(t, committedProbe)
+}
+
+// committedTypes is committed with these types' tables, which it drops again.
+func committedTypes(t *testing.T, probes ...content.Type) context.Context {
+	t.Helper()
 	environment := map[string]string{"APP_ENV": "testing", "OTEL_SDK_DISABLED": "true"}
 	if url := os.Getenv("DATABASE_URL"); strings.HasPrefix(url, "sqlite:") {
 		environment["DATABASE_URL"] = "sqlite:" + filepath.Join(t.TempDir(), "committed.sqlite")
@@ -37,15 +44,17 @@ func committed(t *testing.T) context.Context {
 	drop := func() {
 		// A test's context is over by the time its cleanups run.
 		ctx := context.WithoutCancel(ctx)
-		for _, table := range []string{committedProbe.LocalesTable(), committedProbe.Table()} {
-			if err := schema.DropIfExists(ctx, table); err != nil {
-				t.Error(err)
+		for _, probe := range probes {
+			for _, table := range []string{probe.LocalesTable(), probe.Table()} {
+				if err := schema.DropIfExists(ctx, table); err != nil {
+					t.Error(err)
+				}
 			}
 		}
 	}
 	drop()
 	t.Cleanup(drop)
-	if _, err := actions.Sync(ctx, content.Types{committedProbe}); err != nil {
+	if _, err := actions.Sync(ctx, content.Types(probes)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -53,7 +62,7 @@ func committed(t *testing.T) context.Context {
 }
 
 func create(ctx context.Context) (int64, error) {
-	entry, err := actions.CreateEntry(ctx, committedProbe, content.Create{Locale: "en", Values: map[string]any{"title": "t"}})
+	entry, err := actions.CreateEntry(ctx, committedProbe, content.Create{Locale: "en", Values: map[string]any{"title": "t"}}, 1)
 
 	return entry.ID, err
 }
