@@ -8,7 +8,7 @@ use laravel::validation::InvalidInput;
 use serde_json::value::RawValue;
 use serde_json::{Map, Value};
 
-use super::change::Change;
+use super::change::{Adding, Change};
 use super::content_type::ContentType;
 use super::field::Field;
 use super::refusal::Refusal;
@@ -47,59 +47,64 @@ impl<'a> Submission<'a> {
         let mut values = Map::new();
         let mut errors = InvalidInput::new();
 
-        self.read(content_type.fields_with_title(), &mut values, &mut errors);
+        self.read(content_type.all_fields(), &mut values, &mut errors);
 
         finished(values, errors)
     }
 
     /// What an update writes: the fields given, read as a create reads them, and where it adds a
-    /// translation, the localized fields it leaves out as a create would store them.
+    /// translation, the localized fields it leaves out as a create would store them; where it writes
+    /// a global for the first time, the shared ones too.
     ///
     /// # Errors
     ///
-    /// As [`Submission::values_for`]; a translation that is added also needs its required fields.
-    pub fn change_for(&self, content_type: &ContentType, adds_translation: bool) -> laravel::Result<Change> {
+    /// As [`Submission::values_for`]; what is added also needs its required fields.
+    pub fn change_for(&self, content_type: &ContentType, adding: Adding) -> laravel::Result<Change> {
         self.refuse_unknown_keys(content_type)?;
 
         let is_given = |field: &Field| self.data.contains_key(field.name);
+        let is_added = |field: &Field| match adding {
+            Adding::Nothing => false,
+            Adding::Translation => field.is_localized,
+            Adding::Record => true,
+        };
         let mut given = Map::new();
         let mut left_out = Map::new();
         let mut errors = InvalidInput::new();
 
+        self.read(content_type.all_fields().filter(is_given), &mut given, &mut errors);
         self.read(
-            content_type.fields_with_title().filter(is_given),
-            &mut given,
+            content_type
+                .all_fields()
+                .filter(|field| is_added(field) && !is_given(field)),
+            &mut left_out,
             &mut errors,
         );
 
-        if adds_translation {
-            let is_left_out_and_localized = |field: &Field| field.is_localized && !is_given(field);
-
-            self.read(
-                content_type.fields_with_title().filter(is_left_out_and_localized),
-                &mut left_out,
-                &mut errors,
-            );
-        }
-
         let given = finished(given, errors)?;
-        let new_translation = adds_translation.then(|| {
+        let stored_among = |is_localized: bool| -> Map<String, Value> {
             content_type
-                .fields_with_title()
-                .filter(|field| field.is_localized)
+                .all_fields()
+                .filter(|field| field.is_localized == is_localized && is_added(field))
                 .filter_map(|field| {
                     let value = given.get(field.name).or_else(|| left_out.get(field.name))?;
 
                     Some((field.name.to_owned(), value.clone()))
                 })
                 .collect()
-        });
+        };
+        let new_translation = (adding != Adding::Nothing).then(|| stored_among(true));
+        let new_record = (adding == Adding::Record).then(|| stored_among(false));
 
-        Ok(Change { given, new_translation })
+        Ok(Change {
+            given,
+            new_translation,
+            new_record,
+        })
     }
 
     fn refuse_unknown_keys(&self, content_type: &ContentType) -> Result<(), Refusal> {
-        let is_field = |key: &str| content_type.fields_with_title().any(|field| field.name == key);
+        let is_field = |key: &str| content_type.all_fields().any(|field| field.name == key);
 
         match self.data.keys().find(|key| !is_field(key)) {
             Some(key) => Err(Refusal::unprocessable(format!(
@@ -372,7 +377,7 @@ mod tests {
         assert!(Submission::names_locale(deep.as_bytes()));
     }
 
-    fn change_of(body: &str, adds_translation: bool) -> laravel::Result<Change> {
+    fn change_of(body: &str, adding: Adding) -> laravel::Result<Change> {
         let content_type = ContentType::new("memo", "Memo", "memos").fields([
             Field::text("tag").localized().default("none"),
             Field::integer("rank").optional(),
@@ -380,12 +385,12 @@ mod tests {
 
         Submission::parse(body.as_bytes())
             .expect("the body parses")
-            .change_for(&content_type, adds_translation)
+            .change_for(&content_type, adding)
     }
 
     #[test]
     fn an_update_holds_the_fields_given_and_no_other() {
-        let change = change_of(r#"{"data":{"rank":null}}"#, false).expect("a change");
+        let change = change_of(r#"{"data":{"rank":null}}"#, Adding::Nothing).expect("a change");
 
         assert_eq!(Value::Object(change.given), json!({ "rank": null }));
         assert!(change.new_translation.is_none());
@@ -393,14 +398,43 @@ mod tests {
 
     #[test]
     fn a_translation_added_takes_what_is_given_then_the_defaults_and_needs_a_title() {
-        let change = change_of(r#"{"data":{"title":"Hallo"}}"#, true).expect("a change");
+        let change = change_of(r#"{"data":{"title":"Hallo"}}"#, Adding::Translation).expect("a change");
 
         assert_eq!(
             Value::Object(change.new_translation.expect("a translation")),
             json!({ "title": "Hallo", "tag": "none" })
         );
-        assert!(change_of(r#"{"data":{"tag":"x"}}"#, true).is_err());
-        assert!(change_of(r#"{"data":{"tag":"x"}}"#, false).is_ok());
+        assert!(change_of(r#"{"data":{"tag":"x"}}"#, Adding::Translation).is_err());
+        assert!(change_of(r#"{"data":{"tag":"x"}}"#, Adding::Nothing).is_ok());
+    }
+
+    #[test]
+    fn a_global_written_first_takes_every_field_and_one_written_in_a_locale_only_the_localized_ones() {
+        let global = ContentType::global("banner", "Banner").fields([
+            Field::text("heading").localized(),
+            Field::text("code"),
+            Field::integer("rank").optional().default(3),
+        ]);
+        let change = |body: &str, adding| {
+            Submission::parse(body.as_bytes())
+                .expect("the body parses")
+                .change_for(&global, adding)
+        };
+
+        let first = change(r#"{"data":{"heading":"Hi","code":"c"}}"#, Adding::Record).expect("a change");
+        assert_eq!(
+            Value::Object(first.new_record.expect("a record")),
+            json!({ "code": "c", "rank": 3 })
+        );
+        assert_eq!(
+            Value::Object(first.new_translation.expect("a translation")),
+            json!({ "heading": "Hi" })
+        );
+        assert!(change(r#"{"data":{"heading":"Hi"}}"#, Adding::Record).is_err());
+
+        let another = change(r#"{"data":{"heading":"Hi"}}"#, Adding::Translation).expect("a change");
+        assert!(another.new_record.is_none());
+        assert!(another.new_translation.is_some());
     }
 
     #[test]

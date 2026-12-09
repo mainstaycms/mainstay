@@ -82,6 +82,12 @@ impl SeedFile {
                 .find(|content_type| content_type.handle == handle)
                 .ok_or_else(|| format!("entries of undeclared type `{handle}`"))?;
 
+            if content_type.is_global() {
+                return Err(format!(
+                    "`{handle}` is a global, which is written over the API and not seeded"
+                ));
+            }
+
             entries
                 .iter()
                 .try_for_each(|entry| entry.validate(content_type, locales))?;
@@ -113,7 +119,7 @@ impl SeedEntry {
 fn check_values(values: &Map<String, Value>, content_type: &ContentType, is_localized: bool) -> Result<(), String> {
     let fields = || {
         content_type
-            .fields_with_title()
+            .all_fields()
             .filter(move |field| field.is_localized == is_localized)
     };
 

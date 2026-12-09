@@ -8,6 +8,7 @@ use laravel::axum::http::HeaderMap;
 use laravel::axum::http::header::CONTENT_TYPE;
 
 use crate::content::refusal::Refusal;
+use crate::content::submission::Submission;
 
 const LARGEST_BODY_BYTES: usize = 1024 * 1024;
 /// How much of a body that is too large is still read, and thrown away. A client that is cut off
@@ -15,14 +16,38 @@ const LARGEST_BODY_BYTES: usize = 1024 * 1024;
 const LARGEST_DRAINED_BYTES: usize = 16 * LARGEST_BODY_BYTES;
 const JSON_MEDIA_TYPE: &str = "application/json";
 
-pub async fn json_body(headers: &HeaderMap, body: Body) -> laravel::Result<Vec<u8>> {
-    let bytes = bounded(body).await?;
+/// A body within its size, not yet judged by its content type.
+pub struct RawBody {
+    bytes: Vec<u8>,
+    is_json: bool,
+}
 
-    if !is_json(headers) {
-        return Err(Refusal::unprocessable(format!("send the body as {JSON_MEDIA_TYPE}")).into());
+impl RawBody {
+    /// The bytes of a body sent as JSON, or the `422` of one that was not.
+    pub fn into_json(self) -> laravel::Result<Vec<u8>> {
+        if !self.is_json {
+            return Err(Refusal::unprocessable(format!("send the body as {JSON_MEDIA_TYPE}")).into());
+        }
+
+        Ok(self.bytes)
     }
 
-    Ok(bytes)
+    /// Whether the body is JSON that names a locale to write in; one sent as anything else names none.
+    pub fn names_locale(&self) -> bool {
+        self.is_json && Submission::names_locale(&self.bytes)
+    }
+}
+
+/// The body whatever it was sent as, refused only when it is too large.
+pub async fn raw_body(headers: &HeaderMap, body: Body) -> laravel::Result<RawBody> {
+    Ok(RawBody {
+        bytes: bounded(body).await?,
+        is_json: is_json(headers),
+    })
+}
+
+pub async fn json_body(headers: &HeaderMap, body: Body) -> laravel::Result<Vec<u8>> {
+    raw_body(headers, body).await?.into_json()
 }
 
 async fn bounded(mut body: Body) -> laravel::Result<Vec<u8>> {

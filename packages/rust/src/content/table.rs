@@ -11,6 +11,9 @@ use super::field::{Field, FieldKind};
 
 /// The account that created the entry; null for a seeded one, which is nobody's own.
 pub const OWNER_COLUMN: &str = "owner_id";
+/// The one value of a global's `site_id`, which its unique index holds to one record.
+pub const GLOBAL_SITE: i64 = 1;
+pub const SITE_COLUMN: &str = "site_id";
 /// When the entry was trashed. A trashed row stays, so its id is never given to another entry.
 pub const TRASHED_COLUMN: &str = "deleted_at";
 
@@ -118,7 +121,7 @@ impl ContentType {
     /// The main table first, since the sibling's foreign key references it.
     pub fn tables(&self) -> [Table; 2] {
         let columns_of = |is_localized| {
-            self.fields_with_title()
+            self.all_fields()
                 .filter(move |field| field.is_localized == is_localized)
                 .map(Column::of)
         };
@@ -127,8 +130,13 @@ impl ContentType {
         main.extend(columns_of(false));
         main.push(Column::required("created_at", ColumnKind::Timestamp));
         main.push(Column::required("updated_at", ColumnKind::Timestamp));
-        main.push(Column::optional(OWNER_COLUMN, ColumnKind::AccountId));
-        main.push(Column::optional(TRASHED_COLUMN, ColumnKind::Timestamp));
+
+        if self.is_global() {
+            main.push(Column::required(SITE_COLUMN, ColumnKind::BigInteger));
+        } else {
+            main.push(Column::optional(OWNER_COLUMN, ColumnKind::AccountId));
+            main.push(Column::optional(TRASHED_COLUMN, ColumnKind::Timestamp));
+        }
 
         let mut locales = vec![
             Column::required("id", ColumnKind::Id),

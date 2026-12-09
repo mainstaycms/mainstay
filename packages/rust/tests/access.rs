@@ -16,6 +16,9 @@ async fn nobody_is_refused_a_private_type_and_not_listed_it(app: Application) ->
         "/entries/memo/999",
         "/entries/memo/99999999999999999999",
         "/entries/memo?sort=nope",
+        "/types/vault",
+        "/globals/vault",
+        "/globals/vault?locale=nl",
     ] {
         app.get(format!("{API}{path}"))
             .await
@@ -25,7 +28,7 @@ async fn nobody_is_refused_a_private_type_and_not_listed_it(app: Application) ->
     app.get(format!("{API}/types"))
         .await
         .assert_ok()
-        .assert_json_count_at("data", 4);
+        .assert_json_count_at("data", 5);
 
     Ok(())
 }
@@ -120,6 +123,24 @@ async fn an_issued_secret_is_stored_hashed_and_goes_with_its_account(app: Applic
 }
 
 #[laravel::test]
+async fn a_global_s_capabilities_are_named_by_its_handle_and_handed_out_as_an_entry_type_s(
+    _app: Application,
+) -> laravel::Result<()> {
+    for (email, names) in [
+        ("banner-writer@example.test", vec!["edit_banner", "publish_banner"]),
+        (
+            "admin@example.test",
+            vec!["edit_globals", "publish_globals", "edit_vault"],
+        ),
+        ("banner-locked@example.test", vec!["edit_banner", "edit_globals"]),
+    ] {
+        assert!(issue(email, &names).await.is_ok(), "{email} {names:?}");
+    }
+
+    Ok(())
+}
+
+#[laravel::test]
 async fn a_refused_token_is_not_stored(_app: Application) -> laravel::Result<()> {
     let before = db::table("mainstay_tokens").count().await?;
 
@@ -128,6 +149,12 @@ async fn a_refused_token_is_not_stored(_app: Application) -> laravel::Result<()>
     assert!(issue("viewer@example.test", &["edit_memos"]).await.is_err());
     assert!(issue("restricted@example.test", &["edit_entries"]).await.is_err());
     assert!(issue("admin@example.test", &["Edit_memos"]).await.is_err());
+    assert!(issue("admin@example.test", &["edit_banners"]).await.is_err());
+    assert!(issue("admin@example.test", &["edit_published_banner"]).await.is_err());
+    assert!(issue("admin@example.test", &["delete_globals"]).await.is_err());
+    assert!(issue("banner-writer@example.test", &["edit_globals"]).await.is_err());
+    assert!(issue("banner-writer@example.test", &["publish_vault"]).await.is_err());
+    assert!(issue("banner-locked@example.test", &["publish_banner"]).await.is_err());
     assert_eq!(db::table("mainstay_tokens").count().await?, before);
 
     Ok(())

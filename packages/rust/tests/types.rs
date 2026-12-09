@@ -18,11 +18,13 @@ async fn types_are_listed_in_declaration_order(app: Application) -> laravel::Res
     app.get(format!("{API}/types"))
         .await
         .assert_ok()
-        .assert_json_count_at("data", 4)
+        .assert_json_count_at("data", 5)
         .assert_json_path("data.0.handle", "article")
         .assert_json_path("data.1.handle", "blog_post")
         .assert_json_path("data.2.handle", "note")
-        .assert_json_path("data.3.handle", "sample");
+        .assert_json_path("data.3.handle", "sample")
+        .assert_json_path("data.4.handle", "banner")
+        .assert_json_path("data.4.shape", "global");
 
     Ok(())
 }
@@ -51,6 +53,47 @@ async fn a_type_describes_its_fields_as_json_schema(app: Application) -> laravel
                 "additionalProperties": false,
             },
         }));
+
+    Ok(())
+}
+
+async fn vault(app: &Application, token: Option<&str>) -> laravel::testing::TestResponse {
+    let request = app.get(format!("{API}/types/vault"));
+
+    match token {
+        Some(token) => request.token(token).await,
+        None => request.await,
+    }
+}
+
+#[laravel::test]
+async fn a_global_is_described_without_a_title_and_its_internal_fields_are_left_to_who_edits_it(
+    app: Application,
+) -> laravel::Result<()> {
+    vault(&app, None).await.assert_status(401);
+    vault(&app, Some("mst_FakeTestTokenViewer00000000000000000000000000000"))
+        .await
+        .assert_ok()
+        .assert_json(json!({
+            "handle": "vault",
+            "label": "Vault",
+            "shape": "global",
+            "routed": false,
+            "public": false,
+            "input": {
+                "type": "object",
+                "title": "Vault",
+                "properties": { "text": { "type": ["string", "null"] } },
+                "required": ["text"],
+                "additionalProperties": false,
+            },
+        }));
+    vault(&app, Some("mst_FakeTestTokenAdminGlobals00000000000000000000000"))
+        .await
+        .assert_ok()
+        .assert_json_path_where("input.properties", |properties: serde_json::Value| {
+            properties.get("secret").is_some() && properties.get("title").is_none()
+        });
 
     Ok(())
 }

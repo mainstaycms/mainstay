@@ -3,7 +3,7 @@
 
 use std::collections::HashSet;
 
-use crate::content::content_type::ContentType;
+use crate::content::content_type::{ContentType, Shape};
 
 pub const EVERYTHING: &str = "*";
 const EDIT: &str = "edit";
@@ -13,11 +13,11 @@ const PUBLISH: &str = "publish";
 const DELETE: &str = "delete";
 const DELETE_OTHERS: &str = "delete_others";
 const ENTRY_VERBS: [&str; 6] = [EDIT, EDIT_PUBLISHED, EDIT_OTHERS, PUBLISH, DELETE, DELETE_OTHERS];
-const EVERY_TYPE: &str = "entries";
-/// The names that belong to no entry type.
-const OTHER_NAMES: [&str; 7] = [
-    "edit_globals",
-    "publish_globals",
+const GLOBAL_VERBS: [&str; 2] = [EDIT, PUBLISH];
+const EVERY_ENTRY_TYPE: &str = "entries";
+const EVERY_GLOBAL: &str = "globals";
+/// The names that belong to no entry type or global.
+const OTHER_NAMES: [&str; 5] = [
     "manage_terms",
     "upload_media",
     "edit_others_media",
@@ -66,8 +66,16 @@ impl Account {
         self.may(DELETE, limit, content_type) && (is_own || self.may(DELETE_OTHERS, limit, content_type))
     }
 
+    /// A write to a global puts it live at once, so it takes both verbs, each judged on its own.
+    pub fn may_write_global(&self, limit: &[String], global: &ContentType) -> bool {
+        GLOBAL_VERBS.iter().all(|verb| self.may(verb, limit, global))
+    }
+
     fn may(&self, verb: &str, limit: &[String], content_type: &ContentType) -> bool {
-        let names = [name_of(verb, content_type.plural), name_of(verb, EVERY_TYPE)];
+        let names = [
+            name_of(verb, content_type.plural),
+            name_of(verb, every_noun(content_type.shape)),
+        ];
         let names = names.each_ref().map(String::as_str);
         let is_within_limit = is_everything(limit) || limit.iter().any(|held| names.contains(&held.as_str()));
 
@@ -80,22 +88,21 @@ impl Account {
             return is_everything(&self.role) && self.denials.is_empty();
         }
 
-        for verb in ENTRY_VERBS {
-            let every = name_of(verb, EVERY_TYPE);
+        for shape in [Shape::Entry, Shape::Global] {
+            for verb in verbs(shape) {
+                let every = name_of(verb, every_noun(shape));
+                let of_shape = || types.iter().filter(|content_type| content_type.shape == shape);
 
-            if name == every {
-                let is_denied_for_a_type = types
-                    .iter()
-                    .any(|content_type| self.denials.contains(&name_of(verb, content_type.plural)));
+                if name == every {
+                    let is_denied_for_a_type =
+                        of_shape().any(|content_type| self.denials.contains(&name_of(verb, content_type.plural)));
 
-                return !is_denied_for_a_type && self.holds(&[name]);
-            }
+                    return !is_denied_for_a_type && self.holds(&[name]);
+                }
 
-            if types
-                .iter()
-                .any(|content_type| name == name_of(verb, content_type.plural))
-            {
-                return self.holds(&[name, &every]);
+                if of_shape().any(|content_type| name == name_of(verb, content_type.plural)) {
+                    return self.holds(&[name, &every]);
+                }
             }
         }
 
@@ -121,12 +128,32 @@ pub fn check_names_are_distinct(types: &[ContentType]) -> Result<(), String> {
 }
 
 fn derived_names(types: &[ContentType]) -> impl Iterator<Item = String> {
-    types
-        .iter()
-        .map(|content_type| content_type.plural)
-        .chain([EVERY_TYPE])
-        .flat_map(|noun| ENTRY_VERBS.map(|verb| name_of(verb, noun)))
+    [Shape::Entry, Shape::Global]
+        .into_iter()
+        .flat_map(move |shape| {
+            types
+                .iter()
+                .filter(move |content_type| content_type.shape == shape)
+                .map(|content_type| content_type.plural)
+                .chain([every_noun(shape)])
+                .flat_map(move |noun| verbs(shape).iter().map(move |verb| name_of(verb, noun)))
+        })
         .chain(OTHER_NAMES.map(str::to_owned))
+}
+
+fn verbs(shape: Shape) -> &'static [&'static str] {
+    match shape {
+        Shape::Entry => &ENTRY_VERBS,
+        Shape::Global => &GLOBAL_VERBS,
+    }
+}
+
+/// The noun of the name that stands for every type of the shape, as in `edit_entries`.
+fn every_noun(shape: Shape) -> &'static str {
+    match shape {
+        Shape::Entry => EVERY_ENTRY_TYPE,
+        Shape::Global => EVERY_GLOBAL,
+    }
 }
 
 fn name_of(verb: &str, noun: &str) -> String {
@@ -264,6 +291,60 @@ mod tests {
         for name in ["edit_pages", "", "EDIT_MEMOS", "edit_memos "] {
             assert!(!hands_out(&admin, name), "{name}");
         }
+    }
+
+    #[test]
+    fn a_global_is_written_with_edit_and_publish_named_by_its_handle_or_every_global() {
+        let banner = ContentType::global("banner", "Banner");
+        let may_write = |account: &Account, limit: &[&str]| account.may_write_global(&list(limit), &banner);
+        let admin = account(&["*"], &[], &[]);
+
+        assert!(may_write(&admin, &["*"]));
+        assert!(may_write(&admin, &["edit_banner", "publish_banner"]));
+        assert!(may_write(&admin, &["edit_globals", "publish_globals"]));
+        assert!(may_write(&account(&["edit_banner"], &["publish_globals"], &[]), &["*"]));
+
+        assert!(!may_write(&admin, &["edit_banner"]));
+        assert!(!may_write(&admin, &["edit_entries", "publish_entries"]));
+        assert!(!may_write(
+            &account(&["edit_entries", "publish_entries"], &[], &[]),
+            &["*"]
+        ));
+        assert!(!may_write(&account(&["*"], &[], &["publish_banner"]), &["*"]));
+        assert!(!may_write(&account(&["*"], &[], &["edit_globals"]), &["*"]));
+        assert!(may_write(
+            &account(&["*"], &[], &["edit_entries", "publish_entries"]),
+            &["*"]
+        ));
+    }
+
+    #[test]
+    fn a_global_s_names_are_handed_out_as_an_entry_type_s_and_no_other_verb_exists() {
+        let types = vec![
+            ContentType::new("memo", "Memo", "memos"),
+            ContentType::global("banner", "Banner"),
+        ];
+        let hands_out = |account: &Account, name: &str| account.may_hand_out(name, &types);
+        let admin = account(&["*"], &[], &[]);
+
+        for name in ["edit_banner", "publish_banner", "edit_globals", "publish_globals"] {
+            assert!(hands_out(&admin, name), "{name}");
+            assert!(is_derived(name, &types), "{name}");
+        }
+        for name in [
+            "edit_banners",
+            "delete_banner",
+            "edit_published_banner",
+            "delete_globals",
+            "edit_others_globals",
+        ] {
+            assert!(!hands_out(&admin, name), "{name}");
+            assert!(!is_derived(name, &types), "{name}");
+        }
+        assert!(hands_out(&account(&["edit_globals"], &[], &[]), "edit_banner"));
+        assert!(!hands_out(&account(&["edit_banner"], &[], &[]), "edit_globals"));
+        assert!(!hands_out(&account(&["*"], &[], &["edit_banner"]), "edit_globals"));
+        assert!(hands_out(&account(&["*"], &[], &["edit_banner"]), "publish_globals"));
     }
 
     #[test]

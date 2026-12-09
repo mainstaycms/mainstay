@@ -1,8 +1,8 @@
 # Mainstay for Rust
 
-Slices 1, 2b, 3, 4, 5 and 6 of Mainstay as a native app on [Laravel for Rust](https://laravel.com/rust/docs): the
+Slices 1, 2b, 3, 4, 5, 6 and 7 of Mainstay as a native app on [Laravel for Rust](https://laravel.com/rust/docs): the
 content API of `contract/` (types, entries, listing with filtering, sort and pagination, content locales,
-API tokens and permissions, creating, updating, translating and trashing entries), stored in
+API tokens and permissions, creating, updating, translating and trashing entries, reading and writing globals), stored in
 PostgreSQL, MySQL or SQLite. The contract is in `../../contract`; this app passes its black-box
 suite.
 
@@ -31,6 +31,18 @@ field is shown only to a caller who may edit the type.
 A create holds a value to `.max(n)` on a text (characters, 1 to 255, which it is without one) and
 `.min(n)`/`.max(n)` on a number, and stores `.default(value)` where the field is left out. An invalid
 declaration, a default the field does not take included, stops the app as it boots.
+
+A global, a type with one record such as a site's footer, is declared beside them, with no plural and no
+`title`; its capabilities are named by its handle:
+
+```rust
+ContentType::global("banner", "Banner").public().fields([
+    Field::text("heading").localized(),
+    Field::text("code").max(8),
+]),
+```
+
+Its handle shares the entry types' namespace. `GET /types` lists it with `"shape": "global"`.
 
 ## Access
 
@@ -95,6 +107,27 @@ locale and answers `204`. The rules are in `../../contract/content-model.md` ("U
 - Racing writes to one entry take turns on its row, so each of several updates of different fields
   is kept, a translation added at once is written once, and an update never revives a trashed entry.
   Writes are run again after a deadlock or a busy SQLite, three times in all.
+
+## Globals
+
+`GET /globals/{type}` reads a global in one locale, and `PUT /globals/{type}` with
+`{"data":{...},"locale":"nl"}` writes it, live at once. A global holds nothing until it is written, so a
+read of one not written in the locale is a 404, and the first write names its locale. A `PUT` is a merge:
+it writes only the fields given, and a locale or the global itself written for the first time takes what
+it leaves out as a create would. The token and its account must hold both `edit` and `publish` of the
+global: `edit_<handle>`, `publish_<handle>`, or `edit_globals`, `publish_globals`; nothing else
+counts. The rules are in `../../contract/content-model.md` ("Globals"). Of this app:
+
+- Who may write is decided before the body is read, then the body's size (`413` past 1 MiB), then a
+  write with no locale needing the global written in the default one (`404`).
+- A global's main table has a `site_id`, always 1 and unique, which holds it to one record, and no
+  `owner_id` or `deleted_at`. `db:seed` empties a global; the seed holds none.
+- A write takes turns with others on the record as an update does. The first write inserts the row
+  only where none exists, so racing first writes make one record with one id; a first write that lost
+  the race writes only the fields it gave, never its defaults over the winner's values. On MySQL such
+  a race can deadlock, so a global's write is run again up to five times.
+- `POST`, `PATCH` and `DELETE /globals/{type}` are a `405`; `/entries/{global}` and `/globals/{entry type}`
+  are a `404`.
 
 ## Locales
 

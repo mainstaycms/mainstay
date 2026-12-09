@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 
 use crate::access::caller::Caller;
 use crate::config::content::Content;
+use crate::content::change::Adding;
 use crate::content::content_type::ContentType;
 use crate::content::filter::parse_where;
 use crate::content::listing::{Pagination, parse_sort};
@@ -15,7 +16,7 @@ use crate::content::owner::Owner;
 use crate::content::payload::entry_payload;
 use crate::content::refusal::Refusal;
 use crate::content::submission::Submission;
-use crate::content::{declared_type, store};
+use crate::content::{declared_entry_type, store};
 use crate::http::json_body::json_body;
 use crate::http::where_parameter::where_parameter;
 
@@ -30,7 +31,7 @@ pub struct ListingParameters {
 
 #[laravel::query]
 pub struct EntryParameters {
-    locale: Option<String>,
+    pub locale: Option<String>,
 }
 
 // `Caller` stands before `Query`, so that a bad token is refused before a bad query string.
@@ -41,7 +42,7 @@ pub async fn index(
     content: Section<Content>,
     request: Request,
 ) -> laravel::Result<Json<Value>> {
-    let readable = caller.read(declared_type(&handle)?)?;
+    let readable = caller.read(declared_entry_type(&handle)?)?;
     let pagination = Pagination::parse(parameters.page.as_deref(), parameters.per_page.as_deref())?;
     let locale = requested_locale(parameters.locale.as_deref(), &content.locales)?;
     let filters = parse_where(where_parameter(request.uri().query())?.as_deref(), readable)?;
@@ -71,7 +72,7 @@ pub async fn show(
     Query(parameters): Query<EntryParameters>,
     content: Section<Content>,
 ) -> laravel::Result<Json<Value>> {
-    let readable = caller.read(declared_type(&handle)?)?;
+    let readable = caller.read(declared_entry_type(&handle)?)?;
     let locale = requested_locale(parameters.locale.as_deref(), &content.locales)?;
     let missing = || Refusal::not_found(format!("there is no such {handle} in `{locale}`"));
     let entry_id = id.0.ok_or_else(missing)?;
@@ -90,7 +91,7 @@ pub async fn store(
     content: Section<Content>,
     body: Body,
 ) -> laravel::Result<(StatusCode, Json<Value>)> {
-    let creator = caller.create(declared_type(&handle)?)?;
+    let creator = caller.create(declared_entry_type(&handle)?)?;
     let readable = creator.readable;
     let bytes = json_body(&headers, body).await?;
     let submission = Submission::parse(&bytes)?;
@@ -116,7 +117,7 @@ pub async fn update(
     content: Section<Content>,
     body: Body,
 ) -> laravel::Result<Json<Value>> {
-    let content_type = declared_type(&handle)?;
+    let content_type = declared_entry_type(&handle)?;
     caller.read(content_type)?;
     let (entry_id, owner) = find_owner(content_type, id).await?;
 
@@ -140,7 +141,12 @@ pub async fn update(
     let submission = Submission::parse(&bytes)?;
     let locale = requested_locale(submission.locale.as_deref(), &content.locales)?;
     let is_written = store::is_written_in(content_type, entry_id, locale).await?;
-    let change = submission.change_for(content_type, !is_written)?;
+    let adding = if is_written {
+        Adding::Nothing
+    } else {
+        Adding::Translation
+    };
+    let change = submission.change_for(content_type, adding)?;
     let entry = store::update(readable, locale, entry_id, &change).await?;
 
     Ok(Json(entry_payload(entry, content_type, locale)))
@@ -148,7 +154,7 @@ pub async fn update(
 
 /// No body is read, and no query parameter looked at.
 pub async fn destroy(Params((handle, id)): Params<(String, EntryId)>, caller: Caller) -> laravel::Result<StatusCode> {
-    let content_type = declared_type(&handle)?;
+    let content_type = declared_entry_type(&handle)?;
     caller.read(content_type)?;
     let (entry_id, owner) = find_owner(content_type, id).await?;
     caller.delete(content_type, owner)?;

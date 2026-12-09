@@ -147,7 +147,12 @@ pub async fn update(readable: Readable<'_>, locale: &str, id: i64, change: &Chan
         .await
 }
 
-async fn write_translation(content_type: &ContentType, id: i64, locale: &str, change: &Change) -> laravel::Result<()> {
+pub(super) async fn write_translation(
+    content_type: &ContentType,
+    id: i64,
+    locale: &str,
+    change: &Change,
+) -> laravel::Result<()> {
     let translation = db::table(content_type.locales_table())
         .filter(col("parent_id").eq(id))
         .filter(col("locale").eq(locale));
@@ -219,7 +224,7 @@ pub async fn is_written_in(content_type: &ContentType, id: i64, locale: &str) ->
         .await
 }
 
-fn now() -> laravel::Result<Timestamp> {
+pub(super) fn now() -> laravel::Result<Timestamp> {
     Ok(Timestamp::from_second(laravel::now().timestamp().as_second())?)
 }
 
@@ -227,7 +232,7 @@ fn is_live(id: i64) -> Condition {
     col("id").eq(id) & col(TRASHED_COLUMN).is_null()
 }
 
-fn not_found(content_type: &ContentType, locale: &str) -> laravel::Error {
+pub(super) fn not_found(content_type: &ContentType, locale: &str) -> laravel::Error {
     Refusal::not_found(format!("there is no such {} in `{locale}`", content_type.handle)).into()
 }
 
@@ -253,14 +258,14 @@ pub fn with_fields(
     values: &Map<String, Value>,
 ) -> laravel::Result<Values> {
     let fields = content_type
-        .fields_with_title()
+        .all_fields()
         .filter(|field| field.is_localized == is_localized);
 
     column_values(row, fields, values)
 }
 
 /// As [`with_fields`], for the fields `values` holds only.
-fn with_given_fields(
+pub(super) fn with_given_fields(
     row: Values,
     content_type: &ContentType,
     is_localized: bool,
@@ -271,7 +276,7 @@ fn with_given_fields(
 
 fn given_fields(content_type: &ContentType, is_localized: bool, values: &Map<String, Value>) -> Vec<Field> {
     content_type
-        .fields_with_title()
+        .all_fields()
         .filter(|field| field.is_localized == is_localized && values.contains_key(field.name))
         .collect()
 }
@@ -290,13 +295,19 @@ fn column_values(
 
 /// The type's entries written in the locale, trashed ones left out; there is no fallback to another.
 fn entries_of(content_type: &ContentType, locale: &str) -> Builder {
-    db::table(content_type.main_table())
+    let written = db::table(content_type.main_table())
         .join(content_type.locales_table(), content_type.locales_join())
-        .filter(col(format!("{}.locale", content_type.locales_table())).eq(locale))
-        .filter(col(format!("{}.{TRASHED_COLUMN}", content_type.main_table())).is_null())
+        .filter(col(format!("{}.locale", content_type.locales_table())).eq(locale));
+
+    // A global is never trashed.
+    if content_type.is_global() {
+        return written;
+    }
+
+    written.filter(col(format!("{}.{TRASHED_COLUMN}", content_type.main_table())).is_null())
 }
 
-fn selected(readable: Readable, locale: &str) -> Builder {
+pub(super) fn selected(readable: Readable, locale: &str) -> Builder {
     let content_type = readable.content_type;
     let main = content_type.main_table();
     let stamps = ["id", "created_at", "updated_at"].map(|column| format!("{main}.{column}"));
@@ -308,7 +319,7 @@ fn selected(readable: Readable, locale: &str) -> Builder {
     entries_of(content_type, locale).select(columns)
 }
 
-fn entry(readable: Readable, row: &AnyRow) -> laravel::Result<Entry> {
+pub(super) fn entry(readable: Readable, row: &AnyRow) -> laravel::Result<Entry> {
     let fields = readable
         .fields()
         .map(|field| Ok((field.name.to_owned(), value(field, row)?)))

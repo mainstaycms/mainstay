@@ -1,5 +1,5 @@
 //! The content types this site serves. A real site replaces this file with its own, then runs
-//! `mainstay:sync`. These six are the contract's fixtures (`contract/fixtures/seed.json`).
+//! `mainstay:sync`. These eight are the contract's fixtures (`contract/fixtures/seed.json`).
 
 use crate::content::content_type::ContentType;
 use crate::content::field::Field;
@@ -54,5 +54,29 @@ pub fn declare() -> Vec<ContentType> {
             Field::integer("tier").internal().default(3),
         ]),
         ContentType::new("scrap", "Scrap", "scraps").fields([Field::textarea("text").optional().localized()]),
+        // A global is declared beside the entry types; its capabilities are named by its handle.
+        ContentType::global("banner", "Banner").public().fields([
+            Field::text("heading").localized(),
+            Field::text("code").max(8),
+            Field::text("caption").optional().localized(),
+            Field::textarea("notes").optional().localized(),
+            Field::text("motto").optional().localized().default("hello"),
+            Field::integer("quantity").min(1).max(10),
+            Field::integer("rank").optional(),
+            Field::number("score").optional().min(-1.5).max(99.5),
+            Field::number("weight").default(1.5),
+            Field::boolean("active"),
+            Field::boolean("checked").optional(),
+            Field::date("day").optional().localized(),
+            Field::moment("at").optional(),
+            Field::select("size", &["s", "m", "l"]).default("m"),
+            Field::select("tone", &["warm", "cool"]).optional().default("warm"),
+            Field::text("secret").optional().internal(),
+            Field::integer("tier").internal().default(3),
+        ]),
+        ContentType::global("vault", "Vault").fields([
+            Field::textarea("text").optional().localized(),
+            Field::text("secret").optional().internal(),
+        ]),
     ]
 }

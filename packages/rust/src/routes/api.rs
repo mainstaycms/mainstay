@@ -1,7 +1,7 @@
 use laravel::http::middleware::{LimitBody, LimitUploads};
 use laravel::prelude::*;
 
-use crate::http::handlers::{about, entries, entry_types};
+use crate::http::handlers::{about, entries, entry_types, globals};
 
 pub fn routes(route: &mut Router) {
     route.get("/", about::show);
@@ -22,6 +22,13 @@ pub fn routes(route: &mut Router) {
     // A delete reads no body, so none is refused for its size.
     route
         .delete("/entries/{type}/{id}", entries::destroy)
+        .middleware(LimitBody::none())
+        .middleware(LimitUploads::none());
+
+    route.get("/globals/{type}", globals::show);
+    // The handler bounds the body itself, once it knows the caller may write.
+    route
+        .put("/globals/{type}", globals::update)
         .middleware(LimitBody::none())
         .middleware(LimitUploads::none());
 

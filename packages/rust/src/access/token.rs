@@ -28,6 +28,10 @@ impl Grant {
         self.account.may_create(&self.limit, content_type)
     }
 
+    pub fn may_write_global(&self, global: &ContentType) -> bool {
+        self.account.may_write_global(&self.limit, global)
+    }
+
     pub fn may_update(&self, content_type: &ContentType, owner: Owner) -> bool {
         self.account
             .may_update(&self.limit, content_type, owner.is_account(self.account_id))

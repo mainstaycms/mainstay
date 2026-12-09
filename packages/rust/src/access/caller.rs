@@ -56,6 +56,16 @@ impl Caller {
         Ok(Readable::new(content_type, true))
     }
 
+    /// The global as its writer reads it, internal fields and all, since writing takes the `edit`
+    /// that shows them: a `401` for nobody, public or not, and a `403` for a token that may not.
+    pub fn write_global<'a>(&self, global: &'a ContentType) -> laravel::Result<Readable<'a>> {
+        if !self.signed_in()?.may_write_global(global) {
+            return Err(Refusal::forbidden("this token may not write this global").into());
+        }
+
+        Ok(Readable::new(global, true))
+    }
+
     /// A `401` for nobody and a `403` for a token that may not trash an entry of this owner.
     pub fn delete(&self, content_type: &ContentType, owner: Owner) -> laravel::Result<()> {
         if !self.signed_in()?.may_delete(content_type, owner) {
@@ -98,9 +108,13 @@ impl<S: Send + Sync> FromRequestParts<S> for Caller {
 
 /// What follows `Bearer ` in the `Authorization` header, byte for byte. It is read as bytes so that
 /// a secret that is not text is a bad token, not no token. Any other scheme is another layer's.
+/// The scheme alone, which is what a server leaves of `Bearer ` once it trims the header's end,
+/// names an empty secret: a bad token, never nobody.
 fn bearer_secret(headers: &HeaderMap) -> Option<&[u8]> {
     let value = headers.get(AUTHORIZATION)?.as_bytes();
-    let space = value.iter().position(|&byte| byte == b' ')?;
+    let Some(space) = value.iter().position(|&byte| byte == b' ') else {
+        return value.eq_ignore_ascii_case(SCHEME).then_some(&value[value.len()..]);
+    };
 
     value[..space].eq_ignore_ascii_case(SCHEME).then(|| &value[space + 1..])
 }
@@ -126,8 +140,14 @@ mod tests {
     }
 
     #[test]
+    fn the_scheme_alone_is_an_empty_secret() {
+        assert_eq!(secret_of(b"Bearer"), Some(Vec::new()));
+        assert_eq!(secret_of(b"bEARER"), Some(Vec::new()));
+    }
+
+    #[test]
     fn anything_else_carries_no_token() {
-        for value in ["Basic mst_a", "mst_a", "Bearer", "Bearer\tmst_a", "xBearer mst_a"] {
+        for value in ["Basic mst_a", "mst_a", "Bearer\tmst_a", "xBearer mst_a"] {
             assert_eq!(secret_of(value.as_bytes()), None, "{value}");
         }
     }

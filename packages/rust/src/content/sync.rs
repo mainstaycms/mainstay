@@ -5,7 +5,7 @@ use laravel::db::schema::{Column as LiveColumn, Schema};
 use laravel::db::{self, AnyConnection, AnyTransaction, Driver};
 
 use super::content_type::ContentType;
-use super::table::{Column, ColumnKind, Table};
+use super::table::{Column, ColumnKind, SITE_COLUMN, Table};
 
 enum Change<'a> {
     CreateTable(&'a ContentType, Table),
@@ -127,6 +127,24 @@ async fn plan_table<'a>(
 
     if *name == content_type.locales_table() {
         plan_locales_constraints(connection, content_type, plan).await?;
+    } else if content_type.is_global() {
+        plan_global_constraint(connection, content_type, plan).await?;
+    }
+
+    Ok(())
+}
+
+/// What holds a global to one record is only given as its table is created.
+async fn plan_global_constraint(
+    connection: &AnyConnection,
+    content_type: &ContentType,
+    plan: &mut Plan<'_>,
+) -> laravel::Result<()> {
+    let name = content_type.main_table();
+
+    if !connection.schema().has_unique(name.as_str(), [SITE_COLUMN]).await? {
+        plan.mismatches
+            .push(format!("{name}: no unique index on ({SITE_COLUMN})"));
     }
 
     Ok(())
@@ -169,12 +187,19 @@ async fn apply(target: &mut Target<'_, '_>, change: Change<'_>) -> laravel::Resu
     match change {
         Change::CreateTable(content_type, table) => {
             let is_locales = table.name == content_type.locales_table();
+            let is_global_record = content_type.is_global() && !is_locales;
 
             target
                 .schema()
                 .create(table.name.as_str(), |blueprint| {
                     for column in &table.columns {
                         column.define(blueprint, column.is_nullable, false);
+                    }
+
+                    if is_global_record {
+                        blueprint
+                            .unique([SITE_COLUMN])
+                            .name(format!("{}_site_unique", content_type.handle));
                     }
 
                     if is_locales {

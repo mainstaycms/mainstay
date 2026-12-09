@@ -42,12 +42,20 @@ const RESERVED_HANDLE_SUFFIXES: [&str; 2] = ["_locales", "_entries"];
 const LONGEST_HANDLE: usize = 48;
 const LONGEST_COLUMN: usize = 63;
 
+/// What a type holds: many entries, or one record that is written and never created or trashed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shape {
+    Entry,
+    Global,
+}
+
 /// A content type. The implicit `title` is not among its declared fields.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ContentType {
     pub handle: &'static str,
     pub label: &'static str,
-    /// The noun of the type's capabilities, as in `edit_<plural>`.
+    pub shape: Shape,
+    /// The noun of the type's capabilities, as in `edit_<plural>`; a global's is its handle.
     pub plural: &'static str,
     /// Whether nobody, a caller without a token, may read it.
     pub is_public: bool,
@@ -60,10 +68,24 @@ impl ContentType {
         Self {
             handle,
             label,
+            shape: Shape::Entry,
             plural,
             is_public: false,
             declared_fields: Vec::new(),
         }
+    }
+
+    /// A global: one record, with no `title`, whose capabilities are named by its handle. Private
+    /// until it says [`ContentType::public`].
+    pub fn global(handle: &'static str, label: &'static str) -> Self {
+        Self {
+            shape: Shape::Global,
+            ..Self::new(handle, label, handle)
+        }
+    }
+
+    pub fn is_global(&self) -> bool {
+        self.shape == Shape::Global
     }
 
     pub fn public(mut self) -> Self {
@@ -76,9 +98,13 @@ impl ContentType {
         self
     }
 
-    /// `title` first, then the declared fields, which is the order of every payload.
-    pub fn fields_with_title(&self) -> impl Iterator<Item = Field> {
-        std::iter::once(Field::title()).chain(self.declared_fields.iter().copied())
+    /// `title` first where the type has one, then the declared fields, which is the order of every
+    /// payload.
+    pub fn all_fields(&self) -> impl Iterator<Item = Field> {
+        (!self.is_global())
+            .then(Field::title)
+            .into_iter()
+            .chain(self.declared_fields.iter().copied())
     }
 
     pub fn validate(&self) -> Result<(), String> {
@@ -103,6 +129,16 @@ impl ContentType {
     /// The type as the contract's type format writes it.
     pub fn contract_form(&self) -> Value {
         let fields: Vec<Value> = self.declared_fields.iter().map(Field::contract_form).collect();
+
+        if self.is_global() {
+            return json!({
+                "handle": self.handle,
+                "label": self.label,
+                "shape": "global",
+                "public": self.is_public,
+                "fields": fields,
+            });
+        }
 
         json!({
             "handle": self.handle,
@@ -278,6 +314,35 @@ mod tests {
         for name in ["Slug", "read_time", "", "title", "content", "createdAt", "siteId", "id"] {
             assert!(declare("post", &[name]).validate().is_err(), "{name} should be refused");
         }
+    }
+
+    #[test]
+    fn a_global_has_no_title_and_shares_its_handles_with_the_entry_types() {
+        let banner = ContentType::global("banner", "Banner").fields([Field::text("heading").localized()]);
+
+        assert_eq!(banner.validate(), Ok(()));
+        assert_eq!(
+            banner.all_fields().map(|field| field.name).collect::<Vec<_>>(),
+            ["heading"]
+        );
+        assert_eq!(
+            banner.contract_form(),
+            json!({ "handle": "banner", "label": "Banner", "shape": "global", "public": false,
+                    "fields": [{ "name": "heading", "type": "text", "required": true, "localized": true }] })
+        );
+        assert!(validate_all(&[banner, declare("banner", &[])]).is_err());
+        assert!(
+            ContentType::global("banner", "Banner")
+                .fields([Field::text("title")])
+                .validate()
+                .is_err()
+        );
+        assert!(
+            ContentType::global("banner", "Banner")
+                .fields([Field::text("template")])
+                .validate()
+                .is_err()
+        );
     }
 
     #[test]

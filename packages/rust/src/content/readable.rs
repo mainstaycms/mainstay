@@ -23,7 +23,7 @@ impl<'a> Readable<'a> {
     /// `title` first, then the declared fields the caller may see, the order of every payload.
     pub fn fields(self) -> impl Iterator<Item = Field> + use<'a> {
         self.content_type
-            .fields_with_title()
+            .all_fields()
             .filter(move |field| self.shows_internal || !field.is_internal)
     }
 
@@ -36,7 +36,7 @@ impl<'a> Readable<'a> {
         json!({
             "handle": self.content_type.handle,
             "label": self.content_type.label,
-            "shape": "entry",
+            "shape": if self.content_type.is_global() { "global" } else { "entry" },
             "routed": false,
             "public": self.content_type.is_public,
             "input": {
