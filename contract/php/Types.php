@@ -101,6 +101,9 @@ class Sample extends Entry
     #[Textarea(localized: true)]
     public ?string $notes;
 
+    #[Text(localized: true)]
+    public ?string $motto = 'hello';
+
     #[Number(min: 1, max: 10)]
     public int $quantity;
 

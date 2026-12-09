@@ -1,18 +1,20 @@
-# Content model, slices 1, 2b, 3, 4 and 5
+# Content model, slices 1, 2b, 3, 4, 5 and 6
 
 The language-neutral model of what every Mainstay app serves: entries with
 scalar fields only (slice 1), in more than one content locale (slice 2b, "Locales"), to nobody or to
-an API token (slice 3, "Access"), filtered by `where` (slice 4, "Where"), and created over the API
-(slice 5, "Create"). Read off the PHP package (`packages/cms/src`); citations are `file:line` there.
-Out of scope and so unspecified: every write but a create (update, delete, a translation added
-later), login, admin screens, drafts, relations, media, blocks, rich text, globals, taxonomies,
-paths, `depth`, `/schema`, `/path`, MCP. An app may ignore a query parameter it does not know
+an API token (slice 3, "Access"), filtered by `where` (slice 4, "Where"), created over the API
+(slice 5, "Create"), and updated, translated and trashed over it (slice 6, "Update", "Delete"). Read
+off the PHP package (`packages/cms/src`); citations are `file:line` there.
+Out of scope and so unspecified: restoring and deleting for good, revisions, login, admin screens,
+drafts, relations, media, blocks, rich text, globals, taxonomies, paths, `depth`, `/schema`, `/path`,
+MCP. An app may ignore a query parameter it does not know
 (`depth`); the suite never sends one.
 
 ## Routes
 
 All under the API prefix (`api/mainstay` in PHP, `MAINSTAY_API_PREFIX`, `config/mainstay.php`).
-Every response is JSON with `Content-Type: application/json`. Requests send `Accept: application/json`.
+Every response is JSON with `Content-Type: application/json`, except a delete's `204`, which has no
+body. Requests send `Accept: application/json`.
 
 | Route | Answer |
 | --- | --- |
@@ -22,6 +24,8 @@ Every response is JSON with `Content-Type: application/json`. Requests send `Acc
 | `GET /entries/{type}` | `{"data":[payload, ...],"meta":{...}}` |
 | `GET /entries/{type}/{id}` | one payload, not wrapped |
 | `POST /entries/{type}` | `201`, the payload of the entry created, not wrapped; see "Create" |
+| `PATCH /entries/{type}/{id}` | `200`, the payload of the entry updated, not wrapped; see "Update" |
+| `DELETE /entries/{type}/{id}` | `204` and no body, the one answer that is not JSON; see "Delete" |
 
 ## Declaring a type
 
@@ -45,7 +49,8 @@ A type is declared by
   - `min` and `max` on `integer` and `number`: inclusive bounds, whole numbers on an `integer`
     (PHP's `#[Number(min: 1, max: 10)]`, `Number.php:20-21`, `56-62`, `78-83`);
   - `default`: the value a create stores where the field is left out, one the field takes (PHP's
-    property default, `public float $weight = 1.5`, `Field.php:100-101`, `ContentStore.php:2160-2172`).
+    property default, `public float $weight = 1.5`, `Field.php:100-101`, `ContentStore.php:2160-2172`),
+    and, for a localized field, what a translation added by an update stores ("Update").
 
 Every type also has an implicit field `title`, `text`, required and localized, which a declaration
 does not list (`Entry.php:30-31`). There are only entry types: `shape` is always `"entry"`.
@@ -396,8 +401,8 @@ ordering operator, list, value), then `sort`.
 
 ## Access
 
-Who may read, below, and who may create, under "Create". Who may update, publish a draft or delete
-is not specified.
+Who may read, below; who may create, update and delete, under "Create", "Update" and "Delete". Who
+may publish a draft is not specified.
 
 ### Who the caller is
 
@@ -557,6 +562,9 @@ want of `publish`. Otherwise 403 `{"message"}`, with no `WWW-Authenticate`.
 `edit` of the type is what shows its internal fields, so every caller who may create sees them: on a
 create they are ordinary fields, written and answered like the rest.
 
+The entry's **owner** is the account of the token that created it (`ContentStore.php:222`, PHP's
+`owner_id`), which "Update" and "Delete" ask about. Nothing in a payload shows it.
+
 ### The data
 
 **Keys.** Exactly the names of the type's fields, `title` included, spelled as declared. Any other key
@@ -621,8 +629,8 @@ same `locale` answers a reader who sees its internal fields:
   second.
 - `locale`: the locale written. Every field is present, holding what was stored under "The data".
 
-The entry exists in that locale only. In every other locale it is a 404 and is not listed, until a
-translation is added, which is a later slice's (`ContentStore.php:228-243`, an update with a locale).
+The entry exists in that locale only. In every other locale it is a 404 and is not listed, until an
+update adds a translation ("Update").
 
 **Nothing is half-written.** A create refused with any status writes nothing: no entry, no translation
 row, in no locale (`ContentStore.php:2367-2416`, one transaction after validation). An app answers 201
@@ -644,19 +652,195 @@ except that an unknown key is reported instead of value faults.
 ### The fixture types written to
 
 The suite writes only to `sample` (public) and `scrap` (private) of `fixtures/seed.json`, which hold no
-entries in the seed. It never reads them against the seed, so what it reads of the other types stays
-the seed's whatever ran before, and it never assumes them empty, so it can run twice. Before a run the
-app's seed command loads the seed afresh, which empties them. `sample` declares one field of each kind
-with every constraint above; `scrap` has one optional field, so a key of `sample` is another type's to
-it. The role `sample_writer` (`edit_samples`, `publish_samples`), its account `writer@example.test` and
-the tokens `writer` (`*`) and `writer_edit_only` (`edit_samples`) are there for "Who may create".
+entries in the seed, and updates and trashes only entries it created there. It never reads them against
+the seed, so what it reads of the other types stays the seed's whatever ran before, and it never
+assumes them empty, so it can run twice. Before a run the app's seed command loads the seed afresh,
+which empties them. `sample` declares one field of each kind with every constraint above, and a
+localized one with a default (`motto`); `scrap` has one optional field, so a key of `sample` is another
+type's to it. The role `sample_writer` (`edit_samples`, `edit_published_samples`, `publish_samples`,
+`delete_samples`), its account `writer@example.test`, its tokens `writer` (`*`), `writer_edit_only`
+(`edit_samples`), `writer_unpublished` (`edit_samples`, `publish_samples`) and `writer_delete_only`
+(`delete_samples`), and the admin's token `admin_samples` (`edit_samples`, `edit_published_samples`,
+`publish_samples`, `delete_samples`, no `*_others`) are there for "Who may create", "Who may update"
+and "Who may delete".
 
 ### Left to later slices
 
-Updating, deleting and adding a translation (`PATCH`, `DELETE`); drafts, and so a writer who may edit
-and not publish; globals; relations, taxonomies, rich text (`content`), media and blocks; paths,
-`template` and a routed type's `uri`; ownership (`edit_others_*`, PHP's `owner_id` and
-`published_by`). None of them is specified for a create either.
+Drafts, and so a writer who may edit and not publish; globals; relations, taxonomies, rich text
+(`content`), media and blocks; paths, `template` and a routed type's `uri`; giving an entry to another
+owner; PHP's `published_by` and revisions. None of them is specified for a create either.
+
+## Update
+
+`PATCH /entries/{type}/{id}` changes an entry that is there, in one locale, live at once, and answers
+it. Named with a locale the entry is not written in, it adds that translation (`routes/api.php:28`,
+`ApiController.php:72-75`, `Operations.php:100-103`, `ContentStore.php:243-278`).
+
+```
+PATCH /api/mainstay/entries/sample/7
+Authorization: Bearer mst_...
+Content-Type: application/json
+
+{"data":{"rank":5,"caption":null},"locale":"nl"}
+```
+
+### The body
+
+As a create's ("Create", "The body"), every rule there: `application/json` only, a JSON object with
+`data`, an object, and optionally `locale`; other members ignored; every other body a 422, `"data":[]`
+included; up to 1 MiB taken, 413 past it from the Rust and Go apps; strings stripped at both ends and
+blank as null, `locale` included; a `locale` that is not a string, or not a content locale once
+stripped, a 422. A `data` or `locale` in the query string of an update is unspecified.
+
+### The locale written
+
+- No locale (absent, `null` or blank): the default locale. The entry must be written in it, or the
+  update is a 404 and writes nothing. An update without a locale never adds a translation
+  (`ContentStore.php:257-259`).
+- A content locale the entry is written in: that translation is updated.
+- A content locale the entry is not written in: that translation is **added**. Its localized fields
+  are those given, and each one left out holds what a create would give it ("Create", "Each field"):
+  its `default`, else `false` for a required boolean, else null where optional, else a 422 naming it.
+  So `title`, required and localized, must be given. From then on the entry is read and listed in that
+  locale too.
+
+### The data
+
+**Keys** are judged as a create's: exactly the type's field names, `title` included; any other key is a
+422 `{"message"}` with no `errors`, reported instead of value faults.
+
+**Each field** (`ContentStore.php:2129-2286`, `2355-2397`):
+
+| Given | Optional field | Required field |
+| --- | --- | --- |
+| left out | keeps what is stored | keeps what is stored |
+| `null`, or a blank string | null, even with a `default` | `false` for a boolean; else a 422 |
+| a value | checked as a create checks it | checked as a create checks it |
+
+A `default` never replaces a stored value; it applies only to a localized field of a translation being
+added. A value is judged by every rule of "Create", "Each field" and the table under it: the field's
+JSON type, `max`, `min`, the 32-bit range, dates and moments in two forms, options in exact case, no
+NUL. A value fault is the create's 422, `errors` keyed by exactly the fields at fault. `{"data":{}}`
+changes no field and is answered 200.
+
+Whether an app checks again a stored value the update does not give is unspecified (PHP does: a value
+stored under an older declaration refuses the next update, naming that field). Every value the API
+stores passes the rules it was stored under, so the suite cannot tell.
+
+### The answer
+
+`200`, the entry's payload as `GET /entries/{type}/{id}` with the locale written answers a reader who
+sees its internal fields:
+
+- `id` and `createdAt` as they were.
+- `updatedAt`: the time of the write by the server's clock, to the second, for the entry as a whole, so
+  every locale reads the same one. Every update answered 200 sets it, `{"data":{}}` and a translation
+  added included.
+- Every field: the shared ones as now stored, the same in every locale; the localized ones of the
+  locale written. Another locale's localized fields are untouched.
+
+**Nothing is half-written.** An update refused with any status changes nothing: no field, no
+translation added, no stamp, in no locale. An app answers 200 only once the change is stored.
+
+### Who may update
+
+Nobody: 401, `WWW-Authenticate: Bearer`, on a public type as on a private one. A token: its account,
+through the token, must hold each of `edit`, `edit_published` and `publish` of the type, and
+`edit_others` too where the entry is not its account's own (`Policies/EntryPolicy.php:43-56`, `81-85`;
+asked by `ContentStore.php:259`). Each verb is judged apart by rules 1 to 3 under "What each caller
+reads", with `own` = `<verb>_<plural>` and `every` = `<verb>_entries`. Otherwise 403 `{"message"}`, with
+no `WWW-Authenticate`. `edit_published` is asked because every entry this API holds is live; there are
+no drafts here.
+
+**Ownership.** An entry is the account's own when that account created it ("Create", "Who may
+create"); every token of the account shares it. An entry without an owner, every entry of a seed
+included, is someone else's to every account. An update or a delete never changes the owner.
+
+### Which entry
+
+`{id}` is a whole number, `[0-9]+`, naming an entry of the type that is not trashed. Anything else is a
+404: an id no entry of the type has (an entry of another type's included), `0`, a trashed entry, and an
+id past the signed 64-bit range. A token always gets the 404, whatever its capabilities: every token may
+read the type, so it learns nothing. Nobody gets it on a public type, which nobody may read; on a
+private type nobody gets 401, the entry there or not. An `{id}` of another shape (`abc`, `-1`, `1.5`,
+`1e2`, `+1`) is no route: a 404 whose message is the router's.
+
+### Order of checks
+
+1. A bearer token that is not stored: 401, as on every route ("Access").
+2. A handle no type has: 404, to nobody too.
+3. The entry is not there (above): 404; nobody on a private type 401.
+4. No locale named, and the entry not written in the default locale: 404, to a token whatever its
+   capabilities (it may read the type) and to nobody on a public type; nobody on a private type 401.
+   This is the one look at the body before step 5, and only at its `locale`: a body names a locale
+   when it is JSON sent as `application/json`, up to 1 MiB, an object, and its `locale` is a string
+   not blank once stripped, or is not a string at all (such a `locale` is refused at 7). Any other body
+   names none: one that is empty, not JSON, sent as another content type or with none, past 1 MiB, not
+   an object, or with a `locale` that is absent, `null` or blank. So an unreadable body to such an entry
+   is this 404, as in PHP, which finds the entry in the default locale missing before it
+   judges the data (`ContentStore.php:257-259`); `data` is not looked at here.
+5. Nobody: 401. A token without the capabilities: 403. Before any further look at the body.
+6. A body past 1 MiB: 413, from the Rust and Go apps.
+7. The content type, the body, `locale`, the keys, then every value: 422.
+
+Where `locale` is bad (not a string, or a string that is no content locale) and the request also fails
+at 3, 4 or 5, which is answered is unspecified (PHP: 422, as it reads the locale first), except that
+a `locale` that is bad is a locale named, so step 4 does not apply to it. Among the 422s of 7, which is reported first is
+unspecified, except that an unknown key is reported instead of value faults.
+
+### Concurrent writes to one entry
+
+What every app guarantees, as PHP does (`ContentStore.php:243-278`, `1252-1274`, `2355-2397`):
+
+- An update writes only the fields it was given. Updates racing one another on different fields keep
+  every one of them: no update undoes another's field by writing back what it read.
+- Updates racing on the same field: one of the values given is kept, the one written last. There is no
+  conflict check (no `ETag`, no `If-Match`), so the others are lost without notice, each having been
+  answered 200 with its own value. The same holds for a localized field of one translation.
+- Requests adding the same translation at once: one adds it and the others update it. The entry is
+  written in that locale once, and every request is answered 200 (PHP: the unique index on
+  `(parent_id, locale)`, then a second attempt that finds the row).
+- `updatedAt` never goes back: of updates racing on one entry, the one that commits last carries the
+  later or the same stamp. The Rust and Go apps read the clock once they hold the entry's row; each
+  tests it in its own suite, since the suite cannot make writers queue.
+- An update racing a delete is answered as if it came before the delete (200) or after it (404). It never
+  brings a trashed entry back.
+- None of this is ever a 500, on any database.
+
+## Delete
+
+`DELETE /entries/{type}/{id}` trashes the entry, in every locale at once (`routes/api.php:29`,
+`ApiController.php:77-80`, `Operations.php:105-109`, `ContentStore.php:285-303`).
+
+- The answer is `204` with no body (`ApiController.php:142`).
+- No body is read, and no query parameter: a `locale` changes nothing.
+- **Trashed** means not there to any route of this contract: `GET /entries/{type}/{id}` is a 404 in
+  every locale; no listing holds it, `total` and `lastPage` do not count it and no `where` finds it; a
+  second `DELETE` is a 404, and so is a `PATCH`, which adds no translation either. Its id is never given
+  to another entry of the type. Restoring it and deleting it for good belong to a later slice; nothing in
+  this API shows a trashed entry. (PHP keeps the row and sets `deleted_at` and `updated_at`.)
+- A refused delete changes nothing.
+
+### Who may delete
+
+Nobody: 401, `WWW-Authenticate: Bearer`, on a public type as on a private one. A token: its account,
+through the token, must hold `delete` of the type, and `delete_others` too where the entry is not its
+account's own ("Update", "Ownership"), each by rules 1 to 3 as under "Who may update"
+(`Policies/EntryPolicy.php:65-68`, `81-85`). `edit` and `publish` are not asked: a denial of
+`edit_entries` does not stop a delete. Otherwise 403 `{"message"}`, with no `WWW-Authenticate`.
+
+### Order of checks
+
+1. A bearer token that is not stored: 401.
+2. A handle no type has: 404, to nobody too.
+3. The entry is not there ("Update", "Which entry"): 404; nobody on a private type 401.
+4. Nobody: 401. A token without the capabilities: 403.
+
+### Concurrent deletes
+
+Deletes racing one another trash the entry once. Each is answered 204 or 404, at least one 204 (PHP
+answers 204 to every delete that found the entry before the first one committed). With updates, see
+"Update", "Concurrent writes to one entry".
 
 ## Refusals
 
@@ -680,13 +864,19 @@ non-empty.
 | 403 | a create by a token whose account, through it, lacks `edit` or `publish` of the type ("Create") |
 | 413 | a create whose body is past 1 MiB, from the Rust and Go apps ("Create") |
 | 422 | a create whose body, `locale` or keys are not taken, `{"message"}`; or whose values are not, with `errors` by field ("Create") |
+| 401 | an update or delete by nobody, on any type there is, except where the entry is not there on a public type ("Update", "Delete") |
+| 403 | an update by a token whose account, through it, lacks `edit`, `edit_published` or `publish` of the type, or `edit_others` on an entry not its own; a delete lacking `delete`, or `delete_others` on an entry not its own |
+| 404 | an update or delete of an entry that is not there or is trashed; an update without a locale of an entry not written in the default locale ("Update", "Which entry") |
+| 413 | an update whose body is past 1 MiB, from the Rust and Go apps |
+| 422 | an update whose body, `locale`, keys or values are not taken, as a create's ("Update") |
 
 One fault at a time: where a request has several (an unknown type and `perPage=0`), which status
 wins is unspecified. PHP's own order is parse `where` as JSON and whole numbers, then the `perPage` cap, then `page`,
 then the type lookup, then `perPage` below 1, the locale, `where` and sorting, then the entry
 (`Operations.php:65-73`, `ContentStore.php:142-153`).
 
-There is no 403 on any read route ("Access"). A create checks in its own order, under "Create".
+There is no 403 on any read route ("Access"). A create, an update and a delete check in their own
+order, under "Create", "Update" and "Delete".
 
 ## PHP behaviour not copied
 
@@ -816,3 +1006,34 @@ There is no 403 on any read route ("Access"). A create checks in its own order, 
     Laravel's `isJson()` looks for `/json` as written, so the body is not read. The Rust and Go apps
     accept it, media types being case-insensitive (RFC 9110); unspecified.
 55. PHP also differs here, unspecified and not copied: a date `10000-01-01` stores `2000-01-01` and a NUL inside a date or time is accepted; `application/jsonx` and `application/json, text/plain` are read as JSON; `X-HTTP-Method-Override` and a form `_method` change the method (405); multipart with no boundary from nobody is a 200 holding a PHP warning.
+56. An `{id}` past the signed 64-bit range on `PATCH` or `DELETE` (`/entries/sample/9223372036854775808`)
+    is a **500**: the route's `whereNumber` takes it and `int $id` does not (`ApiController.php:72`, `77`).
+    The contract answers 404; untested.
+57. `locale` given as a list or an object in an update's body is a **500** (`Operations.php:100`, a
+    `?string` parameter), as in a create (47). The contract refuses it (422); untested.
+58. `"data":[]` in an update is read as `{}`: 200, changing nothing but `updatedAt`. The contract refuses
+    a list as a create does (422); untested.
+59. An update's `locale` is judged before anything else: nobody sending `"locale":"de"` to a private type
+    is answered 422, not 401, and so is a token for an id that is not there. Unspecified ("Update",
+    "Order of checks").
+60. `locale` and `data` in an update's query string are read where the body has none (Laravel's
+    `input()`), so `PATCH ...?locale=nl` adds or updates the `nl` translation. Unspecified; the suite sends
+    none.
+61. On SQLite, writes racing on one entry are **500s** ("database is locked") under Laravel's default
+    `DEFERRED` transactions: the write's transaction reads before it writes, and SQLite refuses at once,
+    without waiting, a reader that wants the lock another writer holds. Seen with four PHP workers; the
+    built-in server's default one worker never races. The reference app sets
+    `database.connections.sqlite.transaction_mode` to `IMMEDIATE` and `busy_timeout` to 10 s
+    (`contract/php/bootstrap.php`), with which every race of the suite passes. A PHP site on SQLite with
+    parallel workers and the default settings answers 500s; the contract allows none.
+62. The leniency of 39 holds for an update too (`"5"` on an integer, `1` on a boolean, `2026-3-5` on a
+    date), and `template` is writable as in 50. Not tested.
+63. Every stored value is checked again on an update, given or not ("Update", "The data"): a value an
+    older declaration took refuses the next update of any field, naming the stored field. Unspecified.
+64. Deletes racing one another are all answered 204 where each found the entry before the first
+    committed: the trash is a conditional `UPDATE` whose count PHP does not look at
+    (`ContentStore.php:297`). The contract allows 204 or 404 for each, one 204 at least.
+65. An update files a revision of what it replaced and names the caller as the entry's publisher
+    (`published_by`, `ContentStore.php:1252-1274`). Neither shows in the API; revisions are a later slice.
+66. The 403 names the first capability missing (`This needs edit_published_samples.`), and the 404
+    names PHP's class (`Contract\Sample 7 is not there to write.`); wording is not part of the contract.

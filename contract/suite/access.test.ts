@@ -30,6 +30,9 @@ const internalsOf: Record<string, string[]> = {
   stale: [],
   writer: ['sample'],
   writer_edit_only: ['sample'],
+  writer_unpublished: ['sample'],
+  writer_delete_only: [],
+  admin_samples: ['sample'],
 }
 const tokenKeys = Object.keys(internalsOf)
 const sees = (key: string, handle: string) => internalsOf[key]!.includes(handle)

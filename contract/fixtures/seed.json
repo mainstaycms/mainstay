@@ -175,6 +175,13 @@
           "localized": true
         },
         {
+          "name": "motto",
+          "type": "text",
+          "required": false,
+          "localized": true,
+          "default": "hello"
+        },
+        {
           "name": "quantity",
           "type": "integer",
           "required": true,
@@ -1081,7 +1088,9 @@
       "name": "sample_writer",
       "capabilities": [
         "edit_samples",
-        "publish_samples"
+        "edit_published_samples",
+        "publish_samples",
+        "delete_samples"
       ]
     }
   ],
@@ -1303,6 +1312,34 @@
         "edit_samples"
       ],
       "secret": "mst_FakeTestTokenWriterEditOnly000000000000000000000"
+    },
+    {
+      "key": "writer_unpublished",
+      "user": "writer@example.test",
+      "capabilities": [
+        "edit_samples",
+        "publish_samples"
+      ],
+      "secret": "mst_FakeTestTokenWriterUnpublished000000000000000000"
+    },
+    {
+      "key": "writer_delete_only",
+      "user": "writer@example.test",
+      "capabilities": [
+        "delete_samples"
+      ],
+      "secret": "mst_FakeTestTokenWriterDeleteOnly0000000000000000000"
+    },
+    {
+      "key": "admin_samples",
+      "user": "admin@example.test",
+      "capabilities": [
+        "edit_samples",
+        "edit_published_samples",
+        "publish_samples",
+        "delete_samples"
+      ],
+      "secret": "mst_FakeTestTokenAdminSamples00000000000000000000000"
     }
   ]
 }

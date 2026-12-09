@@ -27,7 +27,11 @@ export const get = async (path: string, headers: Record<string, string> = {}): P
 
 /* `body` is sent byte for byte, so a test can send what JSON.stringify never writes. A null
    `contentType` sends no Content-Type at all. */
-export const post = async (path: string, body: string, headers: Record<string, string> = {}, contentType: string | null = 'application/json'): Promise<Answer> => {
-  const declared: Record<string, string> = contentType === null ? {} : { 'Content-Type': contentType }
-  return answerOf(await fetch(baseUrl + path, { method: 'POST', body: new TextEncoder().encode(body), headers: { Accept: 'application/json', ...declared, ...headers } }))
+export const send = async (method: string, path: string, body: string | null, headers: Record<string, string> = {}, contentType: string | null = 'application/json'): Promise<Answer> => {
+  const declared: Record<string, string> = contentType === null || body === null ? {} : { 'Content-Type': contentType }
+  const bytes = body === null ? undefined : new TextEncoder().encode(body)
+  return answerOf(await fetch(baseUrl + path, { method, body: bytes, headers: { Accept: 'application/json', ...declared, ...headers } }))
 }
+
+export const post = async (path: string, body: string, headers: Record<string, string> = {}, contentType: string | null = 'application/json'): Promise<Answer> =>
+  send('POST', path, body, headers, contentType)

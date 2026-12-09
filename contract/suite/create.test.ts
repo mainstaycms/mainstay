@@ -1,25 +1,18 @@
 import { describe, expect, it } from 'vitest'
 import { bearer, get, post, type Answer } from './client.ts'
 import { expectJson, expectRefusal, expectUnauthenticated } from './expect.ts'
-import { locales, secretOf, withoutIgnoredKeys, writtenHandles, type Json, type Payload } from './seed.ts'
-
-/* Every write goes to `sample` or `scrap`, which nothing reads against the seed. The tests of this
-   file run one after another, so a total taken before and after a request is that request's alone. */
+import { locales, withoutIgnoredKeys, writtenHandles, type Json, type Payload } from './seed.ts'
+import { MINIMAL, MOMENT, admin, as, expectInvalid, expectUnprocessable, jsonOf, written } from './write.ts'
 
 const [defaultLocale, otherLocale] = locales as [string, string]
-const as = (key: string) => bearer(secretOf(key))
-const admin = as('admin')
 
 const create = (handle: string, body: Json | string, headers = admin, contentType?: string | null) =>
   post(`/entries/${handle}`, typeof body === 'string' ? body : JSON.stringify(body), headers, contentType)
 
-const MINIMAL = { title: 'Minimal', code: 'c', quantity: 2 }
-
 /* What `sample` holds for every field a create leaves out, written out rather than derived from the
    declaration, so the rules of content-model.md are checked and not restated. */
-const LEFT_OUT = { caption: null, notes: null, rank: null, score: null, weight: 1.5, active: false, checked: null, day: null, at: null, size: 'm', tone: 'warm', secret: null, tier: 3 }
+const LEFT_OUT = { caption: null, notes: null, motto: 'hello', rank: null, score: null, weight: 1.5, active: false, checked: null, day: null, at: null, size: 'm', tone: 'warm', secret: null, tier: 3 }
 
-const MOMENT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/
 const CLOCK_SLACK_MS = 5 * 60 * 1000
 
 const totals = async (): Promise<number[]> =>
@@ -35,26 +28,6 @@ const refused = async (request: () => Promise<Answer>): Promise<Answer> => {
   const answer = await request()
   expect(await totals()).toEqual(before)
   return answer
-}
-
-/* A 422 from the fields: `errors` names exactly the failing fields, each with its messages, whose
-   wording is not compared. */
-const expectInvalid = (answer: Answer, fields: string[]) => {
-  expectJson(answer, 422)
-  const body = answer.body as { message: string; errors: Record<string, string[]> }
-  expect(Object.keys(body).sort()).toEqual(['errors', 'message'])
-  expect(body.message).not.toBe('')
-  expect(Object.keys(body.errors).sort()).toEqual([...fields].sort())
-  for (const messages of Object.values(body.errors)) {
-    expect(messages.length).toBeGreaterThan(0)
-    for (const message of messages) expect(message).toMatch(/\S/)
-  }
-}
-
-/* A 422 about the request rather than a field: a message, and `errors` only if an app has some to name. */
-const expectUnprocessable = (answer: Answer) => {
-  expectJson(answer, 422)
-  expect(typeof (answer.body as Payload).message).toBe('string')
 }
 
 /* The 201, which is the entry as a reader who sees its internal fields reads it in the locale written. */
@@ -228,14 +201,7 @@ describe('required and optional fields', () => {
   })
 })
 
-/* A JSON number sent as it is written, which JSON.stringify would rewrite: `5.0` as `5`. */
-class Written {
-  constructor(readonly text: string) {}
-}
-const written = (text: string) => new Written(text)
-
-const bodyOf = (data: Record<string, unknown>) =>
-  `{"data":{${Object.entries<unknown>({ ...MINIMAL, ...data }).map(([key, value]) => `${JSON.stringify(key)}:${value instanceof Written ? value.text : JSON.stringify(value)}`).join(',')}}}`
+const bodyOf = (data: Record<string, unknown>) => `{"data":${jsonOf({ ...MINIMAL, ...data })}}`
 
 describe('field values', () => {
   const accepted: [string, Record<string, unknown>, Payload][] = [

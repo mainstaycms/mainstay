@@ -128,20 +128,50 @@ paths:
         "200": { $ref: "#/components/responses/Object" }
         "404": { $ref: "#/components/responses/Refusal" }
     patch:
+      summary: Changes the fields given of an entry in one locale, adding that translation where it is missing.
+      description: >
+        The body is a create's: data, the fields by name, and locale. Only the fields given change; one
+        left out keeps what is stored, and null clears an optional field (false for a required boolean,
+        422 for any other required one). Without a locale (absent, null or empty) the entry is updated
+        in the default locale and must be written in it, or 404; a locale named that the entry is not
+        written in is added, its localized fields left out taking what a create would give them.
+        updatedAt is the time of the write. Nobody is a 401; a token needs edit, edit_published and
+        publish of the type, and edit_others where the entry is not its account's own, or 403.
+        Checked in this order: a token that is not stored (401), the type (404), the entry and, without a
+        locale, its default-locale translation (404; nobody on a private type 401), the caller (401,
+        403), the body's size (413), then the content type, body, locale, keys and values (422). A
+        refused update changes nothing. See content-model.md, "Update".
       requestBody: { $ref: "#/components/requestBodies/Write" }
       responses:
         "401": { $ref: "#/components/responses/Refusal" }
         "403": { $ref: "#/components/responses/Refusal" }
-        "200": { $ref: "#/components/responses/Object" }
+        "200":
+          description: >
+            The entry's payload as GET /entries/{type}/{id} reads it in the locale written, internal
+            fields included: the same id and createdAt, updatedAt the time of the write.
+          content:
+            application/json:
+              schema: { type: object }
         "404": { $ref: "#/components/responses/Refusal" }
+        "413":
+          description: A body past 1 MiB, from the Rust and Go apps; PHP's limit is its web server's.
+          content:
+            application/json:
+              schema: { type: object, required: [message], properties: { message: { type: string } } }
         "422": { $ref: "#/components/responses/Refusal" }
     delete:
-      summary: Trashes the entry.
+      summary: Trashes the entry, in every locale at once.
+      description: >
+        No body is read and no parameter. A trashed entry is not there to any route: 404 by id in every
+        locale, never listed or counted, 404 to a second delete and to an update, and its id is never
+        given to another entry. Nobody is a 401; a token needs delete of the type, and delete_others
+        where the entry is not its account's own, or 403. Checked in this order: a token that is not
+        stored (401), the type (404), the entry (404; nobody on a private type 401), the caller (401,
+        403). See content-model.md, "Delete".
       responses:
         "401": { $ref: "#/components/responses/Refusal" }
         "403": { $ref: "#/components/responses/Refusal" }
-        "422": { $ref: "#/components/responses/Refusal" }
-        "204": { description: Trashed. }
+        "204": { description: Trashed. No body. }
         "404": { $ref: "#/components/responses/Refusal" }
   /globals/{type}:
     parameters: [{ $ref: "#/components/parameters/Type" }]

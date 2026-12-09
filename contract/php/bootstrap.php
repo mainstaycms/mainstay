@@ -41,6 +41,10 @@ $app['config']->set([
     'database.default' => $driver,
     "database.connections.{$driver}.url" => $url,
     'database.connections.sqlite.database' => __DIR__.'/database.sqlite',
+    /* Parallel writes to one SQLite file wait their turn: a deferred transaction that has read
+       cannot take the write lock another holds, and SQLite answers it "database is locked" at once. */
+    'database.connections.sqlite.transaction_mode' => 'IMMEDIATE',
+    'database.connections.sqlite.busy_timeout' => 10000,
 ]);
 
 return $app;

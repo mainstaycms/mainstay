@@ -6,14 +6,15 @@ every app passes the same black-box suite over HTTP.
 - `api.openapi.yaml`: the content API's routes, parameters and refusals, extracted from the PHP
   package. PHP is the reference until the suite is complete, then the suite is.
 - `content-model.md`: the content model so far (entries with scalar fields, locales, tokens and
-  who may read what, `where` filtering, creating entries and who may), with the PHP source of each
+  who may read what, `where` filtering, creating, updating, translating and trashing entries and who
+  may), with the PHP source of each
   rule and the PHP behaviour not copied.
 - `fixtures/seed.json`: the types, entries, roles, accounts and tokens every app serves for the suite.
 - `suite/`: the black-box suite (vitest, TypeScript, no dependency beyond the repo's vitest).
 - `php/`: the PHP reference app: the fixture types, the seed loader, a server and its `artisan`.
 
 Still to extract: the block schema, the export/import format, and the rest of the API beyond reading
-entries and types and creating entries.
+entries and types and creating, updating and trashing entries.
 
 ## Running the suite
 
@@ -26,8 +27,9 @@ MAINSTAY_BASE_URL=http://127.0.0.1:8080/api/mainstay pnpm exec vitest run --conf
 `MAINSTAY_BASE_URL` is the API root, prefix included, with no trailing slash needed. The suite has
 its own config and is not picked up by `pnpm test`.
 
-The suite **writes entries**, with `POST /entries/sample` and `POST /entries/scrap`, and to no other
-type, so what it reads of the others is the seed's. Load the seed with the app's own seed command
+The suite **writes entries**: it creates them in `sample` and `scrap`, and updates, translates and
+trashes only the ones it created, so what it reads of the other types is the seed's. Its files run one
+after another, since more than one writes and counts what is there. Load the seed with the app's own seed command
 before each run, as CI does; the suite does not assume the two types empty, so a second run against
 the same process passes too.
 
@@ -61,7 +63,7 @@ The database is SQLite in `contract/php/database.sqlite`. For a server, give bot
 ## What each app provides
 
 - Serve the API of `content-model.md` under a prefix, to nobody and to bearer tokens: reading, and
-  creating entries.
+  creating, updating and trashing entries.
 - Provide `mainstay:token` as `content-model.md` says.
 - Declare the types of `fixtures/seed.json` in its own code, and create their tables with its
   `mainstay:sync`.
@@ -72,7 +74,8 @@ The database is SQLite in `contract/php/database.sqlite`. For a server, give bot
   between locales and `internal: true` where only some may see it) and `entries` by type handle, each entry with its fixed `id`, `createdAt`, `updatedAt`,
   `fields` (the shared fields) and `translations` (by locale, the localized fields). A field may
   declare `max` (text), `min` and `max` (integer, number) and `default`, which a create holds it to
-  ("Declaring a type", "Create"). `sample` and `scrap` have no entries: the suite writes to them. An entry is
+  ("Declaring a type", "Create"), and a localized field's `default` holds in a translation an update
+  adds ("Update"). `sample` and `scrap` have no entries: the suite writes to them. An entry is
   written in exactly the locales `translations` names. `title` is implicit, localized and in every
   translation; a field absent where it belongs is null. Ids and stamps are stored as given, not
   generated.
@@ -95,5 +98,6 @@ neither framework supports it. MariaDB is not tested.
 
 As in PHP, each type has a table `<handle>` and a sibling `<handle>_locales`, unique on
 `(parent_id, locale)`, and `title` is localized. Rust and Go do not create PHP's `site_id`,
-`owner_id`, `published_by`, `template` or `deleted_at` columns. Their `mainstay:sync` creates missing
+`published_by` or `template` columns. They keep an entry's owner (the account that created it, none for
+a seeded entry) and whether it is trashed, as PHP's `owner_id` and `deleted_at` do; how is their own. Their `mainstay:sync` creates missing
 tables and columns, drops and retypes nothing, and fails on a column that differs from the declaration.
