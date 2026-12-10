@@ -23,11 +23,13 @@ const (
 	Date     FieldType = "date"
 	Moment   FieldType = "moment"
 	Select   FieldType = "select"
+	// Relation points at entries, by Ref.
+	Relation FieldType = "relation"
 )
 
 const TitleField = "title"
 
-var fieldTypes = []FieldType{Text, Textarea, Integer, Number, Boolean, Date, Moment, Select}
+var fieldTypes = []FieldType{Text, Textarea, Integer, Number, Boolean, Date, Moment, Select, Relation}
 
 type Field struct {
 	Name     string    `json:"name"`
@@ -45,6 +47,9 @@ type Field struct {
 	// Default is stored where a create leaves the field out: a string, a float64
 	// or a bool, as a seed file decodes one.
 	Default any `json:"default,omitempty"`
+	// To is the entry types a relation points at, and Many has it hold a list.
+	To   []string `json:"to,omitempty"`
+	Many bool     `json:"many,omitempty"`
 }
 
 // Shape says whether a type holds many entries or one record. The zero shape is
@@ -82,6 +87,9 @@ func NewTypes(declared ...Type) Types {
 	for index, candidate := range declared {
 		if _, repeated := Types(declared[:index]).Find(candidate.Handle); repeated {
 			panic(fmt.Sprintf("content: type %s is declared twice", candidate.Handle))
+		}
+		if err := candidate.validateTargets(declared); err != nil {
+			panic("content: " + err.Error())
 		}
 	}
 
@@ -255,6 +263,9 @@ func validateField(handle string, field Field) error {
 		return fmt.Errorf("%s has options but is not a select", where)
 	}
 
+	if err := validateRelation(field); err != nil {
+		return fmt.Errorf("%s %w", where, err)
+	}
 	if err := validateBounds(field); err != nil {
 		return fmt.Errorf("%s %w", where, err)
 	}

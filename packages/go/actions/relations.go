@@ -1,0 +1,234 @@
+package actions
+
+import (
+	"context"
+	"encoding/json/v2"
+	"fmt"
+	"maps"
+	"slices"
+
+	"go.laravel.com/db"
+
+	"mainstay/content"
+)
+
+// View is a type as a reader knows it, and false where they may not read it.
+type View func(content.Type) (content.Type, bool)
+
+// Payloads serves entries of a type as one reader sees them: declared is that
+// reader's view of it, and their relations are followed depth levels. Each level
+// takes one query per target type, however many references it holds.
+func Payloads(ctx context.Context, types content.Types, view View, declared content.Type, locale string, depth int, entries []content.Entry) ([]content.Payload, error) {
+	embedded, err := embeddedTargets(ctx, types, view, locale, depth, []readOfType{{declared, entries}})
+	if err != nil {
+		return nil, err
+	}
+
+	payloads := make([]content.Payload, len(entries))
+	for index, entry := range entries {
+		payloads[index] = declared.PayloadOf(locale, entry, embedded)
+	}
+
+	return payloads, nil
+}
+
+// readOfType is entries of one type, as the reader's view of it read them.
+type readOfType struct {
+	declared content.Type
+	entries  []content.Entry
+}
+
+// embeddedTargets is the payload of every target the level names that the reader
+// may embed: its type theirs to read, itself not trashed and written in the
+// locale. What a field outside the reader's view names is never looked at.
+func embeddedTargets(ctx context.Context, types content.Types, view View, locale string, depth int, level []readOfType) (map[content.Ref]content.Payload, error) {
+	if depth == 0 {
+		return nil, nil
+	}
+	named := namedTargets(level)
+
+	var next []readOfType
+	for _, target := range types {
+		ids := named[target.Handle]
+		seen, mayRead := view(target)
+		if len(ids) == 0 || !mayRead {
+			continue
+		}
+		entries, err := readEntries(ctx, seen, whereIDIn(ctx, entriesOf(seen, locale), seen.Table()+".id", ids))
+		if err != nil {
+			return nil, fmt.Errorf("reading %s targets: %w", target.Handle, err)
+		}
+		next = append(next, readOfType{seen, entries})
+	}
+	if len(next) == 0 {
+		return nil, nil
+	}
+
+	deeper, err := embeddedTargets(ctx, types, view, locale, depth-1, next)
+	if err != nil {
+		return nil, err
+	}
+	embedded := map[content.Ref]content.Payload{}
+	for _, read := range next {
+		for _, entry := range read.entries {
+			embedded[content.Ref{Type: read.declared.Handle, ID: entry.ID}] = read.declared.PayloadOf(locale, entry, deeper)
+		}
+	}
+
+	return embedded, nil
+}
+
+// namedTargets is the ids the relations of the entries name, once each, by type.
+func namedTargets(level []readOfType) map[string][]int64 {
+	named := map[content.Ref]bool{}
+	for _, read := range level {
+		for _, field := range read.declared.AllFields() {
+			if field.Type != content.Relation {
+				continue
+			}
+			for _, entry := range read.entries {
+				for _, ref := range content.Refs(entry.Values[field.Name]) {
+					if slices.Contains(field.To, ref.Type) {
+						named[ref] = true
+					}
+				}
+			}
+		}
+	}
+
+	return idsByType(maps.Keys(named))
+}
+
+func idsByType(refs func(func(content.Ref) bool)) map[string][]int64 {
+	ids := map[string][]int64{}
+	for ref := range refs {
+		ids[ref.Type] = append(ids[ref.Type], ref.ID)
+	}
+
+	return ids
+}
+
+// A list of ids is one bound parameter, read as a table by the database: a list
+// is as long as a body allows, and each database caps a statement's parameters.
+var idsOfJSON = map[db.Dialect]string{
+	db.Postgres: "select value::bigint from json_array_elements_text(?::json)",
+	db.MySQL:    "select ids.id from json_table(?, '$[*]' columns (id bigint path '$')) as ids",
+	db.SQLite:   "select value from json_each(?)",
+}
+
+func whereIDIn(ctx context.Context, query *db.Query, column string, ids []int64) *db.Query {
+	dialect := db.From(ctx).Dialect()
+	// Integers always encode.
+	list, err := json.Marshal(ids)
+	if err != nil {
+		panic(fmt.Sprintf("actions: encoding ids: %v", err))
+	}
+
+	return query.WhereRaw(dialect.Quote(column)+" in ("+idsOfJSON[dialect]+")", string(list))
+}
+
+// checkTargets refuses, by field, a write naming a target that is not there: no
+// entry of its type, or a trashed one. A reference held returns for its field is
+// kept without a look. It runs in the write's transaction and locks no target, so
+// a target trashed meanwhile leaves what a trash just after the write would.
+func checkTargets(ctx context.Context, declared content.Type, written map[string]any, held func(content.Field) ([]content.Ref, error)) error {
+	added := map[string][]content.Ref{}
+	var all []content.Ref
+	for _, field := range declared.AllFields() {
+		given := content.Refs(written[field.Name])
+		if field.Type != content.Relation || len(given) == 0 {
+			continue
+		}
+		kept, err := held(field)
+		if err != nil {
+			return fmt.Errorf("reading what %s holds: %w", field.Name, err)
+		}
+		isKept := make(map[content.Ref]bool, len(kept))
+		for _, ref := range kept {
+			isKept[ref] = true
+		}
+		for _, ref := range given {
+			if !isKept[ref] {
+				added[field.Name] = append(added[field.Name], ref)
+				all = append(all, ref)
+			}
+		}
+	}
+
+	there, err := targetsThere(ctx, idsByType(slices.Values(all)))
+	if err != nil {
+		return err
+	}
+
+	faults := content.FieldErrors{}
+	for name, refs := range added {
+		if index := slices.IndexFunc(refs, func(ref content.Ref) bool { return !there[ref] }); index >= 0 {
+			faults[name] = []string{fmt.Sprintf("%s names %s %d, which is not there", name, refs[index].Type, refs[index].ID)}
+		}
+	}
+	if len(faults) > 0 {
+		return faults
+	}
+
+	return nil
+}
+
+// targetsThere is which of the ids, by type, are entries that are not trashed,
+// in any locale.
+func targetsThere(ctx context.Context, ids map[string][]int64) (map[content.Ref]bool, error) {
+	there := map[content.Ref]bool{}
+	for _, handle := range slices.Sorted(maps.Keys(ids)) {
+		table := content.Type{Handle: handle}.Table()
+		found, err := whereIDIn(ctx, db.Table(table).WhereNull(trashedColumn), table+".id", ids[handle]).Pluck[int64](ctx, "id")
+		if err != nil {
+			return nil, fmt.Errorf("looking for %s targets: %w", handle, err)
+		}
+		for _, id := range found {
+			there[content.Ref{Type: handle, ID: id}] = true
+		}
+	}
+
+	return there, nil
+}
+
+// nothingHeld is what a write holds where nothing is stored yet.
+func nothingHeld(content.Field) ([]content.Ref, error) {
+	return nil, nil
+}
+
+// storedRefs is the references each relation of a stored entry or global holds,
+// a localized one those of the locale, which may not be written yet.
+func storedRefs(ctx context.Context, declared content.Type, id int64, locale string) func(content.Field) ([]content.Ref, error) {
+	return func(field content.Field) ([]content.Ref, error) {
+		query := db.Table(declared.Table()).Where("id", "=", id)
+		if field.Localized {
+			query = translationOf(declared.LocalesTable(), id, locale)
+		}
+		column, err := columnHeld(ctx, query, field)
+		if err != nil || column == nil {
+			return nil, err
+		}
+		value, err := field.FromColumn(column)
+
+		return content.Refs(value), err
+	}
+}
+
+// columnHeld is the field's column in the one row of the query, and nil where
+// there is no row or it holds null.
+func columnHeld(ctx context.Context, query *db.Query, field content.Field) (any, error) {
+	if field.IsSingleID() {
+		ids, err := query.Pluck[*int64](ctx, field.Column())
+		if err != nil || len(ids) == 0 || ids[0] == nil {
+			return nil, err
+		}
+
+		return *ids[0], nil
+	}
+	texts, err := query.Pluck[*string](ctx, field.Column())
+	if err != nil || len(texts) == 0 || texts[0] == nil {
+		return nil, err
+	}
+
+	return *texts[0], nil
+}

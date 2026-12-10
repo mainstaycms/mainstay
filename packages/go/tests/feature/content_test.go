@@ -52,7 +52,16 @@ const seedDocument = `{
       {"name": "hidden", "type": "text", "required": false, "internal": true}
     ]},
     {"handle": "vault", "label": "Vault", "shape": "global", "public": false, "fields": [
-      {"name": "text", "type": "text", "required": false, "localized": true}
+      {"name": "text", "type": "text", "required": false, "localized": true},
+      {"name": "lead", "type": "relation", "required": false, "localized": true, "to": ["writer"]}
+    ]},
+    {"handle": "writer", "label": "Writer", "plural": "writers", "public": true, "fields": [
+      {"name": "mentor", "type": "relation", "required": false, "to": ["writer"]}
+    ]},
+    {"handle": "tale", "label": "Tale", "plural": "tales", "public": true, "fields": [
+      {"name": "editors", "type": "relation", "required": false, "to": ["writer"], "many": true},
+      {"name": "refs", "type": "relation", "required": false, "to": ["writer", "tale"], "many": true},
+      {"name": "source", "type": "relation", "required": false, "to": ["writer"], "internal": true}
     ]}
   ],
   "entries": {
@@ -105,8 +114,12 @@ const seedDocument = `{
 
 func seededClient(t *testing.T) *laraveltest.Client {
 	t.Helper()
-	client := tests.New(t)
 
+	return seeded(t, tests.New(t))
+}
+
+func seeded(t *testing.T, client *laraveltest.Client) *laraveltest.Client {
+	t.Helper()
 	seed, err := content.ParseSeed([]byte(seedDocument), tests.Locales, tests.Types)
 	if err != nil {
 		t.Fatal(err)
@@ -143,7 +156,7 @@ func TestTypesAreListedInDeclarationOrder(t *testing.T) {
 	client := seededClient(t)
 
 	client.GetJSON(apiRoot+"/types").AssertOK().
-		AssertJSONCount("data", 4).
+		AssertJSONCount("data", 6).
 		AssertJSONPath("data.0.handle", "article").
 		AssertJSONPath("data.1.input.title", "BlogPost").
 		AssertJSONPath("data.0.input.properties.rating.type", []any{"number", "null"})

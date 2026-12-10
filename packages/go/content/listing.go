@@ -86,7 +86,7 @@ func (t Type) parseSort(raw string) ([]SortKey, error) {
 		}
 
 		key := SortKey{Name: strings.TrimPrefix(part, "-"), Descending: strings.HasPrefix(part, "-")}
-		if !t.isSortable(key.Name) {
+		if field, declared := t.Field(key.Name); !t.isKey(key.Name) || declared && field.Type == Relation {
 			return nil, fmt.Errorf("cannot sort by %q", key.Name)
 		}
 		if named[key.Name] {
@@ -99,7 +99,8 @@ func (t Type) parseSort(raw string) ([]SortKey, error) {
 	return keys, nil
 }
 
-func (t Type) isSortable(name string) bool {
+// isKey says name is a stamp or a field, which a sort or a where may name.
+func (t Type) isKey(name string) bool {
 	if name == IDKey || name == CreatedAtKey || name == UpdatedAtKey {
 		return true
 	}

@@ -1,8 +1,9 @@
 # Mainstay, Go
 
-Slices 1 to 7 of Mainstay as a native app on [Laravel for Go](https://laravel.com/go/docs): the content
+Slices 1 to 8 of Mainstay as a native app on [Laravel for Go](https://laravel.com/go/docs): the content
 API of `contract/api.openapi.yaml` (entries with scalar fields, locales, API tokens, `where`
-filtering, creating, updating, translating and trashing entries, reading and writing globals), mounted at `/api/mainstay`. It passes the black-box suite in `contract/suite`.
+filtering, creating, updating, translating and trashing entries, reading and writing globals, relations between entries and
+`depth`), mounted at `/api/mainstay`. It passes the black-box suite in `contract/suite`.
 
 ## Run it
 
@@ -21,8 +22,8 @@ Tests (`go test ./...`) run on the database `DATABASE_URL` names. On PostgreSQL 
 framework makes its own `_test_N` databases beside it, so the user must be allowed to create
 databases; on SQLite they run in memory.
 
-The contract suite, from the repository root. It creates, updates and trashes entries in `sample` and `scrap`, so seed
-again before each run:
+The contract suite, from the repository root. It creates, updates and trashes entries in `sample`, `scrap` and `link` and writes
+globals the seed leaves unwritten, so seed again before each run:
 
 ```
 MAINSTAY_BASE_URL=http://127.0.0.1:8080/api/mainstay pnpm exec vitest run --config contract/suite/vitest.config.ts
@@ -82,7 +83,8 @@ account). The one look at a body ahead of that is the contract's own order: an e
 default locale is a 404 to an update that names no locale, so for such an entry the body is peeked at
 for its locale alone, and one that cannot be read names none.
 
-A write takes the entry's row first (`UPDATE ... WHERE deleted_at IS NULL`), stamps `updated_at` again once it holds it, then writes its translation,
+A write takes the entry's row first (`UPDATE ... WHERE deleted_at IS NULL`), checks the targets it newly names,
+writes its fields with a stamp read once it holds the row, then writes its translation,
 in one transaction, so racing writers queue in one order and cannot deadlock. Only the named columns are
 written, never a row read earlier, so updates of different fields all survive. A translation is added with
 an ignored insert on the unique `(parent_id, locale)`, so of several requests adding it one inserts it and
@@ -121,7 +123,25 @@ id and queue on its row; every other write takes the row with `SELECT ... FOR UP
 transaction, the fields given are written (never a row read earlier, so writes of other fields all survive), the
 locale is added with an ignored insert on the unique `(parent_id, locale)` if it is not there, and `updated_at` is
 stamped with the later of the clock and what the record holds, so it never goes back. A write that fails
-leaves a global that was never written unwritten. A deadlock the database cancels is retried, twice at most.
+leaves a global that was never written unwritten. A deadlock the database cancels is retried, twelve attempts in all.
+
+## Relations
+
+A relation points at other entries: `content.Ref` (one) or `[]content.Ref` (a list), `to:"person,story"` naming
+the target types. `?depth=` on a read of entries or a global embeds the targets that many levels (default 1, at
+most 1 for nobody and 3 for a token); a write answers at depth 1. A target the reader may not read, trashed, not
+written in the locale or never there stays the same bare reference. `contract/content-model.md` ("Relations")
+has the rules.
+
+A relation to one entry of one type is its id in a `bigint` column, the only kind `where` takes. A list, and a
+relation to several types, is JSON in an unbounded text column. Nothing is a foreign key, so trashing a target
+changes no referrer. A write checks every reference the field does not already hold, inside its transaction and
+without locking the target: a target trashed meanwhile leaves what a trash just after the write would.
+
+A read takes one query per level and target type, and a write one per target type, however many references there
+are. Their ids are bound as one JSON parameter that the database reads as a table (`json_each`,
+`json_array_elements_text`, `json_table`), as a list may be longer than a statement takes parameters. Nothing
+limits a list but the 1 MiB body, nor the size of an answer: long lists read to depth 3 can be very large.
 
 ## Locales
 
@@ -150,7 +170,8 @@ type BlogPost struct {
 
 The struct's name gives the handle (`blog_post`) and label (`Blog Post`); the `json` tag names
 the field. `string` is text, `int`/`int64` integer, `float64` number, `bool` boolean,
-`date.Date` date, `time.Time` moment. A pointer is optional. `cms:"textarea"` is unbounded text,
+`date.Date` date, `time.Time` moment, `content.Ref` and `[]content.Ref` relations ("Relations"; an optional
+list, `*[]content.Ref`, is `[]` where nothing is chosen). A pointer is optional. `cms:"textarea"` is unbounded text,
 `options:"a,b"` a select, `cms:"localized"` a value per locale. An entry type's `title` is implicit,
 required and localized. `cms:"internal"` shows a field only to who may edit the type. `Plural` names the
 type's capabilities (`edit_<plural>`), and a type is private unless `Public` is set. `max` on a
@@ -171,7 +192,8 @@ missing, and does not compare ones that exist.
 `mainstay:sync` creates the tables and columns the declarations lack. It never drops anything:
 a type or field no longer declared keeps its table or column. Before changing anything it compares
 every existing column's type and nullability, and the locales table's unique index and foreign
-key, and fails naming each difference. It also refuses a required field added to a table that has
+key, and fails naming each difference. A list, a relation to several types and a textarea share a column type, so it
+does not see one declared as another, which reads then fail on. It also refuses a required field added to a table that has
 rows, and a field whose `localized` changed. PostgreSQL and SQLite apply a sync in one
 transaction; on MySQL a statement that fails leaves the earlier ones applied, and a half-made table may then need repair by hand.
 

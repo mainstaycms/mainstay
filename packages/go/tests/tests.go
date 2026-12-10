@@ -26,6 +26,8 @@ var Types = content.NewTypes(
 	content.MustDeclare[Sample](content.Options{Plural: "samples"}),
 	content.MustDeclareGlobal[Footer](content.Options{Public: true}),
 	content.MustDeclareGlobal[Vault](content.Options{}),
+	content.MustDeclare[Writer](content.Options{Plural: "writers", Public: true}),
+	content.MustDeclare[Tale](content.Options{Plural: "tales", Public: true}),
 )
 
 type Article struct {
@@ -71,10 +73,27 @@ type Footer struct {
 
 // Vault is private and has no shared field.
 type Vault struct {
-	Text *string `json:"text" cms:"localized"`
+	Text *string      `json:"text" cms:"localized"`
+	Lead *content.Ref `json:"lead" to:"writer" cms:"localized"`
+}
+
+// Writer and Tale relate to each other, and to a field not everyone sees.
+type Writer struct {
+	Mentor *content.Ref `json:"mentor" to:"writer"`
+}
+
+type Tale struct {
+	Editors *[]content.Ref `json:"editors" to:"writer"`
+	Refs    *[]content.Ref `json:"refs" to:"writer,tale"`
+	Source  *content.Ref   `json:"source" to:"writer" cms:"internal"`
 }
 
 func New(t testing.TB, with ...laraveltest.Option) *laraveltest.Client {
+	return NewListening(t, nil, with...)
+}
+
+// NewListening is New with every query the app makes handed to listener.
+func NewListening(t testing.TB, listener db.Listener, with ...laraveltest.Option) *laraveltest.Client {
 	with = append([]laraveltest.Option{
 		laraveltest.Env(map[string]string{
 			"APP_ENV":           "testing",
@@ -87,6 +106,7 @@ func New(t testing.TB, with ...laraveltest.Option) *laraveltest.Client {
 	// The app has no migrations. The test database gets its tables from one, so
 	// they exist before the transaction each test rolls back.
 	options := bootstrap.Options()
+	options.QueryListener = listener
 	options.Migrations = []db.Migration{{Name: "2026_12_07_000000_sync_test_types", Run: func(ctx context.Context) error {
 		_, err := actions.Sync(ctx, Types)
 

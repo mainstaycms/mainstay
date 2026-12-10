@@ -97,7 +97,7 @@ func columnsOf(declared content.Type, values map[string]any, localized bool) db.
 	columns := db.Values{}
 	for _, field := range declared.AllFields() {
 		if field.Localized == localized {
-			columns[field.Column()] = values[field.Name]
+			columns[field.Column()] = field.ColumnValue(values[field.Name])
 		}
 	}
 
@@ -110,14 +110,28 @@ const (
 	trashedColumn = "deleted_at"
 )
 
+// writeAttempts is how often a write is run again where the database cancels it
+// for a deadlock or a lock it could not wait for. SQLite takes one writer at a
+// time and waits five seconds for its turn, which long lists written side by side
+// outlast: this waits a minute. A first write of a global that loses a race may
+// be cancelled as a deadlock by a database that locks more than the row, and is
+// then simply made again.
+// ponytail: a write queued longer is a 500; a queue in the app if that is reached.
+const writeAttempts = 12
+
 func writeTime(ctx context.Context) time.Time {
 	return date.Now(ctx).UTC().Truncate(time.Second)
 }
 
 // CreateEntry stores a new entry of an account written in one locale, both of
-// its rows or neither, and returns it as it reads back.
+// its rows or neither, and returns it as it reads back. A target that is not
+// there is refused as content.FieldErrors.
 func CreateEntry(ctx context.Context, declared content.Type, create content.Create, ownerID int64) (content.Entry, error) {
-	return db.TransactionValue(ctx, func(ctx context.Context) (content.Entry, error) {
+	return db.TransactionValueWithAttempts(ctx, writeAttempts, func(ctx context.Context) (content.Entry, error) {
+		if err := checkTargets(ctx, declared, create.Values, nothingHeld); err != nil {
+			return content.Entry{}, err
+		}
+
 		now := writeTime(ctx)
 		shared := columnsOf(declared, create.Values, false)
 		shared["created_at"], shared["updated_at"], shared[ownerColumn] = now, now, ownerID
@@ -186,23 +200,29 @@ func EntryNotWrittenIn(declared content.Type, id int64, locale string) error {
 // locale. Only the named columns are written, never a row read earlier, so
 // requests that name other fields of one entry all keep theirs. Every writer of
 // an entry first takes its row, so they queue in one order and cannot deadlock,
-// and an entry trashed meanwhile is a 404 that revives nothing.
+// and an entry trashed meanwhile is a 404 that revives nothing. A target the
+// entry does not hold yet and that is not there is content.FieldErrors.
 func UpdateEntry(ctx context.Context, declared content.Type, id int64, update content.Update) (content.Entry, error) {
-	return db.TransactionValue(ctx, func(ctx context.Context) (content.Entry, error) {
-		shared := givenColumns(declared, update.Shared)
-		shared["updated_at"] = writeTime(ctx)
-		touched, err := notTrashed(declared, id).Update(ctx, shared)
+	return db.TransactionValueWithAttempts(ctx, writeAttempts, func(ctx context.Context) (content.Entry, error) {
+		touched, err := notTrashed(declared, id).Update(ctx, db.Values{"updated_at": writeTime(ctx)})
 		if err != nil {
 			return content.Entry{}, fmt.Errorf("updating a %s: %w", declared.Handle, err)
 		}
 		if touched == 0 {
 			return content.Entry{}, notFound(declared, id)
 		}
+		// What the entry holds is read with its row held, so no other writer
+		// changes it before this one commits.
+		if err := checkTargets(ctx, declared, update.Given(), storedRefs(ctx, declared, id, update.Locale)); err != nil {
+			return content.Entry{}, err
+		}
 		// The stamp is read again with the row held: a writer that waited for it
 		// would otherwise commit after one whose clock was read later, and the
 		// entry's updatedAt would go back.
-		if _, err := notTrashed(declared, id).Update(ctx, db.Values{"updated_at": writeTime(ctx)}); err != nil {
-			return content.Entry{}, fmt.Errorf("stamping a %s: %w", declared.Handle, err)
+		shared := givenColumns(declared, update.Shared)
+		shared["updated_at"] = writeTime(ctx)
+		if _, err := notTrashed(declared, id).Update(ctx, shared); err != nil {
+			return content.Entry{}, fmt.Errorf("updating the fields of a %s: %w", declared.Handle, err)
 		}
 		if err := writeTranslation(ctx, declared, id, update); err != nil {
 			return content.Entry{}, fmt.Errorf("updating a %s in %s: %w", declared.Handle, update.Locale, err)
@@ -221,7 +241,7 @@ func givenColumns(declared content.Type, values map[string]any) db.Values {
 	columns := db.Values{}
 	for name, value := range values {
 		field, _ := declared.Field(name)
-		columns[field.Column()] = value
+		columns[field.Column()] = field.ColumnValue(value)
 	}
 
 	return columns
@@ -265,7 +285,9 @@ func translationOf(locales string, id int64, locale string) *db.Query {
 // is not there or another request trashed it first. The row stays, so its id is
 // never given to another entry.
 func TrashEntry(ctx context.Context, declared content.Type, id int64) error {
-	trashed, err := notTrashed(declared, id).Update(ctx, db.Values{trashedColumn: writeTime(ctx)})
+	trashed, err := db.TransactionValueWithAttempts(ctx, writeAttempts, func(ctx context.Context) (int64, error) {
+		return notTrashed(declared, id).Update(ctx, db.Values{trashedColumn: writeTime(ctx)})
+	})
 	if err != nil {
 		return fmt.Errorf("trashing a %s: %w", declared.Handle, err)
 	}
@@ -383,7 +405,7 @@ func readEntries(ctx context.Context, declared content.Type, query *db.Query) ([
 		columns = append(columns, declared.TableOf(field)+"."+field.Column())
 		row = append(row, reflect.StructField{
 			Name: "Field" + strconv.Itoa(index),
-			Type: scanType(field.Type),
+			Type: scanType(field),
 			Tag:  reflect.StructTag(`db:"` + field.Column() + `"`),
 		})
 	}
@@ -403,8 +425,16 @@ func readEntries(ctx context.Context, declared content.Type, query *db.Query) ([
 			Values:    map[string]any{},
 		}
 		for index, field := range fields {
+			var column any
 			if value := scanned.Field(envelope + index); !value.IsNil() {
-				entries[position].Values[field.Name] = value.Elem().Interface()
+				column = value.Elem().Interface()
+			}
+			value, err := field.FromColumn(column)
+			if err != nil {
+				return nil, fmt.Errorf("reading %s %d field %s: %w", declared.Handle, entries[position].ID, field.Name, err)
+			}
+			if value != nil {
+				entries[position].Values[field.Name] = value
 			}
 		}
 	}
@@ -413,8 +443,11 @@ func readEntries(ctx context.Context, declared content.Type, query *db.Query) ([
 }
 
 // scanType is a pointer for every field, so a null reads as nil.
-func scanType(fieldType content.FieldType) reflect.Type {
-	switch fieldType {
+func scanType(field content.Field) reflect.Type {
+	if field.IsSingleID() {
+		return reflect.TypeFor[*int64]()
+	}
+	switch field.Type {
 	case content.Integer:
 		return reflect.TypeFor[*int64]()
 	case content.Number:

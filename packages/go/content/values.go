@@ -3,6 +3,7 @@ package content
 import (
 	"bytes"
 	"encoding/json"
+	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 	"math"
@@ -53,6 +54,10 @@ func (t Type) DecodeValues(raw map[string]json.RawMessage, localized bool) (map[
 }
 
 func (f Field) decode(raw json.RawMessage) (any, error) {
+	// A seed names a target as a write does, and a left out list is empty.
+	if f.Type == Relation {
+		return f.created(jsontext.Value(raw))
+	}
 	if len(raw) == 0 || bytes.Equal(raw, jsonNull) {
 		if f.Required {
 			return nil, errors.New("is required")

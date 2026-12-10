@@ -23,6 +23,11 @@ var Types = content.NewTypes(
 	content.MustDeclare[Scrap](content.Options{Plural: "scraps"}),
 	content.MustDeclareGlobal[Banner](content.Options{Public: true}),
 	content.MustDeclareGlobal[Vault](content.Options{}),
+	content.MustDeclare[Person](content.Options{Plural: "people", Public: true}),
+	content.MustDeclare[Dossier](content.Options{Plural: "dossiers"}),
+	content.MustDeclare[Story](content.Options{Plural: "stories", Public: true}),
+	content.MustDeclare[Link](content.Options{Plural: "links", Public: true}),
+	content.MustDeclareGlobal[Board](content.Options{Public: true}),
 )
 
 type Article struct {
@@ -105,4 +110,35 @@ type Banner struct {
 type Vault struct {
 	Text   *string `json:"text" cms:"textarea,localized"`
 	Secret *string `json:"secret" cms:"internal"`
+}
+
+type Person struct {
+	Bio    *string      `json:"bio" cms:"textarea,localized"`
+	Rate   int64        `json:"rate" cms:"internal"`
+	Mentor *content.Ref `json:"mentor" to:"person"`
+}
+
+type Dossier struct {
+	Code   string  `json:"code"`
+	Secret *string `json:"secret" cms:"internal"`
+}
+
+type Story struct {
+	Author  *content.Ref   `json:"author" to:"person"`
+	Editors *[]content.Ref `json:"editors" to:"person"`
+	File    *content.Ref   `json:"file" to:"dossier"`
+	Refs    *[]content.Ref `json:"refs" to:"person,story"`
+}
+
+// Link and Board are written by the contract suite: the seed leaves them empty.
+type Link struct {
+	Lead   content.Ref    `json:"lead" to:"sample"`
+	Either *content.Ref   `json:"either" to:"sample,scrap"`
+	Many   *[]content.Ref `json:"many" to:"sample"`
+	Mixed  *[]content.Ref `json:"mixed" to:"sample,scrap"`
+}
+
+type Board struct {
+	Lead  *content.Ref  `json:"lead" to:"sample" cms:"localized"`
+	Picks []content.Ref `json:"picks" to:"sample,scrap"`
 }

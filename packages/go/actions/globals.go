@@ -19,10 +19,6 @@ const (
 	theSite    = 1
 )
 
-// A first write that loses a race to another may be cancelled as a deadlock by
-// a database that locks more than the row, and is then simply made again.
-const globalWriteAttempts = 5
-
 // GlobalLocales are the locales a global is written in, none until its first
 // write.
 func GlobalLocales(ctx context.Context, declared content.Type) ([]string, error) {
@@ -56,11 +52,13 @@ func FindGlobal(ctx context.Context, declared content.Type, locale string) (cont
 // Whoever writes first creates the record, and whoever races it finds it there:
 // the unique site makes the insert a lock on the row, and every writer then
 // holds that row before it touches anything else, so they queue in one order.
+// A target the global does not hold yet and that is not there is
+// content.FieldErrors, which takes the whole write back, a first one included.
 // The update was read against the locales written before the request, and a
 // global only ever gains locales, so an update that read too little only asks
 // for more.
 func WriteGlobal(ctx context.Context, declared content.Type, update content.Update) (content.Entry, error) {
-	return db.TransactionValueWithAttempts(ctx, globalWriteAttempts, func(ctx context.Context) (content.Entry, error) {
+	return db.TransactionValueWithAttempts(ctx, writeAttempts, func(ctx context.Context) (content.Entry, error) {
 		now := writeTime(ctx)
 		if update.Creating() {
 			if err := createGlobalRecord(ctx, declared, update, now); err != nil {
@@ -68,19 +66,27 @@ func WriteGlobal(ctx context.Context, declared content.Type, update content.Upda
 			}
 		}
 
-		held, err := lockGlobalRecord(ctx, declared)
+		record, err := lockGlobalRecord(ctx, declared)
 		if err != nil {
 			return content.Entry{}, fmt.Errorf("holding the %s record: %w", declared.Handle, err)
+		}
+
+		held := nothingHeld
+		if !update.Creating() {
+			held = storedRefs(ctx, declared, record.ID, update.Locale)
+		}
+		if err := checkTargets(ctx, declared, update.Given(), held); err != nil {
+			return content.Entry{}, err
 		}
 
 		// The clock was read before the row was held, which a writer that waited for
 		// it may have stamped since: the stamp never goes back.
 		shared := givenColumns(declared, update.Shared)
-		shared["updated_at"] = later(now, held.UpdatedAt)
+		shared["updated_at"] = later(now, record.UpdatedAt)
 		if _, err := globalRecord(declared).Update(ctx, shared); err != nil {
 			return content.Entry{}, fmt.Errorf("updating the %s record: %w", declared.Handle, err)
 		}
-		if err := writeTranslation(ctx, declared, held.ID, update); err != nil {
+		if err := writeTranslation(ctx, declared, record.ID, update); err != nil {
 			return content.Entry{}, fmt.Errorf("writing the %s global in %s: %w", declared.Handle, update.Locale, err)
 		}
 

@@ -12,6 +12,7 @@ import (
 	"go.laravel.com/web"
 
 	"mainstay/access"
+	"mainstay/actions"
 	"mainstay/content"
 	"mainstay/services"
 )
@@ -156,6 +157,54 @@ func QueryWhere(query url.Values) (string, error) {
 	}
 
 	return query.Get("where"), nil
+}
+
+// QueryDepth is how many levels of relations the query asks a read to follow,
+// and a 422 for one that is no depth or deeper than the caller may read.
+func QueryDepth(r *web.Request, query url.Values) (int, error) {
+	depth, err := content.ParseDepth(query.Get("depth"), access.CallerOf(r).MaxDepth())
+	if err != nil {
+		return 0, web.Errorf(http.StatusUnprocessableEntity, "%s", err)
+	}
+
+	return depth, nil
+}
+
+// Payloads serves entries of a type as the caller reads it, declared being their
+// view of it, with their relations followed depth levels.
+func Payloads(r *web.Request, declared content.Type, locale string, depth int, entries ...content.Entry) ([]content.Payload, error) {
+	return actions.Payloads(r, services.From(r).Types, access.CallerOf(r).View, declared, locale, depth, entries)
+}
+
+// Payload is Payloads of one entry, answered as it is.
+func Payload(r *web.Request, declared content.Type, locale string, depth int, entry content.Entry) *web.Response {
+	payloads, err := Payloads(r, declared, locale, depth, entry)
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	return web.JSON(payloads[0])
+}
+
+// WriteRefusal answers what a write was refused with: its values at fault by
+// field, or the error as it is.
+func WriteRefusal(err error) *web.Response {
+	if invalid, ok := errors.AsType[content.FieldErrors](err); ok {
+		return web.JSON(map[string]any{"message": invalid.Error(), "errors": invalid}).
+			WithStatus(http.StatusUnprocessableEntity)
+	}
+
+	return web.Fail(err)
+}
+
+// ParseRefusal is WriteRefusal for a body that was not taken, whose other
+// faults are a 422 too.
+func ParseRefusal(err error) *web.Response {
+	if _, ok := errors.AsType[content.FieldErrors](err); ok {
+		return WriteRefusal(err)
+	}
+
+	return web.Abortf(http.StatusUnprocessableEntity, "%s", err)
 }
 
 // QueryLocale is the content locale the query asks for, and a 422 for one the

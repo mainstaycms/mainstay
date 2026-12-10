@@ -1,6 +1,7 @@
 package content
 
 import (
+	"maps"
 	"slices"
 )
 
@@ -17,6 +18,14 @@ type Update struct {
 	// Record is every shared field of a global to write for the first time, each
 	// as a create would store it, and nil for an entry and a global that is there.
 	Record map[string]any
+}
+
+// Given is the fields the request names, shared and localized together.
+func (u Update) Given() map[string]any {
+	given := maps.Clone(u.Shared)
+	maps.Copy(given, u.Localized)
+
+	return given
 }
 
 // Adding says the update writes the entry in a locale for the first time.

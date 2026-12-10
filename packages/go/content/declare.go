@@ -22,8 +22,9 @@ type Options struct {
 // MustDeclare reads a content type off a struct: the struct's name gives the
 // handle and label, and each field is one content field, named by its json tag.
 // A pointer is optional. The Go type gives the field type: string is text,
-// int and int64 integer, float64 number, bool boolean, date.Date date and
-// time.Time moment. The tag cms:"textarea" makes a string unbounded,
+// int and int64 integer, float64 number, bool boolean, date.Date date,
+// time.Time moment, Ref a relation to one entry and []Ref one to a list, whose
+// to:"a,b" tag names the target types. The tag cms:"textarea" makes a string unbounded,
 // cms:"localized" keeps a value per locale, cms:"internal" shows it only to who
 // may edit the type, and options:"a,b" makes a string a select. The tags max:"8"
 // on text, min:"1" and max:"10" on a number, and default:"..." say what a create
@@ -74,7 +75,13 @@ func declaredField(structure string, source reflect.StructField) Field {
 	if !field.Required {
 		valueType = valueType.Elem()
 	}
+	if valueType == reflect.TypeFor[[]Ref]() {
+		field.Many, valueType = true, valueType.Elem()
+	}
 	field.Type = fieldTypeOf(where, valueType)
+	if to, relates := source.Tag.Lookup("to"); relates {
+		field.To = strings.Split(to, ",")
+	}
 
 	if tag := source.Tag.Get("cms"); tag != "" {
 		for _, flag := range strings.Split(tag, ",") {
@@ -148,6 +155,8 @@ func fieldTypeOf(where string, valueType reflect.Type) FieldType {
 		return Date
 	case reflect.TypeFor[time.Time]():
 		return Moment
+	case reflect.TypeFor[Ref]():
+		return Relation
 	}
 
 	panic(fmt.Sprintf("%s is a %s, which no field type holds", where, valueType))

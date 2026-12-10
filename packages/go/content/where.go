@@ -43,6 +43,9 @@ const (
 
 var requestOperators = []Operator{Equals, NotEquals, Less, LessOrEqual, Greater, GreaterOrEqual, In, NotIn}
 
+// Ids have no order worth asking about.
+var relationOperators = []Operator{Equals, NotEquals, In, NotIn}
+
 // Condition is one test every listed entry passes. Its names come from the
 // declaration, never from the request, and its values are for binding.
 type Condition struct {
@@ -131,10 +134,10 @@ func (p *whereParser) members(read func(name string) error) error {
 }
 
 func (p *whereParser) key(name string) error {
-	if !p.declared.isSortable(name) {
+	field, declared := p.declared.Field(name)
+	if !p.declared.isKey(name) || declared && field.Type == Relation && !field.IsSingleID() {
 		return fmt.Errorf("cannot filter by %q", name)
 	}
-	field, declared := p.declared.Field(name)
 	key := whereKey{Order: p.declared.order(SortKey{Name: name}), field: field, stamp: !declared}
 	if key.stamp {
 		key.field = Field{Name: name, Type: Moment, Required: true}
@@ -164,6 +167,9 @@ func (p *whereParser) key(name string) error {
 func (p *whereParser) condition(key whereKey, operator Operator) error {
 	if !slices.Contains(requestOperators, operator) {
 		return fmt.Errorf("there is no operator %q", operator)
+	}
+	if key.field.Type == Relation && !slices.Contains(relationOperators, operator) {
+		return fmt.Errorf("%s is a relation, which %q does not compare", key.field.Name, operator)
 	}
 	if p.operators++; p.operators > MaxWhereConditions {
 		return fmt.Errorf("where holds more than %d conditions", MaxWhereConditions)
@@ -305,6 +311,10 @@ func (k whereKey) read(raw jsontext.Value) (operand, error) {
 		return readNumber(raw, k.field.Type)
 	case Date, Moment:
 		return readTime(raw, k.field.Type)
+	case Relation:
+		id, err := targetID(raw)
+
+		return operand{value: id}, err
 	}
 
 	return operand{}, fmt.Errorf("has unknown type %q", k.field.Type)

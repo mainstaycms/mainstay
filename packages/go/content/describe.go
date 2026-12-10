@@ -44,6 +44,9 @@ func (t Type) Describe() Description {
 }
 
 func (f Field) jsonSchema() map[string]any {
+	if f.Type == Relation {
+		return f.relationSchema()
+	}
 	schema := map[string]any{}
 	switch f.Type {
 	case Text:

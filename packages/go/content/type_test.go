@@ -170,7 +170,7 @@ func TestAGlobalHasNoPluralNoTitleAndCapabilitiesNamedByItsHandle(t *testing.T) 
 	if got := banner.Describe(); got.Shape != "global" || got.Input.Properties["title"] != nil || got.Routed {
 		t.Errorf("%+v", got)
 	}
-	if payload := banner.PayloadOf("en", Entry{Values: map[string]any{"heading": "h"}}); payload["title"] != nil || len(payload) != 6 {
+	if payload := banner.PayloadOf("en", Entry{Values: map[string]any{"heading": "h"}}, nil); payload["title"] != nil || len(payload) != 6 {
 		t.Errorf("%v", payload)
 	} else if _, routed := payload["uri"]; routed {
 		t.Errorf("a global has no uri: %v", payload)
@@ -211,4 +211,23 @@ func TestAHandleIsSharedByEntryTypesAndGlobals(t *testing.T) {
 		}
 	}()
 	NewTypes(Type{Handle: "banner", Label: "Banner", Plural: "banners"}, Type{Handle: "banner", Label: "Banner", Shape: Global})
+}
+
+func TestARelationIsDeclaredToEntryTypesOnce(t *testing.T) {
+	type Footer struct{}
+	footer := MustDeclareGlobal[Footer](Options{})
+
+	for name, field := range map[string]Field{
+		"no target":       {Name: "to", Type: Relation},
+		"twice":           {Name: "to", Type: Relation, To: []string{"note", "note"}},
+		"a default":       {Name: "to", Type: Relation, To: []string{"note"}, Default: 1.0},
+		"no relation":     {Name: "to", Type: Text, Many: true},
+		"a global":        {Name: "to", Type: Relation, To: []string{"footer"}},
+		"an unknown type": {Name: "to", Type: Relation, To: []string{"nope"}},
+	} {
+		note := Type{Handle: "note", Label: "Note", Plural: "notes", Fields: []Field{field}}
+		if note.Validate() == nil && note.validateTargets(Types{note, footer}) == nil {
+			t.Errorf("%s was taken", name)
+		}
+	}
 }

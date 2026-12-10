@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"go.laravel.com/db"
 	"go.laravel.com/laraveltest"
@@ -116,4 +117,31 @@ func TestAFailedCreateLeavesNoEntry(t *testing.T) {
 	if err != nil || count != 0 {
 		t.Errorf("%d entries left, %v", count, err)
 	}
+}
+
+// Long lists written side by side keep SQLite's one writer busy past the five
+// seconds a connection waits for its turn.
+func TestACreateOutwaitsAWriterThatHoldsSQLiteLong(t *testing.T) {
+	ctx := committed(t)
+	if db.From(ctx).Dialect() != db.SQLite {
+		t.Skip("only SQLite makes a writer of another row wait")
+	}
+
+	held := make(chan struct{})
+	var group sync.WaitGroup
+	group.Go(func() {
+		if err := db.Transaction(ctx, func(context.Context) error {
+			close(held)
+			time.Sleep(6 * time.Second)
+
+			return nil
+		}); err != nil {
+			t.Error(err)
+		}
+	})
+	<-held
+	if _, err := create(ctx); err != nil {
+		t.Error(err)
+	}
+	group.Wait()
 }

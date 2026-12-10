@@ -1,7 +1,6 @@
 package entries
 
 import (
-	"errors"
 	"net/http"
 	"slices"
 
@@ -40,14 +39,19 @@ func Index(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
+	depth, err := handlers.QueryDepth(r, query)
+	if err != nil {
+		return web.Fail(err)
+	}
+
 	entries, total, err := actions.EntriesPage(r, declared, locale, listing)
 	if err != nil {
 		return web.Fail(err)
 	}
 
-	payloads := make([]content.Payload, len(entries))
-	for index, entry := range entries {
-		payloads[index] = declared.PayloadOf(locale, entry)
+	payloads, err := handlers.Payloads(r, declared, locale, depth, entries...)
+	if err != nil {
+		return web.Fail(err)
 	}
 
 	return web.JSON(map[string]any{"data": payloads, "meta": listing.Meta(total)})
@@ -74,12 +78,17 @@ func Show(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
+	depth, err := handlers.QueryDepth(r, query)
+	if err != nil {
+		return web.Fail(err)
+	}
+
 	entry, err := actions.FindEntry(r, declared, locale, id)
 	if err != nil {
 		return web.Fail(err)
 	}
 
-	return web.JSON(declared.PayloadOf(locale, entry))
+	return handlers.Payload(r, declared, locale, depth, entry)
 }
 
 // Store decides who may create before it looks at the body, so a refusal says
@@ -99,21 +108,17 @@ func Store(r *web.Request) *web.Response {
 	}
 
 	create, err := declared.ParseCreate(body, services.From(r).Locales)
-	if invalid, ok := errors.AsType[content.FieldErrors](err); ok {
-		return web.JSON(map[string]any{"message": invalid.Error(), "errors": invalid}).
-			WithStatus(http.StatusUnprocessableEntity)
-	}
 	if err != nil {
-		return web.Abortf(http.StatusUnprocessableEntity, "%s", err)
+		return handlers.ParseRefusal(err)
 	}
 
 	ownerID, _ := access.CallerOf(r).AccountID()
 	entry, err := actions.CreateEntry(r, declared, create, ownerID)
 	if err != nil {
-		return web.Fail(err)
+		return handlers.WriteRefusal(err)
 	}
 
-	return web.JSON(declared.PayloadOf(create.Locale, entry)).WithStatus(http.StatusCreated)
+	return handlers.Payload(r, declared, create.Locale, content.DefaultDepth, entry).WithStatus(http.StatusCreated)
 }
 
 // Update decides who may update before it looks at the body, as Store does, with
@@ -151,20 +156,16 @@ func Update(r *web.Request) *web.Response {
 	}
 
 	update, err := declared.ParseUpdate(body, locales, record.WrittenIn)
-	if invalid, ok := errors.AsType[content.FieldErrors](err); ok {
-		return web.JSON(map[string]any{"message": invalid.Error(), "errors": invalid}).
-			WithStatus(http.StatusUnprocessableEntity)
-	}
 	if err != nil {
-		return web.Abortf(http.StatusUnprocessableEntity, "%s", err)
+		return handlers.ParseRefusal(err)
 	}
 
 	entry, err := actions.UpdateEntry(r, declared, id, update)
 	if err != nil {
-		return web.Fail(err)
+		return handlers.WriteRefusal(err)
 	}
 
-	return web.JSON(declared.PayloadOf(update.Locale, entry))
+	return handlers.Payload(r, declared, update.Locale, content.DefaultDepth, entry)
 }
 
 // Destroy trashes an entry in every locale. The caller is judged by the entry's

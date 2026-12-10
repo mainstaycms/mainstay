@@ -147,7 +147,7 @@ func tablesOf(declared content.Type) []table {
 		if field.Localized {
 			holder = &locales
 		}
-		holder.columns = append(holder.columns, column{name: field.Column(), kind: field.Type, nullable: !field.Required, addable: true})
+		holder.columns = append(holder.columns, column{name: field.Column(), kind: columnKind(field), nullable: !field.Required, addable: true})
 	}
 	main.columns = append(main.columns,
 		column{name: "created_at", kind: content.Moment},
@@ -168,6 +168,19 @@ func tablesOf(declared content.Type) []table {
 	)
 
 	return []table{main, locales}
+}
+
+// columnKind is the field type whose column holds the field: a relation to one
+// entry of one type is an id, and any other a JSON text.
+func columnKind(field content.Field) content.FieldType {
+	switch {
+	case field.IsSingleID():
+		return content.Integer
+	case field.Type == content.Relation:
+		return content.Textarea
+	}
+
+	return field.Type
 }
 
 // plan reads the database and changes nothing.

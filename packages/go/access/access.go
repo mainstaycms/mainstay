@@ -46,6 +46,21 @@ func (c Caller) View(declared content.Type) (content.Type, bool) {
 	return declared, true
 }
 
+// How many levels of relations a read may follow.
+const (
+	nobodyDepth = 1
+	tokenDepth  = 3
+)
+
+// MaxDepth is the deepest the caller may read, whatever their token holds.
+func (c Caller) MaxDepth() int {
+	if c.hasToken {
+		return tokenDepth
+	}
+
+	return nobodyDepth
+}
+
 // AuthorizeCreate refuses nobody with a 401, and with a 403 a token that,
 // through its account, may not both edit and publish the type. Who passes may
 // edit it, so sees every field.

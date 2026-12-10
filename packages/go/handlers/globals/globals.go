@@ -1,8 +1,6 @@
 package globals
 
 import (
-	"errors"
-	"net/http"
 	"slices"
 
 	"go.laravel.com/web"
@@ -30,12 +28,17 @@ func Show(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
+	depth, err := handlers.QueryDepth(r, query)
+	if err != nil {
+		return web.Fail(err)
+	}
+
 	record, err := actions.FindGlobal(r, declared, locale)
 	if err != nil {
 		return web.Fail(err)
 	}
 
-	return web.JSON(declared.PayloadOf(locale, record))
+	return handlers.Payload(r, declared, locale, depth, record)
 }
 
 // Update decides who may write before it looks at the body, as entries.Store
@@ -71,18 +74,14 @@ func Update(r *web.Request) *web.Response {
 	}
 
 	update, err := declared.ParseGlobalWrite(body, locales, writtenIn)
-	if invalid, ok := errors.AsType[content.FieldErrors](err); ok {
-		return web.JSON(map[string]any{"message": invalid.Error(), "errors": invalid}).
-			WithStatus(http.StatusUnprocessableEntity)
-	}
 	if err != nil {
-		return web.Abortf(http.StatusUnprocessableEntity, "%s", err)
+		return handlers.ParseRefusal(err)
 	}
 
 	record, err := actions.WriteGlobal(r, declared, update)
 	if err != nil {
-		return web.Fail(err)
+		return handlers.WriteRefusal(err)
 	}
 
-	return web.JSON(declared.PayloadOf(update.Locale, record))
+	return handlers.Payload(r, declared, update.Locale, content.DefaultDepth, record)
 }
