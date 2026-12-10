@@ -7,8 +7,8 @@ every app passes the same black-box suite over HTTP.
   package. PHP is the reference until the suite is complete, then the suite is.
 - `content-model.md`: the content model so far (entries with scalar fields, locales, tokens and
   who may read what, `where` filtering, creating, updating, translating and trashing entries and who
-  may, reading and writing globals, relation fields and `depth`), with the PHP source of each
-  rule and the PHP behaviour not copied.
+  may, reading and writing globals, relation fields and `depth`, taxonomies, their terms and terms
+  fields), with the PHP source of each rule and the PHP behaviour not copied.
 - `fixtures/seed.json`: the types, entries, roles, accounts and tokens every app serves for the suite.
 - `suite/`: the black-box suite (vitest, TypeScript, no dependency beyond the repo's vitest).
 - `php/`: the PHP reference app: the fixture types, the seed loader, a server and its `artisan`.
@@ -27,8 +27,8 @@ MAINSTAY_BASE_URL=http://127.0.0.1:8080/api/mainstay pnpm exec vitest run --conf
 `MAINSTAY_BASE_URL` is the API root, prefix included, with no trailing slash needed. The suite has
 its own config and is not picked up by `pnpm test`.
 
-The suite **writes entries**: it creates them in `sample`, `scrap` and `link`, and updates, translates and
-trashes only the ones it created, so what it reads of the other types is the seed's. Its files run one
+The suite **writes entries**: it creates them in `sample`, `scrap`, `link`, `card` and the taxonomy
+`label`, and updates, translates and trashes only the ones it created, so what it reads of the other types is the seed's. Its files run one
 after another, since more than one writes and counts what is there. Load the seed with the app's own seed command
 before each run, as CI does. The suite does not assume the two types empty, but it also **writes the
 globals** `banner` and `vault`, which the seed leaves unwritten and the first tests of `globals.test.ts`
@@ -65,7 +65,9 @@ The database is SQLite in `contract/php/database.sqlite`. For a server, give bot
 ## What each app provides
 
 - Serve the API of `content-model.md` under a prefix, to nobody and to bearer tokens: reading,
-  creating, updating and trashing entries, reading and writing globals, and relations read to a `depth`.
+  creating, updating and trashing entries, reading and writing globals, relations read to a `depth`,
+  and terms: a taxonomy's served as entries, written with `manage`, and terms fields written,
+  read and filtered on.
 - Provide `mainstay:token` as `content-model.md` says.
 - Declare the types of `fixtures/seed.json` in its own code, and create their tables with its
   `mainstay:sync`.
@@ -79,7 +81,10 @@ The database is SQLite in `contract/php/database.sqlite`. For a server, give bot
   ("Declaring a type", "Create"), and a localized field's `default` holds in a translation an update
   adds ("Update"). A field of `type: "relation"` declares `to` (target handles) and `many`, and a seeded
   entry's relation holds references by fixture id, which the seed command stores after loading every
-  entry ("Relations", "The fixture relations"). `sample`, `scrap` and `link` have no entries, and the
+  entry ("Relations", "The fixture relations"). A taxonomy has `shape: "taxonomy"` and a plural; a field of
+  `type: "terms"` declares `of` (the taxonomy's handle), and a seeded entry's terms field holds term ids by
+  fixture id, in order, which the seed command stores after every entry is loaded ("Taxonomies", "The
+  fixture taxonomies"). `sample`, `scrap`, `link`, `card` and `label` have no entries, and the
   globals `banner`, `vault` and `board` are not written: the
   suite writes to them, and there is no way to seed a global. An entry is
   written in exactly the locales `translations` names. `title` is implicit on an entry type, localized and in every
@@ -103,7 +108,9 @@ and CI runs their tests and the suite on all three. SQL Server, which PHP suppor
 neither framework supports it. MariaDB is not tested.
 
 As in PHP, each type has a table `<handle>` and a sibling `<handle>_locales`, unique on
-`(parent_id, locale)`, and `title` is localized. Rust and Go do not create PHP's `site_id`,
+`(parent_id, locale)`, and `title` is localized. PHP keeps an entry's terms in its taxonomy's
+`<handle>_entries` (term, entry type, entry id, position); how the Rust and Go apps keep them is their
+own. Rust and Go do not create PHP's `site_id`,
 `published_by` or `template` columns. They keep an entry's owner (the account that created it, none for
 a seeded entry) and whether it is trashed, as PHP's `owner_id` and `deleted_at` do; how is their own. Their `mainstay:sync` creates missing
 tables and columns, drops and retypes nothing, and fails on a column that differs from the declaration.

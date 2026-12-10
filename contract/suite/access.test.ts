@@ -12,21 +12,21 @@ const otherLocale = locales[1]!
 /* Per fixture token, the types whose internal fields it reads. Written out rather than derived,
    so the rule in content-model.md is checked and not restated. */
 const internalsOf: Record<string, string[]> = {
-  admin: ['blog_post', 'memo', 'sample', 'banner', 'vault', 'person', 'dossier'],
+  admin: ['blog_post', 'memo', 'sample', 'banner', 'vault', 'person', 'dossier', 'tag'],
   admin_reader: [],
   admin_blog: ['blog_post'],
   admin_entries: ['blog_post', 'memo', 'sample', 'person', 'dossier'],
   admin_other_verbs: [],
-  editor: ['blog_post', 'memo', 'sample', 'banner', 'vault', 'person', 'dossier'],
+  editor: ['blog_post', 'memo', 'sample', 'banner', 'vault', 'person', 'dossier', 'tag'],
   editor_memos: ['memo'],
   article_editor: [],
   viewer: [],
   viewer_overreach: [],
   granted: ['memo'],
   starred: [],
-  restricted: ['memo', 'sample', 'banner', 'vault', 'person', 'dossier'],
+  restricted: ['memo', 'sample', 'banner', 'vault', 'person', 'dossier', 'tag'],
   restricted_entries: ['memo', 'sample', 'person', 'dossier'],
-  locked: ['banner', 'vault'],
+  locked: ['banner', 'vault', 'tag'],
   stale: [],
   writer: ['sample'],
   writer_edit_only: ['sample'],
@@ -38,7 +38,10 @@ const internalsOf: Record<string, string[]> = {
   banner_writer: ['banner'],
   banner_edit_only: ['banner'],
   banner_publish_only: [],
-  banner_locked: ['blog_post', 'memo', 'sample', 'banner', 'vault', 'person', 'dossier'],
+  banner_locked: ['blog_post', 'memo', 'sample', 'banner', 'vault', 'person', 'dossier', 'tag'],
+  admin_labels: [],
+  admin_terms: ['tag'],
+  admin_cards: [],
 }
 const tokenKeys = Object.keys(internalsOf)
 const sees = (key: string, handle: string) => internalsOf[key]!.includes(handle)

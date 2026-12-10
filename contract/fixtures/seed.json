@@ -582,6 +582,83 @@
           "many": true
         }
       ]
+    },
+    {
+      "handle": "tag",
+      "label": "Tag",
+      "shape": "taxonomy",
+      "plural": "tags",
+      "public": true,
+      "fields": [
+        {
+          "name": "slug",
+          "type": "text",
+          "required": false,
+          "localized": true
+        },
+        {
+          "name": "note",
+          "type": "text",
+          "required": false,
+          "internal": true
+        }
+      ]
+    },
+    {
+      "handle": "topic",
+      "label": "Topic",
+      "shape": "taxonomy",
+      "plural": "topics",
+      "public": false,
+      "fields": []
+    },
+    {
+      "handle": "label",
+      "label": "Label",
+      "shape": "taxonomy",
+      "plural": "labels",
+      "public": true,
+      "fields": []
+    },
+    {
+      "handle": "guide",
+      "label": "Guide",
+      "plural": "guides",
+      "public": true,
+      "fields": [
+        {
+          "name": "tags",
+          "type": "terms",
+          "required": false,
+          "of": "tag"
+        },
+        {
+          "name": "topics",
+          "type": "terms",
+          "required": false,
+          "of": "topic"
+        }
+      ]
+    },
+    {
+      "handle": "card",
+      "label": "Card",
+      "plural": "cards",
+      "public": true,
+      "fields": [
+        {
+          "name": "tags",
+          "type": "terms",
+          "required": false,
+          "of": "tag"
+        },
+        {
+          "name": "labels",
+          "type": "terms",
+          "required": true,
+          "of": "label"
+        }
+      ]
     }
   ],
   "entries": {
@@ -1517,6 +1594,161 @@
           }
         }
       }
+    ],
+    "tag": [
+      {
+        "id": 1,
+        "createdAt": "2026-03-01T08:00:00Z",
+        "updatedAt": "2026-03-02T08:00:00Z",
+        "fields": {
+          "note": "warm"
+        },
+        "translations": {
+          "en": {
+            "title": "Red",
+            "slug": "red"
+          },
+          "nl": {
+            "title": "Rood",
+            "slug": "rood"
+          }
+        }
+      },
+      {
+        "id": 2,
+        "createdAt": "2026-03-01T08:01:00Z",
+        "updatedAt": "2026-03-02T08:01:00Z",
+        "fields": {},
+        "translations": {
+          "en": {
+            "title": "Blue",
+            "slug": "blue"
+          },
+          "nl": {
+            "title": "Blauw"
+          }
+        }
+      },
+      {
+        "id": 3,
+        "createdAt": "2026-03-01T08:02:00Z",
+        "updatedAt": "2026-03-02T08:02:00Z",
+        "fields": {
+          "note": "fresh"
+        },
+        "translations": {
+          "en": {
+            "title": "Green",
+            "slug": "green"
+          }
+        }
+      }
+    ],
+    "topic": [
+      {
+        "id": 50,
+        "createdAt": "2026-03-01T09:00:00Z",
+        "updatedAt": "2026-03-02T09:00:00Z",
+        "fields": {},
+        "translations": {
+          "en": {
+            "title": "Science"
+          },
+          "nl": {
+            "title": "Wetenschap"
+          }
+        }
+      },
+      {
+        "id": 51,
+        "createdAt": "2026-03-01T09:01:00Z",
+        "updatedAt": "2026-03-02T09:01:00Z",
+        "fields": {},
+        "translations": {
+          "en": {
+            "title": "Art"
+          },
+          "nl": {
+            "title": "Kunst"
+          }
+        }
+      }
+    ],
+    "guide": [
+      {
+        "id": 1,
+        "createdAt": "2026-03-03T10:00:00Z",
+        "updatedAt": "2026-03-04T10:00:00Z",
+        "fields": {
+          "tags": [
+            2,
+            1
+          ],
+          "topics": [
+            50
+          ]
+        },
+        "translations": {
+          "en": {
+            "title": "Paint"
+          },
+          "nl": {
+            "title": "Verf"
+          }
+        }
+      },
+      {
+        "id": 2,
+        "createdAt": "2026-03-03T10:01:00Z",
+        "updatedAt": "2026-03-04T10:01:00Z",
+        "fields": {
+          "tags": [
+            3,
+            1
+          ],
+          "topics": [
+            51,
+            50
+          ]
+        },
+        "translations": {
+          "en": {
+            "title": "Garden"
+          },
+          "nl": {
+            "title": "Tuin"
+          }
+        }
+      },
+      {
+        "id": 3,
+        "createdAt": "2026-03-03T10:02:00Z",
+        "updatedAt": "2026-03-04T10:02:00Z",
+        "fields": {},
+        "translations": {
+          "en": {
+            "title": "Plain"
+          },
+          "nl": {
+            "title": "Kaal"
+          }
+        }
+      },
+      {
+        "id": 4,
+        "createdAt": "2026-03-03T10:03:00Z",
+        "updatedAt": "2026-03-04T10:03:00Z",
+        "fields": {
+          "tags": [
+            2
+          ]
+        },
+        "translations": {
+          "en": {
+            "title": "Sky"
+          }
+        }
+      }
     ]
   },
   "roles": [
@@ -1885,6 +2117,35 @@
         "*"
       ],
       "secret": "mst_FakeTestTokenBannerLocked00000000000000000000000"
+    },
+    {
+      "key": "admin_labels",
+      "user": "admin@example.test",
+      "capabilities": [
+        "manage_labels"
+      ],
+      "secret": "mst_FakeTestTokenAdminLabels000000000000000000000000"
+    },
+    {
+      "key": "admin_terms",
+      "user": "admin@example.test",
+      "capabilities": [
+        "manage_terms"
+      ],
+      "secret": "mst_FakeTestTokenAdminTerms0000000000000000000000000"
+    },
+    {
+      "key": "admin_cards",
+      "user": "admin@example.test",
+      "capabilities": [
+        "edit_cards",
+        "edit_published_cards",
+        "edit_others_cards",
+        "publish_cards",
+        "delete_cards",
+        "delete_others_cards"
+      ],
+      "secret": "mst_FakeTestTokenAdminCards0000000000000000000000000"
     }
   ]
 }

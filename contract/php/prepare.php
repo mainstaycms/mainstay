@@ -11,6 +11,7 @@ use Mainstay\Auth\Token;
 use Mainstay\Auth\Tokens;
 use Mainstay\Auth\User;
 use Mainstay\Fields\Relation;
+use Mainstay\Fields\Terms;
 use Mainstay\Mainstay;
 
 $app = require __DIR__.'/bootstrap.php';
@@ -28,6 +29,7 @@ $seed = json_decode(file_get_contents(__DIR__.'/../fixtures/seed.json'), true, f
 $mainstay = $app->make(Mainstay::class);
 $stamp = fn (string $iso) => str_replace(['T', 'Z'], [' ', ''], $iso);
 $rows = fn (string $table) => DB::table($table)->get()->map(fn (object $row) => (array) $row)->all();
+$pivots = [];
 
 foreach ($seed['entries'] as $handle => $entries) {
     $type = $mainstay->registered()[$handle];
@@ -36,6 +38,10 @@ foreach ($seed['entries'] as $handle => $entries) {
     /* A relation names fixture ids, which are not the ids a create hands out, and may name an entry
        not loaded yet: it is left out of the create and stored with the fixture's ids below. */
     $relations = array_filter($mainstay->fields($type), fn ($field) => $field instanceof Relation);
+
+    /* A terms field is a relation kept in its taxonomy's pivot rather than a column: its rows go in
+       once every entry is loaded, below. */
+    $columns = array_filter($relations, fn ($field) => ! $field instanceof Terms);
 
     foreach ($relations as $name => $field) {
         if ($field->localized) {
@@ -64,8 +70,8 @@ foreach ($seed['entries'] as $handle => $entries) {
         'created_at' => $stamp($written[$row['id']]['createdAt']),
         'updated_at' => $stamp($written[$row['id']]['updatedAt']),
         ...array_combine(
-            array_map(Str::snake(...), array_keys($relations)),
-            array_map(fn (string $name) => $relations[$name]->encode($relations[$name]->serialize($written[$row['id']]['fields'][$name] ?? null)), array_keys($relations)),
+            array_map(Str::snake(...), array_keys($columns)),
+            array_map(fn (string $name) => $columns[$name]->encode($columns[$name]->serialize($written[$row['id']]['fields'][$name] ?? null)), array_keys($columns)),
         ),
     ] + $row, $rows($handle));
     $translations = array_map(
@@ -84,7 +90,19 @@ foreach ($seed['entries'] as $handle => $entries) {
         DB::table("{$handle}_locales")->insert($row);
     }
 
+    foreach (array_diff_key($relations, $columns) as $name => $field) {
+        foreach ($written as $entry) {
+            foreach ($entry['fields'][$name] ?? [] as $position => $term) {
+                $pivots[] = [$field->of::handle().'_entries', ['term_id' => $term, 'entry_type' => $handle, 'entry_id' => $entry['id'], 'position' => $position]];
+            }
+        }
+    }
+
     echo "{$handle}: ".count($main).' entries, '.count($translations)." translations\n";
+}
+
+foreach ($pivots as [$table, $row]) {
+    DB::table($table)->insert($row);
 }
 
 /* The migrations make `administrator` and `editor` already. */

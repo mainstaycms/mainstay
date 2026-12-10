@@ -1,14 +1,15 @@
-# Content model, slices 1, 2b, 3, 4, 5, 6, 7 and 8
+# Content model, slices 1, 2b, 3, 4, 5, 6, 7, 8 and 9
 
 The language-neutral model of what every Mainstay app serves: entries with
 scalar fields only (slice 1), in more than one content locale (slice 2b, "Locales"), to nobody or to
 an API token (slice 3, "Access"), filtered by `where` (slice 4, "Where"), created over the API
 (slice 5, "Create"), updated, translated and trashed over it (slice 6, "Update", "Delete"),
 globals, read and written (slice 7, "Globals"), and relation fields between entries, read to a
-`depth` (slice 8, "Relations"). Read
+`depth` (slice 8, "Relations"), and taxonomies, their terms and the terms fields that hold them
+(slice 9, "Taxonomies"). Read
 off the PHP package (`packages/cms/src`); citations are `file:line` there.
 Out of scope and so unspecified: restoring and deleting for good, revisions, login, admin screens,
-drafts, media, blocks, rich text, taxonomies, paths, `/schema`, `/path`,
+drafts, media, blocks, rich text, paths, `/schema`, `/path`,
 MCP. An app may ignore a query parameter it does not know; the suite sends none.
 
 ## Routes
@@ -57,7 +58,8 @@ A type is declared by
 
 Every type also has an implicit field `title`, `text`, required and localized, which a declaration
 does not list (`Entry.php:30-31`). A type is an entry type, `shape` `"entry"`, unless it is declared a
-global, `"global"`, which differs as "Globals", "Declaring a global" says.
+global, `"global"`, which differs as "Globals", "Declaring a global" says, or a taxonomy, `"taxonomy"`, an
+entry type whose entries are terms ("Taxonomies").
 
 A field `name` is camelCase `[a-z][A-Za-z0-9]*`, in Rust and Go at most 63 characters once
 snake_cased. Names are unique within a type and may not be
@@ -86,6 +88,7 @@ the listed names, so a type moves between apps.
 | `moment` | RFC 3339 UTC, `YYYY-MM-DDTHH:MM:SSZ` | `{"type":"string","format":"date-time"}` | `Date.php:174-177` |
 | `select` | one of the field's `options`, a string | `{"type":"string","enum":[...options]}` | `Select.php` |
 | `relation` | a reference or an embedded payload, one or a list; see "Relations" | see "Relations", "Declaring a relation" | `Relation.php` |
+| `terms` | a list of term ids or embedded terms; see "Taxonomies" | `{"type":"array","items":{"type":"integer"}}` | `Terms.php` |
 
 Why this set: each is a single column holding a JSON scalar, needs nothing else to read (no
 rows of its own, no loaded neighbour, no stored tree), and orders totally, so every one can be
@@ -94,8 +97,9 @@ PHP type (`Number.php:77-83`), which a declaration in another language needs sai
 `select` is included because a closed list of strings is as scalar as text. `relation` (slice 8)
 is the one exception: it points at other entries, which a read loads, and its lists and references to
 several types are kept as JSON, so it sorts on nothing and only a relation to one entry of one type is
-filtered on ("Relations"). Left out: `richText`, `content` (documents), `image` (a media
-row), `terms` (rows of their own), `blocks` (a stored tree). PHP's JSON-kept fields
+filtered on ("Relations"). `terms` (slice 9) is a list relation to one taxonomy kept in rows of its own,
+which `where` asks which entries hold a term and which sorts on nothing ("Taxonomies"). Left out:
+`richText`, `content` (documents), `image` (a media row), `blocks` (a stored tree). PHP's JSON-kept fields
 cannot be sorted either way (`ContentStore.php:1946-1948`).
 
 How long a textarea a create takes is under "Create". PHP's own column is a `TEXT`, at most 65535 bytes
@@ -273,8 +277,9 @@ unspecified. Each member names a key and its condition; an entry is
 listed only if it meets **every** condition of **every** key (AND). There is no OR across keys.
 
 **Keys** are what `sort` takes, without `-`: a field the caller may see (`title` included), `id`,
-`createdAt`, `updatedAt`, spelled exactly (`ContentStore.php:1926-1951`), and a relation to one entry
-of one type, which `sort` does not take, as "Relations", "Where and sort" says. Anything else is a 422: a
+`createdAt`, `updatedAt`, spelled exactly (`ContentStore.php:1926-1951`), a relation to one entry
+of one type, which `sort` does not take, as "Relations", "Where and sort" says, and a terms field, which
+`sort` does not take either and which takes only `=` and `in`, as "Taxonomies", "Where on terms" says. Anything else is a 422: a
 name no field has, another case (`Title`), snake case (`published_at`), another type's field,
 `type`, `locale`, `uri`, `content`, and an internal field the caller may not see ("Access").
 
@@ -482,7 +487,8 @@ differs from the unknown key's only in the name (`ContentStore.php:1926-1938`). 
 it is an ordinary field, null included.
 
 The built-in roles are `administrator` (`*`) and `editor` (every verb on all entries, globals, terms
-and media); a site adds its own.
+and media); a site adds its own. A taxonomy's internal fields are seen through `manage`, not `edit`
+("Taxonomies", "Who may write terms").
 
 ### Nobody and what is not public
 
@@ -516,9 +522,10 @@ asks for no password.
   string too); and a capability the account cannot hand out (`Capabilities.php:133-157`).
 - Derived names: `edit`, `edit_published`, `edit_others`, `publish`, `delete`, `delete_others` of each
   entry type's `<plural>` and of `entries`; `edit` and `publish` of each global's `<handle>` (`edit_banner`;
-  never a plural) and of `globals`; `manage_terms`, `upload_media`,
-  `edit_others_media`, `manage_users`, `manage_settings`; and `*`. PHP adds what its globals,
-  taxonomies, plugins and settings derive, none of which the fixture has. A global's names are handed
+  never a plural) and of `globals`; `manage` of each taxonomy's `<plural>` (`manage_tags`) and
+  `manage_terms`; `upload_media`, `edit_others_media`, `manage_users`, `manage_settings`; and `*`. PHP
+  adds what its plugins and settings derive, none of which the fixture has. A taxonomy's names are
+  handed out as an entry type's are, with `manage_terms` as its all-types form. A global's names are handed
   out as an entry type's are, `<verb>_<handle>` and `<verb>_globals` in place of `<verb>_<plural>` and
   `<verb>_entries`.
 - What an account can hand out:
@@ -574,7 +581,8 @@ token, must hold both `edit` and `publish` of the type (`Policies/EntryPolicy.ph
 1 to 3 under "What each caller reads", with `own` = `<verb>_<plural>` and `every` = `<verb>_entries`:
 a denial of either form, a token without `*` or either form, a role and grants without them. The
 two verbs are judged apart, so a token holding `edit_entries` on an account holding `*` is refused for
-want of `publish`. Otherwise 403 `{"message"}`, with no `WWW-Authenticate`.
+want of `publish`. Otherwise 403 `{"message"}`, with no `WWW-Authenticate`. A term, an entry of a
+taxonomy, needs `manage` of it instead ("Taxonomies", "Who may write terms").
 
 `edit` of the type is what shows its internal fields, so every caller who may create sees them: on a
 create they are ordinary fields, written and answered like the rest.
@@ -621,6 +629,7 @@ the field is a 422:
 | `moment` | the same two forms: a date-time is the instant it names, stored in UTC to the second, a fraction cut off (`08:30:00.999Z` is `08:30:00Z`); `YYYY-MM-DD` is midnight UTC that day. The last moment is `9999-12-31T23:59:59Z`, judged once the offset is applied and the fraction cut: `9999-12-31T23:59:59.9Z` is that moment, not past it, and a later instant is a 422. See "The ends of time" below |
 | `select` | one of `options`, exactly (`S` is not `s`) |
 | `relation` | references to targets that are there, as "Relations", "Writing a relation" says, which also gives what left out, `null` and blank hold |
+| `terms` | a list of ids of terms that are there, each once, as "Taxonomies", "Writing a terms field" says, which also gives what left out, `null`, blank and `[]` hold. A write never creates a term |
 
 **The ends of time.** What an instant after `9999-12-30T22:00:00Z`, up to and including
 `9999-12-31T23:59:59Z`, is answered is unspecified, but never a 500: PHP and Go store it, while the
@@ -669,8 +678,9 @@ except that an unknown key is reported instead of value faults.
 
 ### The fixture types written to
 
-The suite writes only to `sample` (public) and `scrap` (private) of `fixtures/seed.json`, and to `link`
-("Relations", "The fixture relations"), which hold no entries in the seed, and updates and trashes only entries it created there. It never reads them against
+The suite writes only to `sample` (public) and `scrap` (private) of `fixtures/seed.json`, to `link`
+("Relations", "The fixture relations"), and to `card` and the taxonomy `label` ("Taxonomies", "The
+fixture taxonomies"), which hold no entries in the seed, and updates and trashes only entries it created there. It never reads them against
 the seed, so what it reads of the other types stays the seed's whatever ran before, and it never
 assumes them empty, so it can run twice. Before a run the app's seed command loads the seed afresh,
 which empties them. `sample` declares one field of each kind with every constraint above, and a
@@ -684,7 +694,7 @@ and "Who may delete".
 
 ### Left to later slices
 
-Drafts, and so a writer who may edit and not publish; taxonomies, rich text
+Drafts, and so a writer who may edit and not publish; rich text
 (`content`), media and blocks; paths, `template` and a routed type's `uri`; giving an entry to another
 owner; PHP's `published_by` and revisions. None of them is specified for a create either.
 
@@ -736,7 +746,8 @@ stripped, a 422. A `data` or `locale` in the query string of an update is unspec
 | a value | checked as a create checks it | checked as a create checks it |
 
 A `default` never replaces a stored value; it applies only to a localized field of a translation being
-added. A relation the field already holds is not checked again ("Relations", "Writing a relation"). A value is judged by every rule of "Create", "Each field" and the table under it: the field's
+added. A relation the field already holds is not checked again ("Relations", "Writing a relation"), nor
+is a term ("Taxonomies", "Writing a terms field"); a terms field given replaces the whole list. A value is judged by every rule of "Create", "Each field" and the table under it: the field's
 JSON type, `max`, `min`, the 32-bit range, dates and moments in two forms, options in exact case, no
 NUL. A value fault is the create's 422, `errors` keyed by exactly the fields at fault. `{"data":{}}`
 changes no field and is answered 200.
@@ -768,7 +779,8 @@ through the token, must hold each of `edit`, `edit_published` and `publish` of t
 asked by `ContentStore.php:259`). Each verb is judged apart by rules 1 to 3 under "What each caller
 reads", with `own` = `<verb>_<plural>` and `every` = `<verb>_entries`. Otherwise 403 `{"message"}`, with
 no `WWW-Authenticate`. `edit_published` is asked because every entry this API holds is live; there are
-no drafts here.
+no drafts here. A term needs `manage` of its taxonomy instead, whoever created it ("Taxonomies", "Who
+may write terms").
 
 **Ownership.** An entry is the account's own when that account created it ("Create", "Who may
 create"); every token of the account shares it. An entry without an owner, every entry of a seed
@@ -837,12 +849,14 @@ What every app guarantees, as PHP does (`ContentStore.php:243-278`, `1252-1274`,
   second `DELETE` is a 404, and so is a `PATCH`, which adds no translation either. Its id is never given
   to another entry of the type. Restoring it and deleting it for good belong to a later slice; nothing in
   this API shows a trashed entry. (PHP keeps the row and sets `deleted_at` and `updated_at`.) What
-  points at it is left as it is ("Relations", "Trashing a target").
+  points at it is left as it is ("Relations", "Trashing a target"; for a term, "Taxonomies", "Trashing a
+  term").
 - A refused delete changes nothing.
 
 ### Who may delete
 
-Nobody: 401, `WWW-Authenticate: Bearer`, on a public type as on a private one. A token: its account,
+Nobody: 401, `WWW-Authenticate: Bearer`, on a public type as on a private one. A term needs `manage` of
+its taxonomy instead, whoever created it ("Taxonomies", "Who may write terms"). A token: its account,
 through the token, must hold `delete` of the type, and `delete_others` too where the entry is not its
 account's own ("Update", "Ownership"), each by rules 1 to 3 as under "Who may update"
 (`Policies/EntryPolicy.php:65-68`, `81-85`). `edit` and `publish` are not asked: a denial of
@@ -887,6 +901,9 @@ As a type ("Declaring a type"), with `shape: "global"` and these differences (PH
   `template` too. (PHP lets a global name a field `title`, `template` or `missing`; see "PHP behaviour
   not copied".)
 - Handles share one namespace with entry types: no global and entry type have the same handle.
+- No terms field: only an entry type holds terms ("Taxonomies", "Declaring a terms field";
+  `Mainstay.php:964-966`). A global points at terms, if it must, with a relation to the taxonomy, which
+  is an entry type to a relation. So a global's `PUT` writes no terms.
 
 `GET /types` lists globals with the entry types, in declaration order, under the same rules (nobody the
 public ones, a token all). A global's description is an entry type's (`Operations.php:166-182`) with
@@ -1039,7 +1056,8 @@ denied `publish_banner`, with `banner_locked` (`*`); and the admin's `admin_glob
 ## Relations
 
 A relation field points at other entries: a story's author, its editors, the pages a menu lists
-(`Fields/Relation.php`). What it points at is a **target**; the entry or global holding the field is
+(`Fields/Relation.php`). A terms field is a list relation to one taxonomy kept in rows of its own, under
+"Taxonomies"; what this section says of relations does not hold for it unless that section says so. What it points at is a **target**; the entry or global holding the field is
 the **referrer**. Each stores only the target's id, with no foreign key, so a target can be trashed
 while referrers keep pointing at it.
 
@@ -1229,8 +1247,223 @@ in the rows it writes back). The loader takes shared relations only.
 
 ### Left to later slices
 
-Relations inside blocks and rich text, terms (`Terms`), media, drafts holding relations, restoring a
-target or deleting it for good, and `/schema`'s payload description (`payloadSchema`).
+Relations inside blocks and rich text, media, drafts holding relations, restoring a target or deleting
+it for good, and `/schema`'s payload description (`payloadSchema`). Terms are under "Taxonomies".
+
+## Taxonomies
+
+A **taxonomy** is a type whose entries are **terms** that group entries: tags, topics, categories
+(`Content/Taxonomy.php`). A **terms field** on an entry type holds a list of one taxonomy's terms
+(`Fields/Terms.php`). A term is an entry in every way this contract has: it is read, created, updated
+and trashed over `/entries/{taxonomy}`, written in locales, its `title` implicit and localized. What
+differs is who may write it, what its description says, and that a terms field points at it.
+
+### Declaring a taxonomy
+
+As an entry type ("Declaring a type"), with `shape: "taxonomy"`, a `handle`, `label`, `plural`,
+`public` and `fields` (PHP: a class extending `Taxonomy`, which extends `Entry`, `Taxonomy.php:11`).
+Its fields are any of "Field types", localized and internal ones included, so a term's name (`title`)
+and any slug it declares are translated per locale like any field. Handles share the one namespace of
+entry types and globals.
+
+- **Flat.** A term has no parent and no children; there is no hierarchy, no ordering of terms beyond
+  `sort`, and no field that says which entries hold a term (`Taxonomy.php:5-10`: "Flat.").
+- Nothing about a term is unique but its id: two terms may have the same title or slug, in one locale or
+  several.
+- A term has no owner anyone asks about ("Who may write terms").
+
+`GET /types` lists a taxonomy with the other types, in declaration order, under the same rules (nobody
+the public ones, a token all). Its description is an entry type's with `"shape":"taxonomy"`
+(`Operations.php:171-175`); `input` holds `title` and its declared fields the caller may see.
+
+### Declaring a terms field
+
+A field of `type: "terms"` declares `of`, the handle of one taxonomy, beside `name` and `required`.
+
+- A terms field holds a **list**, never one term: `[]` where it holds none, never null.
+- `required: true` means at least one term; `false` (the default) allows `[]` (`Relation.php:112-115`).
+- It is never `localized`: an entry holds the same terms in every locale, and each term is translated
+  itself (`Terms.php:39-41`, the pivot has no locale). It may be `internal`. It declares no `default`,
+  `min` or `max`.
+- **Entry types and taxonomies hold terms**: a term is an entry, so a taxonomy may declare a terms
+  field as an entry type does. A global declares none
+  (`Mainstay.php:950-966`), so a global's `PUT` never writes terms.
+- **One field per taxonomy** on a type: two terms fields of one type naming the same `of` are refused
+  (`Mainstay.php:968-970`). Two taxonomies may each have a field on one type.
+- `of` names a declared taxonomy; an entry type or a global is no `of` (`Terms.php:35-37`).
+
+In the type description (`input`) its fragment is `{"type":"array","items":{"type":"integer"}}`,
+required or not, as a list relation's to one type is ("Relations", "Declaring a relation";
+`Relation.php:255-266`).
+
+### Routes for terms
+
+There is no route of its own for taxonomies or terms in PHP's JSON API (`routes/api.php`): terms are
+read and written over the entry routes with the taxonomy's handle, and a terms field is written with
+its entry.
+
+| Route | For terms |
+| --- | --- |
+| `GET /entries/{taxonomy}`, `GET /entries/{taxonomy}/{id}` | a taxonomy's terms, read as "Listing", "Locales", "Where", "Access" read any type's entries |
+| `POST /entries/{taxonomy}` | creates a term, as "Create" says, with the capabilities below |
+| `PATCH /entries/{taxonomy}/{id}` | updates or translates a term, as "Update" says |
+| `DELETE /entries/{taxonomy}/{id}` | trashes a term, as "Delete" says ("Trashing a term" below) |
+| `POST`, `PATCH /entries/{type}` | write an entry's terms fields, below |
+
+Admin-only in PHP and not part of this contract: creating a term by typing its name in an entry's tag
+input (`Http/Form.php:190-250`, `Terms.php:55-73`, the `new:` chips), which finds a term by the slug
+its name makes or creates one in every locale; the API takes ids only. Restoring a term and deleting
+one for good belong to a later slice.
+
+### Who may write terms
+
+Reading a taxonomy is reading any type ("Access"): nobody reads a public one and is refused a private
+one with 401, any token reads every one, no read answers 403. A term's internal fields are seen where the
+token's account holds `manage` of the taxonomy (`TermPolicy.php:22-25`), by rules 1 to 3 of "What each
+caller reads" with `own` = `manage_<plural>` and `every` = `manage_terms`. So `edit_entries` shows no
+term's internals, and a denial of `edit_entries` hides none.
+
+Creating, updating and trashing a term need one capability, `manage` of the taxonomy, judged the same
+way (`TermPolicy.php:27-64`, `Capabilities.php:26`, `184`). A taxonomy has no other verbs: no `edit`,
+`publish`, `edit_published`, `edit_others`, `delete` or `delete_others`, so **whose term it is never
+matters**: any account managing the taxonomy updates and trashes a term another created. Nobody is
+401 with `WWW-Authenticate: Bearer`; a token without `manage` is 403 `{"message"}`. The entry forms count
+for nothing here: `*` on the token of an account whose role holds no `manage` is refused, as is a token
+of every `*_entries`. The order of checks is the entry route's ("Create", "Update", "Delete"), with
+`manage` in place of the entry capabilities.
+
+**Tagging is the entry's write.** Writing a terms field needs only what writing the entry needs
+("Create", "Who may create"; "Update", "Who may update"), never `manage` of the taxonomy.
+
+### Writing a terms field
+
+A create and an update write a terms field under every rule of "Create", "The data" (keys, strings
+stripped at both ends and blank as null, nothing half-written), as a list relation to one type is
+written ("Relations", "Writing a relation"):
+
+| Given | Optional terms field | Required terms field |
+| --- | --- | --- |
+| left out, on a create | `[]` | a 422 |
+| left out, on an update or a translation added | kept | kept |
+| `null`, or a blank string | `[]` | a 422 |
+| `[]` | `[]` | a 422 |
+| a value | a JSON array of term ids, below | the same, at least one |
+
+- A **term id** is a JSON number whose value as written is whole and at least 1, up to
+  `9223372036854775807`, as a relation's id is judged (`5`, `5.0` and `5e0` are 5). A term is named by
+  **id only**: a title, a slug, `{"new": ...}`, a string id (`"5"`), `true` and `null` inside the list are
+  422s. A value that is not a JSON array (a number, a string, an object, `{"0":1}` included) is a 422.
+- Each term **once**: the same id twice is a 422.
+- **Order is kept.** The list reads back in the order written, at every depth, in every locale; writing
+  the same terms in another order is a change of order, not a no-op.
+- Each id must name a term of the field's taxonomy that is **there**: not trashed, in any locale; one not
+  written in the locale of the write is taken, and reads as a reference there. An id no term of that
+  taxonomy has, a trashed term's, and a term of **another taxonomy** (which has its own ids: `topic` 50 on
+  a field of `tag` names `tag` 50) are 422s. **No term is created by a write.**
+- On an update, a term the field **already holds** is not checked again: written back as a read handed it
+  out, a list keeps a term trashed since (`ContentStore.php:2236-2283`). Any term the field does not hold
+  must be there.
+- An update giving the field **replaces the whole list**: terms not given are taken off, new ones added,
+  the rest moved to their new place. There is no add-one or remove-one; to add a term, give the list
+  with it. A translation added by an update leaves the terms alone unless it gives them, since they are
+  shared.
+- No limit on how many terms a list holds, but the body's size (the owner's decision: as PHP).
+
+**Errors** are a relation's: the create's 422 with `errors`, its keys the field's name or the name, `.` and
+a place inside the value (`tags.1`); the suite compares only the part before the first `.`. A term that
+is not there may be reported only once the request has no other value fault.
+
+**The answer** is the entry's payload at depth 1, as for any write.
+
+### Reading terms
+
+A terms field reads exactly as a list relation to one type ("Relations", "Reading: depth"):
+
+- At depth 0, the list of term ids in the order written.
+- At depth `d` ≥ 1, each term the read **may embed** is replaced by its payload, as
+  `GET /entries/{taxonomy}/{id}` with the same `locale` and depth `d - 1` answers the same reader; every
+  other stays its id. A term may embed when it is not trashed, is written in the locale read, and the
+  reader may read the taxonomy (nobody a public one only). So nobody reading a public entry type at
+  depth 1 sees a private taxonomy's terms as ids, and a term not translated into the locale read stays
+  an id there.
+- An embedded term holds its taxonomy's internal fields only where the reader sees them (`manage`,
+  above), whatever the reader sees of the entry type.
+- The same in every locale: the list is the entry's, not the translation's.
+
+A term's own payload is an entry payload ("The entry payload"), `type` the taxonomy's handle and
+`uri` null. Nothing in it lists the entries holding it; `where` does that.
+
+### Where on terms
+
+A terms field is a `where` key on a listing of its entry type: the **entries holding a term**
+(`ContentStore.php:1821-1847`).
+
+- `{"tags": 3}` or `{"tags": {"=": 3}}`: the entries holding term 3.
+- `{"tags": {"in": [3, 5]}}`: the entries holding term 3 or term 5 or both. `{"in": []}` matches nothing.
+- Several operators on one key, and several terms fields, are each a condition, all of which must hold
+  (AND): `{"tags": {"=": 3, "in": [5, 6]}}` holds 3 and one of 5 and 6.
+- A term id is judged as in a write: a JSON number, whole, at least 1; a value of another JSON type
+  (`"3"`, `true`), `0`, a negative id, `null` (alone, after `=`, or inside `in`), a list where the id goes
+  and anything but a JSON array after `in` are 422s. An id written with a point or exponent (`3.0`) is
+  unspecified (PHP: 422). An id no term has is no fault: it matches nothing.
+- Only `=` and `in`. `!=`, `not_in`, `<`, `<=`, `>`, `>=` are 422s; there is no "holds no term" and no
+  "holds none of these" (PHP: "the other operators wait for something that needs them").
+- **A trashed term matches nothing**: `{"tags": 3}` lists no entry while term 3 is trashed, though each
+  entry still holds it (unlike a relation's `where`, which finds the referrers of a trashed target). A
+  term counts in every locale: one not written in the locale listed still finds the entries holding it.
+- Who may filter: a terms field the caller may see, as every key. A term of a private taxonomy filters a
+  public type's listing for nobody too: the filter names an id, which nobody already reads at depth 0.
+- `total` and `lastPage` count the matching entries, as under "Where".
+
+A terms field is never a `sort` key: a 422 (`ContentStore.php:1902-1904`). A taxonomy's own fields are
+`where` and `sort` keys on `/entries/{taxonomy}` as any type's are.
+
+### Trashing a term
+
+`DELETE /entries/{taxonomy}/{id}` trashes the term ("Delete"), with `manage`. Nothing that holds it is
+written: no entry's `updatedAt` changes, and each entry still holds it in its place, so at depth 0 it
+reads as its id where it was, and at any depth it stays an id, since a trashed term never embeds. `where`
+finds no entry by it ("Where on terms"). An update writing the list back unchanged keeps it; naming it in a
+list that did not hold it is a 422. Trashing an entry leaves its terms as they are; a trashed entry is
+listed by no `where`.
+
+Updating a term (its title in a locale, any field) changes nothing that holds it either; an entry
+embedding it reads the term as it now is.
+
+### Concurrent writes to terms
+
+A terms field is one field of its entry ("Update", "Concurrent writes to one entry"): updates racing on
+it keep one of the lists given whole, the one written last, never a mix of two; updates racing on another
+field keep both. A write naming a term, racing a delete of that term, is answered as if it came before the
+delete (the term stored) or after it (a 422 naming the field); never a 500.
+
+### The fixture taxonomies
+
+`fixtures/seed.json` declares, after the earlier types:
+
+- `tag` (public taxonomy): a localized `slug` and an internal `note`. Tags 1 (Red, Rood) and 2 (Blue,
+  Blauw, no `nl` slug) are written in `en` and `nl`, tag 3 (Green) in `en` only.
+- `topic` (private taxonomy, no fields): topics 50 (Science) and 51 (Art), in `en` and `nl`. Their ids are
+  ones no tag has, so a topic's id on a field of `tag` names no tag.
+- `label` (public taxonomy, no fields): no terms in the seed. The suite creates, updates and trashes its
+  terms, as it writes `sample`.
+- `guide` (public, read only): `tags` (terms of `tag`) and `topics` (terms of `topic`). Guide 1 holds tags
+  `[2, 1]` and topic 50; guide 2 tags `[3, 1]`, `en` only tag 3 first, and topics `[51, 50]`; guide 3
+  nothing; guide 4, `en` only, tag 2.
+- `card` (public), which the suite writes: `tags` (terms of `tag`) and `labels` (terms of `label`,
+  required). No entries in the seed.
+- Tokens of `admin@example.test`: `admin_labels` (`manage_labels`), `admin_terms` (`manage_terms`) and
+  `admin_cards` (every verb of `cards`, no `manage`).
+
+A seed's terms value is a list of term ids, by fixture id. A seed command stores them, in order, after
+loading every entry (PHP: `php/prepare.php` leaves them out of its creates and inserts the pivot rows
+once every type is loaded).
+
+### Left to later slices
+
+Restoring a term and deleting it for good (PHP then deletes its rows in every entry's list,
+`ContentStore.php:873-881`), a term's page and `uri`, creating terms by name, terms in drafts and
+revisions, and hierarchies, which PHP does not have.
 
 ## Refusals
 
@@ -1267,6 +1500,8 @@ non-empty.
 | 422 | a `PUT` whose body, `locale`, keys or values are not taken, as an update's; a `GET` with a bad `locale` ("Globals") |
 | 422 | `depth` that is not a whole number, below 0, or deeper than the caller may read, on a read route ("Relations") |
 | 422 | a relation written with a reference of the wrong shape, twice in a list, or to a target that is not there; `where` or `sort` on a relation it does not take ("Relations") |
+| 403 | a create, update or delete of a term by a token whose account, through it, lacks `manage` of the taxonomy ("Taxonomies") |
+| 422 | a terms field written with anything but a list of ids, an id twice, or a term that is not there or of another taxonomy; a required one left empty; `where` on a terms field with an operator but `=` and `in` or a value that is no term id; `sort` by a terms field ("Taxonomies") |
 
 One fault at a time: where a request has several (an unknown type and `perPage=0`), which status
 wins is unspecified. PHP's own order is parse `where` as JSON and whole numbers, then the `perPage` cap, then `page`,
@@ -1274,7 +1509,7 @@ then the type lookup, then `perPage` below 1, the locale, `where` and sorting, t
 (`Operations.php:65-73`, `ContentStore.php:142-153`).
 
 There is no 403 on any read route ("Access"). A create, an update, a delete and a global's write check
-in their own order, under "Create", "Update", "Delete" and "Globals".
+in their own order, under "Create", "Update", "Delete" and "Globals"; a term's, as an entry's.
 
 ## PHP behaviour not copied
 
@@ -1468,3 +1703,20 @@ in their own order, under "Create", "Update", "Delete" and "Globals".
     contract fixes only the field.
 80. `depth` given as `+1` or ` 1` is taken (`FILTER_VALIDATE_INT`), as `page` is (4). Unspecified.
 81. PHP takes `{"many":[1,1.0]}` and stores `[1,1]` (the apps answer 422), and answers 422 to `depth=00`, `depth=0003` and `depth[]=1` (the apps answer 200). Unspecified.
+82. A terms field takes what a list relation takes leniently (76, 81): a string id (`"5"`), and a JSON
+    object whose keys are `0`, `1`, ... (`{"0":1}`), which PHP reads as a list (the `list` rule). The
+    contract refuses both (422); untested. The same object is taken on a list relation too, which
+    "Relations" already refuses.
+83. `[1, 1.0]` on a terms field passes the duplicate check, which skips an id written with a point. On
+    SQLite and MySQL the pivot's unique index then keeps one row, `[1]`; on PostgreSQL the upsert names
+    the row twice and the write is a **500** ("ON CONFLICT DO UPDATE command cannot affect row a second
+    time", `ContentStore.php:2459-2461`). A bug. The contract refuses it as a repeat (422); untested.
+84. `where` on a terms field takes a string id (`{"tags":"3"}`, inside `in` too), and a lone value or an
+    object after `in` (`{"in":3}`, as 28). The contract refuses them (422); untested. `{"tags":{}}` is
+    refused as "a list" (PHP decodes `{}` to an empty array); a 422 either way.
+85. The 422 of a `sort` by a terms field names PHP's class (`Contract\Guide::$tags holds terms`), and a
+    `where` on one with `!=` says the other operators "wait for something that needs them"; wording is
+    not part of the contract.
+86. The admin creates a term from a name typed into an entry's tag input, matching an existing term by
+    the slug its name makes in any locale (`Http/Form.php:190-250`). Not in the JSON API; not part of the
+    contract.

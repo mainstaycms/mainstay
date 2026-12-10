@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 
-export type FieldType = 'text' | 'textarea' | 'integer' | 'number' | 'boolean' | 'date' | 'moment' | 'select' | 'relation'
+export type FieldType = 'text' | 'textarea' | 'integer' | 'number' | 'boolean' | 'date' | 'moment' | 'select' | 'relation' | 'terms'
 
 export interface FieldDeclaration {
   name: string
@@ -15,13 +15,16 @@ export interface FieldDeclaration {
   /* A relation's target types, and whether it holds a list of them rather than one. */
   to?: string[]
   many?: boolean
+  /* A terms field's taxonomy. */
+  of?: string
 }
 
-/* A type is an entry type unless it says it is a global, which has no plural: its capabilities are named by its handle. */
+/* A type is an entry type unless it says it is a global, which has no plural: its capabilities are named by its handle,
+   or a taxonomy, an entry type whose entries are terms. */
 export interface TypeDeclaration {
   handle: string
   label: string
-  shape?: 'global'
+  shape?: 'global' | 'taxonomy'
   plural?: string
   public: boolean
   fields: FieldDeclaration[]
@@ -61,7 +64,7 @@ export const publicTypes = types.filter((type) => type.public)
 export const isGlobal = (type: TypeDeclaration): boolean => type.shape === 'global'
 
 /* The entry types the suite creates entries in. They grow with every run, so nothing reads them against the seed. */
-export const writtenHandles = ['sample', 'scrap', 'link']
+export const writtenHandles = ['sample', 'scrap', 'link', 'card', 'label']
 export const readTypes = types.filter((type) => !isGlobal(type) && !writtenHandles.includes(type.handle))
 
 export const secretOf = (key: string): string => {
@@ -114,8 +117,13 @@ const readerOf = (handle: string, internal: boolean | Reader): Reader =>
 /* How far a read follows relations when it names no depth. */
 export const DEFAULT_DEPTH = 1
 
+/* A terms field is a list relation to its one taxonomy. */
+export const isPointer = (field: FieldDeclaration): boolean => field.type === 'relation' || field.type === 'terms'
+const targetsOf = (field: FieldDeclaration): string[] => field.type === 'terms' ? [field.of!] : field.to!
+const isList = (field: FieldDeclaration): boolean => field.type === 'terms' || field.many === true
+
 export const targetOf = (field: FieldDeclaration, item: Target): { handle: string; id: number } =>
-  typeof item === 'number' ? { handle: field.to![0]!, id: item } : { handle: item.type, id: item.id }
+  typeof item === 'number' ? { handle: targetsOf(field)[0]!, id: item } : { handle: item.type, id: item.id }
 
 /* A target is embedded while depth is left and the reader may read it in the locale read; otherwise it
    stays the reference it is stored as. */
@@ -125,7 +133,7 @@ const relationPayload = (field: FieldDeclaration, value: Value | undefined, loca
     const target = depth > 0 && reader.reads(handle) ? entriesOf(handle, locale).find((entry) => entry.id === id) : undefined
     return target ? payloadOf(handle, target, locale, reader, depth - 1) : item as Json
   }
-  if (field.many) return ((value ?? []) as Target[]).map(one)
+  if (isList(field)) return ((value ?? []) as Target[]).map(one)
   return value === undefined ? null : one(value as Target)
 }
 
@@ -133,7 +141,7 @@ export const payloadOf = (handle: string, entry: SeedEntry, locale = defaultLoca
   const reader = readerOf(handle, internal)
   const fields = Object.fromEntries(fieldsOf(typeNamed(handle), reader.sees(handle)).map((field) => [
     field.name,
-    field.type === 'relation' ? relationPayload(field, entry.fields[field.name], locale, reader, depth) : (entry.fields[field.name] ?? null) as Json,
+    isPointer(field) ? relationPayload(field, entry.fields[field.name], locale, reader, depth) : (entry.fields[field.name] ?? null) as Json,
   ]))
   return { id: entry.id, type: handle, locale, uri: null, createdAt: entry.createdAt, updatedAt: entry.updatedAt, ...fields }
 }
@@ -145,17 +153,18 @@ const TEXT_MAX_LENGTH = 255
 const boundsOf = (min?: number, max?: number): Payload => ({ ...(min === undefined ? {} : { minimum: min }), ...(max === undefined ? {} : { maximum: max }) })
 
 /* A relation to one entry admits null even where it is required, as PHP's schema says. */
-const relationSchemaOf = ({ to, many }: FieldDeclaration): Payload => {
-  const one: Payload = to!.length > 1
-    ? { type: 'object', properties: { type: { enum: to! }, id: { type: 'integer' } }, required: ['type', 'id'], additionalProperties: false }
+const relationSchemaOf = (field: FieldDeclaration): Payload => {
+  const to = targetsOf(field)
+  const one: Payload = to.length > 1
+    ? { type: 'object', properties: { type: { enum: to }, id: { type: 'integer' } }, required: ['type', 'id'], additionalProperties: false }
     : { type: 'integer' }
-  return many ? { type: 'array', items: one } : { ...one, type: [one.type as string, 'null'] }
+  return isList(field) ? { type: 'array', items: one } : { ...one, type: [one.type as string, 'null'] }
 }
 
 const jsonSchemaOf = (field: FieldDeclaration): Payload => {
   const { type, required, options, min, max } = field
-  if (type === 'relation') return relationSchemaOf(field)
-  const schemas: Record<Exclude<FieldType, 'relation'>, Payload> = {
+  if (isPointer(field)) return relationSchemaOf(field)
+  const schemas: Record<Exclude<FieldType, 'relation' | 'terms'>, Payload> = {
     text: { type: 'string', maxLength: max ?? TEXT_MAX_LENGTH },
     textarea: { type: 'string' },
     integer: { type: 'integer', ...boundsOf(min, max) },
@@ -165,7 +174,7 @@ const jsonSchemaOf = (field: FieldDeclaration): Payload => {
     moment: { type: 'string', format: 'date-time' },
     select: { type: 'string', enum: options ?? [] },
   }
-  const schema = { ...schemas[type] }
+  const schema = { ...schemas[type as Exclude<FieldType, 'relation' | 'terms'>] }
   if (required) return schema
   schema.type = [schema.type as string, 'null']
   if (schema.enum) schema.enum = [...(schema.enum as string[]), null]
@@ -178,7 +187,7 @@ export const descriptionOf = (handle: string, internal = false): Payload => {
   return {
     handle,
     label: type.label,
-    shape: isGlobal(type) ? 'global' : 'entry',
+    shape: type.shape ?? 'entry',
     routed: false,
     public: type.public,
     input: {

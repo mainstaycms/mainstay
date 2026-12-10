@@ -8,12 +8,14 @@ use Carbon\CarbonImmutable;
 use Mainstay\Content\Entry;
 use Mainstay\Content\GlobalSet;
 use Mainstay\Content\PublicRead;
+use Mainstay\Content\Taxonomy;
 use Mainstay\Fields\Boolean;
 use Mainstay\Fields\Date;
 use Mainstay\Fields\Internal;
 use Mainstay\Fields\Number;
 use Mainstay\Fields\Relation;
 use Mainstay\Fields\Select;
+use Mainstay\Fields\Terms;
 use Mainstay\Fields\Text;
 use Mainstay\Fields\Textarea;
 
@@ -278,4 +280,42 @@ class Board extends GlobalSet
 
     #[Relation(required: true, to: [Sample::class, Scrap::class])]
     public array $picks;
+}
+
+/* Terms the suite only reads: a public taxonomy with a localized field and an internal one, and a private one. */
+#[PublicRead]
+class Tag extends Taxonomy
+{
+    #[Text(localized: true)]
+    public ?string $slug;
+
+    #[Internal, Text]
+    public ?string $note;
+}
+
+class Topic extends Taxonomy {}
+
+/* The taxonomy the suite creates and trashes terms in. */
+#[PublicRead]
+class Label extends Taxonomy {}
+
+#[PublicRead]
+class Guide extends Entry
+{
+    #[Terms(of: Tag::class)]
+    public array $tags;
+
+    #[Terms(of: Topic::class)]
+    public array $topics;
+}
+
+/* The suite writes terms here, to tags of the seed and to labels it creates. */
+#[PublicRead]
+class Card extends Entry
+{
+    #[Terms(of: Tag::class)]
+    public array $tags;
+
+    #[Terms(required: true, of: Label::class)]
+    public array $labels;
 }

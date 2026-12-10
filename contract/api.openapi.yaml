@@ -32,7 +32,7 @@ paths:
         "200": { $ref: "#/components/responses/Object" }
   /types:
     get:
-      summary: "The types the caller may read: nobody the public ones, a token all of them."
+      summary: "The types the caller may read: nobody the public ones, a token all of them; shape entry, global or taxonomy."
       responses:
         "401": { $ref: "#/components/responses/Refusal" }
         "200":
@@ -60,7 +60,7 @@ paths:
         "404": { $ref: "#/components/responses/Refusal" }
   /entries/{type}:
     get:
-      summary: A page of entries.
+      summary: A page of entries; a taxonomy's entries are its terms ("Taxonomies"). No other route serves terms.
       parameters:
         - { $ref: "#/components/parameters/Type" }
         - name: where
@@ -68,13 +68,15 @@ paths:
           description: >
             A JSON object of conditions by key (a field the caller may see, id, createdAt, updatedAt), all of
             which must hold (a relation is a key only where it holds one entry of one type, compared by the
-            target's id with =, !=, in and not_in; content-model.md, "Relations"), for example {"status":"live","views":{">":10,"<":40}}. A bare value means =;
+            target's id with =, !=, in and not_in; content-model.md, "Relations"; a terms field is a key
+            that finds the entries holding a term, with = and in only, a trashed term matching nothing;
+            "Taxonomies"), for example {"status":"live","views":{">":10,"<":40}}. A bare value means =;
             the operators are =, !=, <, <=, >, >=, in and not_in (the last two take an array). Absent or
             empty is no condition. Malformed JSON, a non-object, an unknown or hidden key, an unknown
             operator, a list where one value belongs and null with an ordering operator are a 422. Null,
             date and moment rules: content-model.md, "Where".
           schema: { type: string }
-        - { name: sort, in: query, description: "Comma-separated keys, - for descending; a relation field is no key (422).", schema: { type: string } }
+        - { name: sort, in: query, description: "Comma-separated keys, - for descending; a relation or terms field is no key (422).", schema: { type: string } }
         - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
         - { name: perPage, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 15 } }
         - { $ref: "#/components/parameters/Locale" }
@@ -94,8 +96,10 @@ paths:
         neither is a 422. Values have the field's JSON type and meet its max, min, max length and
         options. A relation takes references (an id, or {type, id} where the field names several types;
         a list of them where it holds many, each once) to targets of its types that are not trashed;
-        it is answered at depth 1 ("Relations"). Nobody is a 401; a token needs edit and publish of the type (edit_<plural> or
-        edit_entries, publish_<plural> or publish_entries), or 403. Checked in this order: a token
+        it is answered at depth 1 ("Relations"). A terms field takes a list of ids of its taxonomy's terms that
+        are not trashed, each once, in the order kept; a write never creates a term ("Taxonomies"). Nobody is a
+        401; a token needs edit and publish of the type (edit_<plural> or edit_entries, publish_<plural> or
+        publish_entries), or 403; a taxonomy's term needs manage_<plural> or manage_terms instead. Checked in this order: a token
         that is not stored (401), the type (404), the caller (401, 403), the body's size (413), then
         the content type, body, locale, keys and values (422). A refused create writes nothing. See content-model.md, "Create".
       parameters: [{ $ref: "#/components/parameters/Type" }]
@@ -139,7 +143,9 @@ paths:
         in the default locale and must be written in it, or 404; a locale named that the entry is not
         written in is added, its localized fields left out taking what a create would give them.
         updatedAt is the time of the write. Nobody is a 401; a token needs edit, edit_published and
-        publish of the type, and edit_others where the entry is not its account's own, or 403.
+        publish of the type, and edit_others where the entry is not its account's own, or 403; a term
+        needs manage_<plural> or manage_terms, whoever created it. A terms field given replaces the whole
+        list, a term it already holds kept even if trashed since.
         Checked in this order: a token that is not stored (401), the type (404), the entry and, without a
         locale, its default-locale translation (404; nobody on a private type 401), the caller (401,
         403), the body's size (413), then the content type, body, locale, keys and values (422). A
@@ -168,7 +174,8 @@ paths:
         No body is read and no parameter. A trashed entry is not there to any route: 404 by id in every
         locale, never listed or counted, 404 to a second delete and to an update, and its id is never
         given to another entry. Nobody is a 401; a token needs delete of the type, and delete_others
-        where the entry is not its account's own, or 403. Checked in this order: a token that is not
+        where the entry is not its account's own, or 403; a term needs manage_<plural> or manage_terms.
+        A trashed term stays in every entry's terms, reads as its id and is matched by no where. Checked in this order: a token that is not
         stored (401), the type (404), the entry (404; nobody on a private type 401), the caller (401,
         403). See content-model.md, "Delete".
       responses:
@@ -203,7 +210,7 @@ paths:
       summary: Writes the fields given of the global in one locale, writing the global or that locale where it is missing.
       description: >
         Despite the verb, a merge, as PATCH on an entry: only the fields given change, one left out keeps
-        what is stored. The body, strings, nulls and values are an update's. With a locale named that
+        what is stored. The body, strings, nulls and values are an update's. A global holds no terms field. With a locale named that
         the global is not written in, that locale is written (the global itself the first time), each
         field left out taking what a create would give it: its default, false for a required boolean,
         null where optional, else a 422 naming it. Without a locale (absent, null or blank) the default
@@ -293,7 +300,7 @@ paths:
         "404": { $ref: "#/components/responses/Refusal" }
 components:
   securitySchemes:
-    bearer: { type: http, scheme: bearer, description: "Token of the form mst_ plus 48 characters, stored as its SHA-384; no expiry. No token reads as nobody, who reads public types only; a token that is not stored is a 401 on every route. Any valid token reads every type; internal fields need edit_<plural> or edit_entries, of a global edit_<handle> or edit_globals. See content-model.md, Access." }
+    bearer: { type: http, scheme: bearer, description: "Token of the form mst_ plus 48 characters, stored as its SHA-384; no expiry. No token reads as nobody, who reads public types only; a token that is not stored is a 401 on every route. Any valid token reads every type; internal fields need edit_<plural> or edit_entries, of a global edit_<handle> or edit_globals, of a taxonomy manage_<plural> or manage_terms. See content-model.md, Access and Taxonomies." }
   parameters:
     Type: { name: type, in: path, required: true, schema: { type: string } }
     Id: { name: id, in: path, required: true, schema: { type: integer } }
@@ -315,7 +322,8 @@ components:
         references: the target's id where the field has one target type, {type, id} where it has
         several, a list of them where it holds many. Deeper, each target that is not trashed, is written
         in the locale read and may be read by the caller is embedded as its own payload read one level
-        less deep; every other stays a reference. See content-model.md, "Relations".
+        less deep; every other stays a reference. A terms field reads as a list relation to its taxonomy.
+        See content-model.md, "Relations" and "Taxonomies".
       schema: { type: integer, minimum: 0, maximum: 3, default: 1 }
   requestBodies:
     Write:
