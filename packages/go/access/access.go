@@ -39,7 +39,11 @@ func (c Caller) View(declared content.Type) (content.Type, bool) {
 	if !c.hasToken && !declared.Public {
 		return content.Type{}, false
 	}
-	if !c.may(content.Edit, declared) {
+	seesInternal := content.Edit
+	if declared.IsTaxonomy() {
+		seesInternal = content.Manage
+	}
+	if !c.may(seesInternal, declared) {
 		return declared.WithoutInternalFields(), true
 	}
 
@@ -107,7 +111,11 @@ func (c Caller) owns(owner *int64) bool {
 	return c.hasToken && owner != nil && *owner == c.account.ID
 }
 
+// A term needs manage for every write, whoever created it.
 func (c Caller) require(declared content.Type, verbs ...string) error {
+	if declared.IsTaxonomy() {
+		verbs = []string{content.Manage}
+	}
 	if !c.hasToken {
 		return Unauthenticated()
 	}

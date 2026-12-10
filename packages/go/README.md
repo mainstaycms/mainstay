@@ -1,9 +1,9 @@
 # Mainstay, Go
 
-Slices 1 to 8 of Mainstay as a native app on [Laravel for Go](https://laravel.com/go/docs): the content
+Slices 1 to 9 of Mainstay as a native app on [Laravel for Go](https://laravel.com/go/docs): the content
 API of `contract/api.openapi.yaml` (entries with scalar fields, locales, API tokens, `where`
 filtering, creating, updating, translating and trashing entries, reading and writing globals, relations between entries and
-`depth`), mounted at `/api/mainstay`. It passes the black-box suite in `contract/suite`.
+`depth`, taxonomies and terms fields), mounted at `/api/mainstay`. It passes the black-box suite in `contract/suite`.
 
 ## Run it
 
@@ -22,7 +22,8 @@ Tests (`go test ./...`) run on the database `DATABASE_URL` names. On PostgreSQL 
 framework makes its own `_test_N` databases beside it, so the user must be allowed to create
 databases; on SQLite they run in memory.
 
-The contract suite, from the repository root. It creates, updates and trashes entries in `sample`, `scrap` and `link` and writes
+The contract suite, from the repository root. It creates, updates and trashes entries in `sample`, `scrap`, `link`, `card` and
+`label` and writes
 globals the seed leaves unwritten, so seed again before each run:
 
 ```
@@ -38,7 +39,8 @@ Without a token only public types are read and nothing is written. A request wit
 `Authorization: Bearer <secret>` reads every type, and a type's internal fields where the token and
 its account may both edit it; it creates where they may both edit and publish it, updates where they
 may also edit it once published (and edit others' entries, for an entry another account created), and
-trashes where they may delete it (and delete others'), and writes a global where they may edit and publish it. Each verb is judged apart. A secret that is
+trashes where they may delete it (and delete others'), and writes a global where they may edit and publish it. Each verb is judged apart.
+A taxonomy's terms are the exception ("Taxonomies"). A secret that is
 not stored is a 401. `contract/content-model.md` ("Access") has the rules, and `access/`
 is the one package that applies them.
 
@@ -133,7 +135,7 @@ most 1 for nobody and 3 for a token); a write answers at depth 1. A target the r
 written in the locale or never there stays the same bare reference. `contract/content-model.md` ("Relations")
 has the rules.
 
-A relation to one entry of one type is its id in a `bigint` column, the only kind `where` takes. A list, and a
+A relation to one entry of one type is its id in a `bigint` column, the only kind of relation `where` takes. A list, and a
 relation to several types, is JSON in an unbounded text column. Nothing is a foreign key, so trashing a target
 changes no referrer. A write checks every reference the field does not already hold, inside its transaction and
 without locking the target: a target trashed meanwhile leaves what a trash just after the write would.
@@ -142,6 +144,20 @@ A read takes one query per level and target type, and a write one per target typ
 are. Their ids are bound as one JSON parameter that the database reads as a table (`json_each`,
 `json_array_elements_text`, `json_table`), as a list may be longer than a statement takes parameters. Nothing
 limits a list but the 1 MiB body, nor the size of an answer: long lists read to depth 3 can be very large.
+
+## Taxonomies
+
+A taxonomy is declared with `content.MustDeclareTaxonomy[Tag](content.Options{Plural: "tags", Public: true})`. It is
+an entry type in every way, its terms read and written over `/entries/tag`, but one capability writes them and shows
+their internal fields: `manage_tags`, or `manage_terms` for every taxonomy. Whose term it is never matters, and the
+entry capabilities count for nothing there. Tagging an entry is a write of the entry and needs no `manage`.
+
+An entry type holds terms in a `[]content.Ref` tagged `of:"tag"`, one field per taxonomy; a global holds none. It
+is a list relation to the taxonomy ("Relations"): the same column, embedding and check of newly named targets, with
+no limit on its length but the body's. Trashing a term writes no entry: each keeps its id, which is never embedded,
+and an update may give it back. `where` takes `=` and `in` on a terms field and finds the entries holding a term that
+is not trashed, whether or not it is written in the locale listed; a sort does not take it. Those listings read every
+entry's list, as no index serves them. `contract/content-model.md` ("Taxonomies") has the rules.
 
 ## Locales
 
@@ -170,7 +186,8 @@ type BlogPost struct {
 
 The struct's name gives the handle (`blog_post`) and label (`Blog Post`); the `json` tag names
 the field. `string` is text, `int`/`int64` integer, `float64` number, `bool` boolean,
-`date.Date` date, `time.Time` moment, `content.Ref` and `[]content.Ref` relations ("Relations"; an optional
+`date.Date` date, `time.Time` moment, `content.Ref` and `[]content.Ref` relations ("Relations"), the latter tagged
+`of:"tag"` terms ("Taxonomies"; an optional
 list, `*[]content.Ref`, is `[]` where nothing is chosen). A pointer is optional. `cms:"textarea"` is unbounded text,
 `options:"a,b"` a select, `cms:"localized"` a value per locale. An entry type's `title` is implicit,
 required and localized. `cms:"internal"` shows a field only to who may edit the type. `Plural` names the
@@ -192,7 +209,7 @@ missing, and does not compare ones that exist.
 `mainstay:sync` creates the tables and columns the declarations lack. It never drops anything:
 a type or field no longer declared keeps its table or column. Before changing anything it compares
 every existing column's type and nullability, and the locales table's unique index and foreign
-key, and fails naming each difference. A list, a relation to several types and a textarea share a column type, so it
+key, and fails naming each difference. A list, a terms field, a relation to several types and a textarea share a column type, so it
 does not see one declared as another, which reads then fail on. It also refuses a required field added to a table that has
 rows, and a field whose `localized` changed. PostgreSQL and SQLite apply a sync in one
 transaction; on MySQL a statement that fails leaves the earlier ones applied, and a half-made table may then need repair by hand.

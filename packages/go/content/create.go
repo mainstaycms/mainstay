@@ -118,7 +118,7 @@ func (f Field) defaultValue() (any, error) {
 // unanswered state.
 func (f Field) unset() (any, error) {
 	switch {
-	case !f.Required && f.Many:
+	case !f.Required && f.IsList():
 		return []Ref{}, nil
 	case !f.Required:
 		return nil, nil
@@ -163,6 +163,8 @@ func (f Field) fromString(text string) (any, error) {
 		return nil, errors.New("takes a number")
 	case Relation:
 		return nil, errors.New("takes a reference")
+	case Terms:
+		return nil, errors.New("takes a list")
 	}
 
 	return nil, errors.New("takes true or false")
@@ -187,7 +189,7 @@ func (f Field) fromLiteral(raw jsontext.Value) (any, error) {
 	isNumber := raw.Kind() == jsontext.KindNumber
 
 	switch {
-	case f.Type == Relation:
+	case f.HoldsRefs():
 		return f.relationFrom(raw)
 	case f.Type == Boolean:
 		return decodeBoolean([]byte(raw))

@@ -28,6 +28,8 @@ var Types = content.NewTypes(
 	content.MustDeclareGlobal[Vault](content.Options{}),
 	content.MustDeclare[Writer](content.Options{Plural: "writers", Public: true}),
 	content.MustDeclare[Tale](content.Options{Plural: "tales", Public: true}),
+	content.MustDeclareTaxonomy[Mood](content.Options{Plural: "moods", Public: true}),
+	content.MustDeclare[Song](content.Options{Plural: "songs", Public: true}),
 )
 
 type Article struct {
@@ -86,6 +88,13 @@ type Tale struct {
 	Editors *[]content.Ref `json:"editors" to:"writer"`
 	Refs    *[]content.Ref `json:"refs" to:"writer,tale"`
 	Source  *content.Ref   `json:"source" to:"writer" cms:"internal"`
+}
+
+// Mood is a taxonomy, and Song holds its terms.
+type Mood struct{}
+
+type Song struct {
+	Moods []content.Ref `json:"moods" of:"mood"`
 }
 
 func New(t testing.TB, with ...laraveltest.Option) *laraveltest.Client {

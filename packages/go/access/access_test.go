@@ -224,3 +224,36 @@ func TestWhatAnAccountCanPutOnATokenOfAGlobal(t *testing.T) {
 		}
 	}
 }
+
+func TestOnlyManageWritesATermAndShowsItsInternalFields(t *testing.T) {
+	mood := content.Type{
+		Handle: "mood", Plural: "moods", Shape: content.Taxonomy, Public: true,
+		Fields: []content.Field{{Name: "note", Type: content.Text, Internal: true}},
+	}
+	admin := access.Account{ID: 1, Role: []string{content.Every}}
+	another := int64(2)
+
+	for _, row := range []struct {
+		account access.Account
+		token   []string
+		manages bool
+	}{
+		{admin, []string{content.Every}, true},
+		{admin, []string{"manage_moods"}, true},
+		{admin, []string{"manage_terms"}, true},
+		{admin, []string{"edit_entries", "publish_entries", "edit_moods", "delete_entries"}, false},
+		{access.Account{ID: 1, Role: []string{"edit_entries", "publish_entries"}}, []string{content.Every}, false},
+		{access.Account{ID: 1, Role: []string{content.Every}, Denials: []string{"manage_terms"}}, []string{content.Every}, false},
+	} {
+		caller := access.TokenCaller(row.account, row.token)
+		view, _ := caller.View(mood)
+		for _, err := range []error{caller.AuthorizeCreate(mood), caller.AuthorizeUpdate(mood, &another), caller.AuthorizeDelete(mood, nil)} {
+			if (err == nil) != row.manages || (err != nil && web.StatusOf(err) != http.StatusForbidden) {
+				t.Errorf("%v on %v: %v", row.token, row.account, err)
+			}
+		}
+		if (len(view.Fields) == 1) != row.manages {
+			t.Errorf("%v on %v: fields %v", row.token, row.account, view.Fields)
+		}
+	}
+}

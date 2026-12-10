@@ -229,7 +229,7 @@ func TestAGlobalIsDescribedWithoutATitleAndIsNoEntryType(t *testing.T) {
 		t.Errorf("a global has no title: %s", description.Body)
 	}
 	client.GetJSON(apiRoot+"/types").AssertOK().AssertJSONPath("data.5.handle", "footer").AssertJSONPath("data.6.handle", "vault")
-	nobody.GetJSON(apiRoot+"/types").AssertOK().AssertJSONCount("data", 6)
+	nobody.GetJSON(apiRoot+"/types").AssertOK().AssertJSONCount("data", 8)
 
 	for _, caller := range []*laraveltest.Client{client, nobody} {
 		for _, path := range []string{"/entries/footer", "/entries/footer/1", "/entries/vault", "/globals/sample", "/globals"} {

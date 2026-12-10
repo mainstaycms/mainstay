@@ -25,11 +25,14 @@ const (
 	Select   FieldType = "select"
 	// Relation points at entries, by Ref.
 	Relation FieldType = "relation"
+	// Terms holds a list of one taxonomy's terms: a list relation to it that
+	// where asks which entries hold a term.
+	Terms FieldType = "terms"
 )
 
 const TitleField = "title"
 
-var fieldTypes = []FieldType{Text, Textarea, Integer, Number, Boolean, Date, Moment, Select, Relation}
+var fieldTypes = []FieldType{Text, Textarea, Integer, Number, Boolean, Date, Moment, Select, Relation, Terms}
 
 type Field struct {
 	Name     string    `json:"name"`
@@ -50,15 +53,21 @@ type Field struct {
 	// To is the entry types a relation points at, and Many has it hold a list.
 	To   []string `json:"to,omitempty"`
 	Many bool     `json:"many,omitempty"`
+	// Of is the taxonomy of a terms field.
+	Of string `json:"of,omitempty"`
 }
 
 // Shape says whether a type holds many entries or one record. The zero shape is
 // an entry type.
 type Shape string
 
-// Global is a type with one record, such as a site's footer. It has no title and
-// no plural: its capabilities are named by its handle.
-const Global Shape = "global"
+const (
+	// Global is a type with one record, such as a site's footer. It has no title
+	// and no plural: its capabilities are named by its handle.
+	Global Shape = "global"
+	// Taxonomy is an entry type whose entries are terms, which only manage writes.
+	Taxonomy Shape = "taxonomy"
+)
 
 type Type struct {
 	Handle string `json:"handle"`
@@ -160,6 +169,10 @@ func (t Type) IsGlobal() bool {
 	return t.Shape == Global
 }
 
+func (t Type) IsTaxonomy() bool {
+	return t.Shape == Taxonomy
+}
+
 // AllFields is the declared fields, behind the implicit required title of an
 // entry type.
 func (t Type) AllFields() []Field {
@@ -218,7 +231,7 @@ func (t Type) validatePlural() error {
 	switch {
 	case t.IsGlobal() && t.Plural != "":
 		return fmt.Errorf("global %s has a plural, but its capabilities are named by its handle", t.Handle)
-	case t.Shape != "" && !t.IsGlobal():
+	case t.Shape != "" && !t.IsGlobal() && !t.IsTaxonomy():
 		return fmt.Errorf("type %s has unknown shape %q", t.Handle, t.Shape)
 	case !t.IsGlobal() && !handlePattern.MatchString(t.Plural):
 		return fmt.Errorf("type %s has no lower snake_case plural", t.Handle)

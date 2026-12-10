@@ -62,6 +62,10 @@ const seedDocument = `{
       {"name": "editors", "type": "relation", "required": false, "to": ["writer"], "many": true},
       {"name": "refs", "type": "relation", "required": false, "to": ["writer", "tale"], "many": true},
       {"name": "source", "type": "relation", "required": false, "to": ["writer"], "internal": true}
+    ]},
+    {"handle": "mood", "label": "Mood", "shape": "taxonomy", "plural": "moods", "public": true, "fields": []},
+    {"handle": "song", "label": "Song", "plural": "songs", "public": true, "fields": [
+      {"name": "moods", "type": "terms", "required": true, "of": "mood"}
     ]}
   ],
   "entries": {
@@ -156,7 +160,7 @@ func TestTypesAreListedInDeclarationOrder(t *testing.T) {
 	client := seededClient(t)
 
 	client.GetJSON(apiRoot+"/types").AssertOK().
-		AssertJSONCount("data", 6).
+		AssertJSONCount("data", 8).
 		AssertJSONPath("data.0.handle", "article").
 		AssertJSONPath("data.1.input.title", "BlogPost").
 		AssertJSONPath("data.0.input.properties.rating.type", []any{"number", "null"})

@@ -83,12 +83,12 @@ func namedTargets(level []readOfType) map[string][]int64 {
 	named := map[content.Ref]bool{}
 	for _, read := range level {
 		for _, field := range read.declared.AllFields() {
-			if field.Type != content.Relation {
+			if !field.HoldsRefs() {
 				continue
 			}
 			for _, entry := range read.entries {
 				for _, ref := range content.Refs(entry.Values[field.Name]) {
-					if slices.Contains(field.To, ref.Type) {
+					if slices.Contains(field.Targets(), ref.Type) {
 						named[ref] = true
 					}
 				}
@@ -118,13 +118,38 @@ var idsOfJSON = map[db.Dialect]string{
 
 func whereIDIn(ctx context.Context, query *db.Query, column string, ids []int64) *db.Query {
 	dialect := db.From(ctx).Dialect()
-	// Integers always encode.
+
+	return query.WhereRaw(dialect.Quote(column)+" in ("+idsOfJSON[dialect]+")", jsonList(ids))
+}
+
+// jsonList is ids, which are integers and so always encode, as one parameter.
+func jsonList[T any](ids []T) string {
 	list, err := json.Marshal(ids)
 	if err != nil {
 		panic(fmt.Sprintf("actions: encoding ids: %v", err))
 	}
 
-	return query.WhereRaw(dialect.Quote(column)+" in ("+idsOfJSON[dialect]+")", string(list))
+	return string(list)
+}
+
+// Whether a list column names one of the ids a subquery selects. MySQL gets no
+// json_table over the column: it makes EXISTS a join, which reads the table
+// before a row is there, and fails.
+var heldIn = map[db.Dialect]string{
+	db.Postgres: "exists (select 1 from json_array_elements(%s::json) as held where (held.value->>'id')::bigint in (%s))",
+	db.MySQL:    "json_overlaps(json_extract(%s, '$[*].id'), (select json_arrayagg(live.id) from (%s) as live))",
+	db.SQLite:   "exists (select 1 from json_each(%s) as held where json_extract(held.value, '$.id') in (%s))",
+}
+
+// whereHoldsTerm keeps the entries whose list names one of the ids as a term that
+// is not trashed.
+// ponytail: reads every entry's list; a table of (term, entry) rows if listing by
+// a term gets slow.
+func whereHoldsTerm(ctx context.Context, query *db.Query, column string, condition content.Condition) *db.Query {
+	dialect := db.From(ctx).Dialect()
+	terms := content.Type{Handle: condition.Taxonomy}.Table()
+	live := "select id from " + dialect.Quote(terms) + " where " + dialect.Quote(trashedColumn) + " is null and id in (" + idsOfJSON[dialect] + ")"
+	return query.WhereRaw(fmt.Sprintf(heldIn[dialect], dialect.Quote(column), live), jsonList(condition.Values))
 }
 
 // checkTargets refuses, by field, a write naming a target that is not there: no
@@ -136,7 +161,7 @@ func checkTargets(ctx context.Context, declared content.Type, written map[string
 	var all []content.Ref
 	for _, field := range declared.AllFields() {
 		given := content.Refs(written[field.Name])
-		if field.Type != content.Relation || len(given) == 0 {
+		if !field.HoldsRefs() || len(given) == 0 {
 			continue
 		}
 		kept, err := held(field)

@@ -25,6 +25,26 @@ func ParseDepth(raw string, most int) (int, error) {
 	return parseWholeNumber("depth", raw, DefaultDepth, 0, most)
 }
 
+// HoldsRefs says the field's value is references to entries: a relation or a
+// terms field, whose rules are those of a list relation to its taxonomy.
+func (f Field) HoldsRefs() bool {
+	return f.Type == Relation || f.Type == Terms
+}
+
+// Targets is the types whose entries the field points at.
+func (f Field) Targets() []string {
+	if f.Type == Terms {
+		return []string{f.Of}
+	}
+
+	return f.To
+}
+
+// IsList says the field holds a list of references rather than one.
+func (f Field) IsList() bool {
+	return f.Many || f.Type == Terms
+}
+
 // IsSingleID says the field is a relation to one entry of one type, which is
 // stored as the target's id alone and can be filtered on.
 func (f Field) IsSingleID() bool {
@@ -32,12 +52,25 @@ func (f Field) IsSingleID() bool {
 }
 
 func (t Type) validateTargets(types Types) error {
+	taken := map[string]bool{}
 	for _, field := range t.Fields {
 		for _, handle := range field.To {
 			if target, declared := types.Find(handle); !declared || target.IsGlobal() {
 				return fmt.Errorf("type %s field %q relates to %q, which is no entry type", t.Handle, field.Name, handle)
 			}
 		}
+		if field.Type != Terms {
+			continue
+		}
+		switch target, declared := types.Find(field.Of); {
+		case t.IsGlobal():
+			return fmt.Errorf("global %s field %q holds terms, which only an entry does", t.Handle, field.Name)
+		case !declared || !target.IsTaxonomy():
+			return fmt.Errorf("type %s field %q holds terms of %q, which is no taxonomy", t.Handle, field.Name, field.Of)
+		case taken[field.Of]:
+			return fmt.Errorf("type %s holds the terms of %q in two fields", t.Handle, field.Of)
+		}
+		taken[field.Of] = true
 	}
 
 	return nil
@@ -47,14 +80,20 @@ func validateRelation(field Field) error {
 	switch {
 	case field.Type != Relation && (len(field.To) > 0 || field.Many):
 		return errors.New("has targets but is no relation")
-	case field.Type != Relation:
+	case field.Type != Terms && field.Of != "":
+		return errors.New("names a taxonomy but holds no terms")
+	case !field.HoldsRefs():
 		return nil
-	case len(field.To) == 0:
+	case field.Type == Terms && field.Of == "":
+		return errors.New("holds the terms of no taxonomy")
+	case field.Type == Terms && field.Localized:
+		return errors.New("holds terms, which every locale shares")
+	case field.Type == Relation && len(field.To) == 0:
 		return errors.New("is a relation to no type")
 	case len(slices.Compact(slices.Sorted(slices.Values(field.To)))) != len(field.To):
 		return errors.New("names a target type twice")
 	case field.Default != nil:
-		return errors.New("is a relation, which has no default")
+		return errors.New("points at entries, which has no default")
 	}
 
 	return nil
@@ -63,7 +102,7 @@ func validateRelation(field Field) error {
 // relationFrom reads what a write gives a relation that is neither null nor a
 // string. Whether the targets are there is for the database to say.
 func (f Field) relationFrom(raw jsontext.Value) (any, error) {
-	if !f.Many {
+	if !f.IsList() {
 		return f.reference(raw)
 	}
 	if raw.Kind() != jsontext.KindBeginArray {
@@ -97,10 +136,11 @@ func (f Field) relationFrom(raw jsontext.Value) (any, error) {
 // reference is one target as a write names it: its id where the field has one
 // target type, and its type and id where it has several.
 func (f Field) reference(raw jsontext.Value) (Ref, error) {
-	if len(f.To) == 1 {
+	to := f.Targets()
+	if len(to) == 1 {
 		id, err := targetID(raw)
 
-		return Ref{Type: f.To[0], ID: id}, err
+		return Ref{Type: to[0], ID: id}, err
 	}
 
 	var members map[string]jsontext.Value
@@ -110,8 +150,8 @@ func (f Field) reference(raw jsontext.Value) (Ref, error) {
 	}
 	handle, err := unquote(members["type"])
 	handle = trimmed(handle)
-	if err != nil || !slices.Contains(f.To, handle) {
-		return Ref{}, fmt.Errorf("takes a type that is one of %s", strings.Join(f.To, ", "))
+	if err != nil || !slices.Contains(to, handle) {
+		return Ref{}, fmt.Errorf("takes a type that is one of %s", strings.Join(to, ", "))
 	}
 	id, err := targetID(members["id"])
 
@@ -148,7 +188,7 @@ func Refs(value any) []Ref {
 // ColumnValue is the value as its column holds it: a relation to one entry of one
 // type is the target's id, and any other relation is JSON.
 func (f Field) ColumnValue(value any) any {
-	if f.Type != Relation || value == nil {
+	if !f.HoldsRefs() || value == nil {
 		return value
 	}
 	if f.IsSingleID() {
@@ -167,15 +207,15 @@ func (f Field) ColumnValue(value any) any {
 // nothing, null included, is empty rather than null.
 func (f Field) FromColumn(column any) (any, error) {
 	switch {
-	case f.Type != Relation:
+	case !f.HoldsRefs():
 		return column, nil
-	case column == nil && f.Many:
+	case column == nil && f.IsList():
 		return []Ref{}, nil
 	case column == nil:
 		return nil, nil
 	case f.IsSingleID():
 		return Ref{Type: f.To[0], ID: column.(int64)}, nil
-	case f.Many:
+	case f.IsList():
 		refs := []Ref{}
 		err := json.Unmarshal([]byte(column.(string)), &refs)
 
@@ -190,18 +230,19 @@ func (f Field) FromColumn(column any) (any, error) {
 // served is a relation's value in a payload: each target embedded where the read
 // has its payload, and otherwise the reference, whatever the reason.
 func (f Field) served(value any, embedded map[Ref]Payload) any {
+	to := f.Targets()
 	one := func(ref Ref) any {
-		if payload, found := embedded[ref]; found && slices.Contains(f.To, ref.Type) {
+		if payload, found := embedded[ref]; found && slices.Contains(to, ref.Type) {
 			return payload
 		}
-		if len(f.To) == 1 && ref.Type == f.To[0] {
+		if len(to) == 1 && ref.Type == to[0] {
 			return ref.ID
 		}
 
 		return ref
 	}
 
-	if f.Many {
+	if f.IsList() {
 		served := []any{}
 		for _, ref := range Refs(value) {
 			served = append(served, one(ref))
@@ -228,7 +269,7 @@ func (f Field) relationSchema() map[string]any {
 			"additionalProperties": false,
 		}
 	}
-	if f.Many {
+	if f.IsList() {
 		return map[string]any{"type": "array", "items": one}
 	}
 	makeNullable(one)

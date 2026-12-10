@@ -231,3 +231,44 @@ func TestARelationIsDeclaredToEntryTypesOnce(t *testing.T) {
 		}
 	}
 }
+
+func TestOnlyAnEntryHoldsTheTermsOfATaxonomyAndOnceEach(t *testing.T) {
+	taxonomy := Type{Handle: "mood", Label: "Mood", Shape: Taxonomy, Plural: "moods"}
+	terms := func(name, of string) Field { return Field{Name: name, Type: Terms, Of: of} }
+	holder := func(shape Shape, fields ...Field) Type {
+		held := Type{Handle: "song", Label: "Song", Shape: shape, Fields: fields}
+		if shape != Global {
+			held.Plural = "songs"
+		}
+
+		return held
+	}
+
+	for name, types := range map[string][]Type{
+		"a global":      {taxonomy, holder(Global, terms("moods", "mood"))},
+		"two fields":    {taxonomy, holder("", terms("moods", "mood"), terms("others", "mood"))},
+		"no taxonomy":   {holder("", terms("moods", "mood"))},
+		"an entry type": {{Handle: "mood", Label: "Mood", Plural: "moods"}, holder("", terms("moods", "mood"))},
+	} {
+		if !panics(func() { NewTypes(types...) }) {
+			t.Errorf("terms on %s were declared", name)
+		}
+	}
+	for name, field := range map[string]Field{
+		"localized": {Name: "moods", Type: Terms, Of: "mood", Localized: true},
+		"no of":     {Name: "moods", Type: Terms},
+		"targets":   {Name: "moods", Type: Terms, Of: "mood", To: []string{"mood"}},
+		"of a text": {Name: "moods", Type: Text, Of: "mood"},
+	} {
+		if err := holder("", field).Validate(); err == nil {
+			t.Errorf("a terms field with %s was declared", name)
+		}
+	}
+}
+
+func panics(run func()) (panicked bool) {
+	defer func() { panicked = recover() != nil }()
+	run()
+
+	return false
+}

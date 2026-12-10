@@ -2,7 +2,8 @@ package content
 
 // The capability names of the contract. A type's are a verb and its noun, an
 // entry type's plural or a global's handle, and the same verb of every entry
-// type is the verb and "entries", of every global the verb and "globals".
+// type is the verb and "entries", of every global the verb and "globals". A
+// taxonomy has one verb, manage, and "manage_terms" for every taxonomy.
 const (
 	Every         = "*"
 	Edit          = "edit"
@@ -11,16 +12,19 @@ const (
 	Publish       = "publish"
 	Delete        = "delete"
 	DeleteOthers  = "delete_others"
+	Manage        = "manage"
 
 	everyEntries = "entries"
 	everyGlobals = "globals"
+	everyTerms   = "terms"
 )
 
 // Verbs are those of an entry type, GlobalVerbs those of a global, which has no
-// owner and is never trashed.
+// owner and is never trashed, TaxonomyVerbs those of a taxonomy.
 var (
-	Verbs       = []string{Edit, EditPublished, EditOthers, Publish, Delete, DeleteOthers}
-	GlobalVerbs = []string{Edit, Publish}
+	Verbs         = []string{Edit, EditPublished, EditOthers, Publish, Delete, DeleteOthers}
+	GlobalVerbs   = []string{Edit, Publish}
+	TaxonomyVerbs = []string{Manage}
 )
 
 // OtherCapabilities belong to no content type. The two of every global are here
@@ -32,8 +36,11 @@ var OtherCapabilities = []string{
 
 // Verbs are the verbs the type has.
 func (t Type) Verbs() []string {
-	if t.IsGlobal() {
+	switch t.Shape {
+	case Global:
 		return GlobalVerbs
+	case Taxonomy:
+		return TaxonomyVerbs
 	}
 
 	return Verbs
@@ -51,8 +58,11 @@ func (t Type) Capability(verb string) string {
 
 // AllCapability is the name of the verb on every type of this one's shape.
 func (t Type) AllCapability(verb string) string {
-	if t.IsGlobal() {
+	switch t.Shape {
+	case Global:
 		return verb + "_" + everyGlobals
+	case Taxonomy:
+		return verb + "_" + everyTerms
 	}
 
 	return EntriesCapability(verb)

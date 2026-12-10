@@ -39,12 +39,17 @@ const (
 	// A request asks about null by value; no operator of its own names these.
 	IsNull    Operator = "is null"
 	IsNotNull Operator = "is not null"
+	// What = and in ask of a terms field: whether its list holds one of the
+	// values, as a term that is not trashed.
+	Holds Operator = "holds"
 )
 
 var requestOperators = []Operator{Equals, NotEquals, Less, LessOrEqual, Greater, GreaterOrEqual, In, NotIn}
 
 // Ids have no order worth asking about.
 var relationOperators = []Operator{Equals, NotEquals, In, NotIn}
+
+var termOperators = []Operator{Equals, In}
 
 // Condition is one test every listed entry passes. Its names come from the
 // declaration, never from the request, and its values are for binding.
@@ -56,6 +61,8 @@ type Condition struct {
 	Values []any
 	// OrNull has In match null as well.
 	OrNull bool
+	// Taxonomy is the one whose terms Holds asks about.
+	Taxonomy string
 }
 
 // operand is one value of a where, as the database compares it.
@@ -171,6 +178,9 @@ func (p *whereParser) condition(key whereKey, operator Operator) error {
 	if key.field.Type == Relation && !slices.Contains(relationOperators, operator) {
 		return fmt.Errorf("%s is a relation, which %q does not compare", key.field.Name, operator)
 	}
+	if key.field.Type == Terms && !slices.Contains(termOperators, operator) {
+		return fmt.Errorf("%s holds terms, which only = and in ask about", key.field.Name)
+	}
 	if p.operators++; p.operators > MaxWhereConditions {
 		return fmt.Errorf("where holds more than %d conditions", MaxWhereConditions)
 	}
@@ -249,7 +259,11 @@ func (p *whereParser) list(key whereKey, operator Operator) error {
 }
 
 func (p *whereParser) add(key whereKey, operator Operator, values ...any) {
-	p.conditions = append(p.conditions, Condition{Table: key.Table, Column: key.Column, Operator: operator, Values: values})
+	condition := Condition{Table: key.Table, Column: key.Column, Operator: operator, Values: values}
+	if key.field.Type == Terms {
+		condition.Operator, condition.Taxonomy = Holds, key.field.Of
+	}
+	p.conditions = append(p.conditions, condition)
 }
 
 // operand reads where one value belongs, and says whether it was sent as null,
@@ -265,7 +279,8 @@ func (p *whereParser) operand(key whereKey) (operand, bool, error) {
 	if err != nil {
 		return operand{}, false, errNotJSON
 	}
-	if raw.Kind() == 'n' {
+	// A term is asked for by its id: null stands for no empty value there.
+	if raw.Kind() == 'n' && key.field.Type != Terms {
 		return operand{value: key.emptyValue()}, true, nil
 	}
 
@@ -311,7 +326,7 @@ func (k whereKey) read(raw jsontext.Value) (operand, error) {
 		return readNumber(raw, k.field.Type)
 	case Date, Moment:
 		return readTime(raw, k.field.Type)
-	case Relation:
+	case Relation, Terms:
 		id, err := targetID(raw)
 
 		return operand{value: id}, err

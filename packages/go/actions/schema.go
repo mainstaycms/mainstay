@@ -171,12 +171,12 @@ func tablesOf(declared content.Type) []table {
 }
 
 // columnKind is the field type whose column holds the field: a relation to one
-// entry of one type is an id, and any other a JSON text.
+// entry of one type is an id, and any other, or a terms field, a JSON text.
 func columnKind(field content.Field) content.FieldType {
 	switch {
 	case field.IsSingleID():
 		return content.Integer
-	case field.Type == content.Relation:
+	case field.HoldsRefs():
 		return content.Textarea
 	}
 

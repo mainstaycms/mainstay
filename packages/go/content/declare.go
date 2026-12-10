@@ -24,7 +24,8 @@ type Options struct {
 // A pointer is optional. The Go type gives the field type: string is text,
 // int and int64 integer, float64 number, bool boolean, date.Date date,
 // time.Time moment, Ref a relation to one entry and []Ref one to a list, whose
-// to:"a,b" tag names the target types. The tag cms:"textarea" makes a string unbounded,
+// to:"a,b" tag names the target types, and []Ref tagged of:"a" holds the terms
+// of that taxonomy. The tag cms:"textarea" makes a string unbounded,
 // cms:"localized" keeps a value per locale, cms:"internal" shows it only to who
 // may edit the type, and options:"a,b" makes a string a select. The tags max:"8"
 // on text, min:"1" and max:"10" on a number, and default:"..." say what a create
@@ -33,6 +34,13 @@ type Options struct {
 // It panics on a declaration no app could store, as the program is wrong.
 func MustDeclare[T any](options Options) Type {
 	return mustDeclare[T](options, "")
+}
+
+// MustDeclareTaxonomy reads a taxonomy, an entry type whose entries are terms,
+// off a struct as MustDeclare does. A field of another type holds its terms with
+// []Ref and of:"<handle>".
+func MustDeclareTaxonomy[T any](options Options) Type {
+	return mustDeclare[T](options, Taxonomy)
 }
 
 // MustDeclareGlobal reads a global, a type with one record, off a struct as
@@ -81,6 +89,12 @@ func declaredField(structure string, source reflect.StructField) Field {
 	field.Type = fieldTypeOf(where, valueType)
 	if to, relates := source.Tag.Lookup("to"); relates {
 		field.To = strings.Split(to, ",")
+	}
+	if of, holdsTerms := source.Tag.Lookup("of"); holdsTerms {
+		if field.Type != Relation || !field.Many {
+			panic(where + " holds terms, so it must be a []content.Ref")
+		}
+		field.Type, field.Of, field.Many = Terms, of, false
 	}
 
 	if tag := source.Tag.Get("cms"); tag != "" {

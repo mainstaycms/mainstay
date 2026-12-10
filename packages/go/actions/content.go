@@ -316,7 +316,7 @@ func FindEntry(ctx context.Context, declared content.Type, locale string, id int
 // conditions, in its order, and how many meet them, both of those written in the
 // locale.
 func EntriesPage(ctx context.Context, declared content.Type, locale string, listing content.Listing) ([]content.Entry, int, error) {
-	matching := filtered(entriesOf(declared, locale), listing.Where)
+	matching := filtered(ctx, entriesOf(declared, locale), listing.Where)
 	total, err := matching.Count(ctx)
 	if err != nil {
 		return nil, 0, err
@@ -331,7 +331,7 @@ func EntriesPage(ctx context.Context, declared content.Type, locale string, list
 	return entries, total, err
 }
 
-func filtered(query *db.Query, conditions []content.Condition) *db.Query {
+func filtered(ctx context.Context, query *db.Query, conditions []content.Condition) *db.Query {
 	for _, condition := range conditions {
 		column := condition.Table + "." + condition.Column
 		switch condition.Operator {
@@ -343,6 +343,8 @@ func filtered(query *db.Query, conditions []content.Condition) *db.Query {
 			query = query.WhereNotIn(column, condition.Values)
 		case content.In:
 			query = whereIn(query, column, condition)
+		case content.Holds:
+			query = whereHoldsTerm(ctx, query, column, condition)
 		default:
 			query = query.Where(column, string(condition.Operator), condition.Values[0])
 		}

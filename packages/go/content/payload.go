@@ -17,7 +17,7 @@ type Payload map[string]any
 
 // PayloadOf builds the served form of an entry or a global read in a locale: its
 // envelope, then every field of the type, null where nothing is stored. A
-// relation embeds the targets in embedded, which may be nil.
+// relation or terms field embeds the targets in embedded, which may be nil.
 func (t Type) PayloadOf(locale string, entry Entry, embedded map[Ref]Payload) Payload {
 	payload := Payload{
 		"id":        entry.ID,
@@ -36,7 +36,7 @@ func (t Type) PayloadOf(locale string, entry Entry, embedded map[Ref]Payload) Pa
 		if moment, isMoment := value.(time.Time); isMoment {
 			value = formatMoment(moment)
 		}
-		if field.Type == Relation {
+		if field.HoldsRefs() {
 			value = field.served(value, embedded)
 		}
 		payload[field.Name] = value

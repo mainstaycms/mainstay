@@ -28,6 +28,11 @@ var Types = content.NewTypes(
 	content.MustDeclare[Story](content.Options{Plural: "stories", Public: true}),
 	content.MustDeclare[Link](content.Options{Plural: "links", Public: true}),
 	content.MustDeclareGlobal[Board](content.Options{Public: true}),
+	content.MustDeclareTaxonomy[Tag](content.Options{Plural: "tags", Public: true}),
+	content.MustDeclareTaxonomy[Topic](content.Options{Plural: "topics"}),
+	content.MustDeclareTaxonomy[Label](content.Options{Plural: "labels", Public: true}),
+	content.MustDeclare[Guide](content.Options{Plural: "guides", Public: true}),
+	content.MustDeclare[Card](content.Options{Plural: "cards", Public: true}),
 )
 
 type Article struct {
@@ -141,4 +146,24 @@ type Link struct {
 type Board struct {
 	Lead  *content.Ref  `json:"lead" to:"sample" cms:"localized"`
 	Picks []content.Ref `json:"picks" to:"sample,scrap"`
+}
+
+type Tag struct {
+	Slug *string `json:"slug" cms:"localized"`
+	Note *string `json:"note" cms:"internal"`
+}
+
+type Topic struct{}
+
+// Label and Card are written by the contract suite: the seed leaves them empty.
+type Label struct{}
+
+type Guide struct {
+	Tags   *[]content.Ref `json:"tags" of:"tag"`
+	Topics *[]content.Ref `json:"topics" of:"topic"`
+}
+
+type Card struct {
+	Tags   *[]content.Ref `json:"tags" of:"tag"`
+	Labels []content.Ref  `json:"labels" of:"label"`
 }

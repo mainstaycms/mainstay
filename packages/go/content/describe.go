@@ -30,8 +30,8 @@ func (t Type) Describe() Description {
 	}
 
 	shape := "entry"
-	if t.IsGlobal() {
-		shape = string(Global)
+	if t.Shape != "" {
+		shape = string(t.Shape)
 	}
 
 	return Description{
@@ -44,7 +44,7 @@ func (t Type) Describe() Description {
 }
 
 func (f Field) jsonSchema() map[string]any {
-	if f.Type == Relation {
+	if f.HoldsRefs() {
 		return f.relationSchema()
 	}
 	schema := map[string]any{}

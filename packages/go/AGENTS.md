@@ -6,10 +6,11 @@ This is Mainstay's Go app: a headless content API on Laravel for Go. Its admin i
 
 - `bootstrap/app.go` — Application options (`bootstrap.Options()`): API routes and prefix, database drivers, commands, services.
 - `content/` — The content model (type declaration, validation, listing, filtering, sort, creation, updates, payloads); no I/O. A create, an update and a global's write read their body and values through the same `readRequest` and `Field.created`.
-- `site/` — This site's content types, as Go structs: entry types with `content.MustDeclare`, globals (one record each, such as a footer) with `content.MustDeclareGlobal`, in one list and one handle namespace. A real site replaces them.
-- `access/` — Who may read, create, update and delete what (by an entry's owner), who may write a global, how deep a caller may read, and what a token may hold; the only place that decides it, no I/O.
+- `site/` — This site's content types, as Go structs: entry types with `content.MustDeclare`, taxonomies with `content.MustDeclareTaxonomy`, globals (one record each, such as a footer) with `content.MustDeclareGlobal`, in one list and one handle namespace. A real site replaces them.
+- `access/` — Who may read, create, update and delete what (by an entry's owner), who may write a global or a term, how deep a caller may read, and what a token may hold; the only place that decides it, no I/O.
 - `actions/` — Content and token reads and writes, and the schema sync. Every read of entries skips the trashed; a write takes the entry's row first and writes only the columns it names. A global's write (`globals.go`) takes its one record's row first in the same way.
 - Relations: `content/relation.go` is their pure half (reading references, columns, payloads), `actions/relations.go` follows them to a depth and checks a write's targets. A payload is built through `handlers.Payloads`, so every answer applies the same reader's view; nothing queries per reference or per entry.
+- Taxonomies: a term is an entry of a `Taxonomy` type, so it takes the entry routes and actions; only `access` treats it apart (`manage`). A terms field (`content.Terms`) is a list relation: ask `Field.HoldsRefs`, `Targets` and `IsList`, never the type, so both stay one path. Its only own query is `where` (`whereHoldsTerm`), written per database.
 - `routes/` — API route definitions (`api.go`).
 - `handlers/` — Request handler packages organized by resource.
 - `services/` — Application services built in `services.New` and accessed via `services.From(ctx)`.
