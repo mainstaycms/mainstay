@@ -5,10 +5,12 @@
 use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Mainstay\Auth\Role;
 use Mainstay\Auth\Token;
 use Mainstay\Auth\Tokens;
 use Mainstay\Auth\User;
+use Mainstay\Fields\Relation;
 use Mainstay\Mainstay;
 
 $app = require __DIR__.'/bootstrap.php';
@@ -31,12 +33,22 @@ foreach ($seed['entries'] as $handle => $entries) {
     $type = $mainstay->registered()[$handle];
     $written = [];
 
+    /* A relation names fixture ids, which are not the ids a create hands out, and may name an entry
+       not loaded yet: it is left out of the create and stored with the fixture's ids below. */
+    $relations = array_filter($mainstay->fields($type), fn ($field) => $field instanceof Relation);
+
+    foreach ($relations as $name => $field) {
+        if ($field->localized) {
+            throw new RuntimeException("The seed loader stores shared relations only, and {$handle}.{$name} is localized.");
+        }
+    }
+
     foreach ($entries as $entry) {
         $id = null;
 
         foreach ($entry['translations'] as $locale => $values) {
             if ($id === null) {
-                $id = $mainstay->create($type, $entry['fields'] + $values, locale: $locale, overrideAccess: true)->id;
+                $id = $mainstay->create($type, array_diff_key($entry['fields'] + $values, $relations), locale: $locale, overrideAccess: true)->id;
             } else {
                 $mainstay->update($type, $id, $values, locale: $locale, overrideAccess: true);
             }
@@ -51,6 +63,10 @@ foreach ($seed['entries'] as $handle => $entries) {
         'id' => $written[$row['id']]['id'],
         'created_at' => $stamp($written[$row['id']]['createdAt']),
         'updated_at' => $stamp($written[$row['id']]['updatedAt']),
+        ...array_combine(
+            array_map(Str::snake(...), array_keys($relations)),
+            array_map(fn (string $name) => $relations[$name]->encode($relations[$name]->serialize($written[$row['id']]['fields'][$name] ?? null)), array_keys($relations)),
+        ),
     ] + $row, $rows($handle));
     $translations = array_map(
         fn (array $row) => ['parent_id' => $written[$row['parent_id']]['id']] + array_diff_key($row, ['id' => 0]),

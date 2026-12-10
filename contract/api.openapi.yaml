@@ -67,13 +67,14 @@ paths:
           in: query
           description: >
             A JSON object of conditions by key (a field the caller may see, id, createdAt, updatedAt), all of
-            which must hold, for example {"status":"live","views":{">":10,"<":40}}. A bare value means =;
+            which must hold (a relation is a key only where it holds one entry of one type, compared by the
+            target's id with =, !=, in and not_in; content-model.md, "Relations"), for example {"status":"live","views":{">":10,"<":40}}. A bare value means =;
             the operators are =, !=, <, <=, >, >=, in and not_in (the last two take an array). Absent or
             empty is no condition. Malformed JSON, a non-object, an unknown or hidden key, an unknown
             operator, a list where one value belongs and null with an ordering operator are a 422. Null,
             date and moment rules: content-model.md, "Where".
           schema: { type: string }
-        - { name: sort, in: query, schema: { type: string } }
+        - { name: sort, in: query, description: "Comma-separated keys, - for descending; a relation field is no key (422).", schema: { type: string } }
         - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
         - { name: perPage, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 15 } }
         - { $ref: "#/components/parameters/Locale" }
@@ -91,7 +92,9 @@ paths:
         stripped of whitespace and NUL at both ends and an empty one is null. A field left out takes its
         declared default, false for a required boolean, or null where optional; a required field with
         neither is a 422. Values have the field's JSON type and meet its max, min, max length and
-        options. Nobody is a 401; a token needs edit and publish of the type (edit_<plural> or
+        options. A relation takes references (an id, or {type, id} where the field names several types;
+        a list of them where it holds many, each once) to targets of its types that are not trashed;
+        it is answered at depth 1 ("Relations"). Nobody is a 401; a token needs edit and publish of the type (edit_<plural> or
         edit_entries, publish_<plural> or publish_entries), or 403. Checked in this order: a token
         that is not stored (401), the type (404), the caller (401, 403), the body's size (413), then
         the content type, body, locale, keys and values (422). A refused create writes nothing. See content-model.md, "Create".
@@ -303,7 +306,17 @@ components:
         is no fallback: what is not written in the locale is left out of a listing and its total, and
         is a 404 on its own. See content-model.md, "Locales".
       schema: { type: string }
-    Depth: { name: depth, in: query, schema: { type: integer } }
+    Depth:
+      name: depth
+      in: query
+      description: >
+        How many levels of relations the read follows. Absent or empty is 1; at most 1 for nobody and 3
+        for a token; below 0, deeper, or not a whole number is a 422. At depth 0 a relation reads as its
+        references: the target's id where the field has one target type, {type, id} where it has
+        several, a list of them where it holds many. Deeper, each target that is not trashed, is written
+        in the locale read and may be read by the caller is embedded as its own payload read one level
+        less deep; every other stays a reference. See content-model.md, "Relations".
+      schema: { type: integer, minimum: 0, maximum: 3, default: 1 }
   requestBodies:
     Write:
       content:

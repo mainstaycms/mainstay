@@ -7,7 +7,7 @@ every app passes the same black-box suite over HTTP.
   package. PHP is the reference until the suite is complete, then the suite is.
 - `content-model.md`: the content model so far (entries with scalar fields, locales, tokens and
   who may read what, `where` filtering, creating, updating, translating and trashing entries and who
-  may, reading and writing globals), with the PHP source of each
+  may, reading and writing globals, relation fields and `depth`), with the PHP source of each
   rule and the PHP behaviour not copied.
 - `fixtures/seed.json`: the types, entries, roles, accounts and tokens every app serves for the suite.
 - `suite/`: the black-box suite (vitest, TypeScript, no dependency beyond the repo's vitest).
@@ -27,13 +27,13 @@ MAINSTAY_BASE_URL=http://127.0.0.1:8080/api/mainstay pnpm exec vitest run --conf
 `MAINSTAY_BASE_URL` is the API root, prefix included, with no trailing slash needed. The suite has
 its own config and is not picked up by `pnpm test`.
 
-The suite **writes entries**: it creates them in `sample` and `scrap`, and updates, translates and
+The suite **writes entries**: it creates them in `sample`, `scrap` and `link`, and updates, translates and
 trashes only the ones it created, so what it reads of the other types is the seed's. Its files run one
 after another, since more than one writes and counts what is there. Load the seed with the app's own seed command
 before each run, as CI does. The suite does not assume the two types empty, but it also **writes the
 globals** `banner` and `vault`, which the seed leaves unwritten and the first tests of `globals.test.ts`
-need unwritten. A global cannot be taken back to unwritten, so a second run without reseeding fails
-those tests alone.
+need unwritten, and the global `board`, likewise. A global cannot be taken back to unwritten, so a
+second run without reseeding fails those tests alone.
 
 `MAINSTAY_IGNORE_KEYS` (comma-separated, default none) names keys the suite strips from payloads
 and type descriptions before comparing. The PHP reference sets `content`.
@@ -65,7 +65,7 @@ The database is SQLite in `contract/php/database.sqlite`. For a server, give bot
 ## What each app provides
 
 - Serve the API of `content-model.md` under a prefix, to nobody and to bearer tokens: reading,
-  creating, updating and trashing entries, and reading and writing globals.
+  creating, updating and trashing entries, reading and writing globals, and relations read to a `depth`.
 - Provide `mainstay:token` as `content-model.md` says.
 - Declare the types of `fixtures/seed.json` in its own code, and create their tables with its
   `mainstay:sync`.
@@ -77,10 +77,13 @@ The database is SQLite in `contract/php/database.sqlite`. For a server, give bot
   `fields` (the shared fields) and `translations` (by locale, the localized fields). A field may
   declare `max` (text), `min` and `max` (integer, number) and `default`, which a create holds it to
   ("Declaring a type", "Create"), and a localized field's `default` holds in a translation an update
-  adds ("Update"). `sample` and `scrap` have no entries, and the globals `banner` and `vault` are not written: the
+  adds ("Update"). A field of `type: "relation"` declares `to` (target handles) and `many`, and a seeded
+  entry's relation holds references by fixture id, which the seed command stores after loading every
+  entry ("Relations", "The fixture relations"). `sample`, `scrap` and `link` have no entries, and the
+  globals `banner`, `vault` and `board` are not written: the
   suite writes to them, and there is no way to seed a global. An entry is
   written in exactly the locales `translations` names. `title` is implicit on an entry type, localized and in every
-  translation; a field absent where it belongs is null. Ids and stamps are stored as given, not
+  translation; a field absent where it belongs is null (a relation list `[]`). Ids and stamps are stored as given, not
   generated.
 - Access in the file: `roles` (`name`, `capabilities`; `administrator` and `editor` are PHP's own,
   repeated there), `users` (`email`, `name`, `role` by name, `grants`, `denials`; no password, since

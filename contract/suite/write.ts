@@ -3,8 +3,9 @@ import { bearer, get, post, type Answer } from './client.ts'
 import { expectJson } from './expect.ts'
 import { locales, secretOf, withoutIgnoredKeys, type Payload } from './seed.ts'
 
-/* What the files that write share. Every write goes to `sample` or `scrap`, which nothing reads
-   against the seed. Test files run one after another (vitest.config.ts), so what one file counts
+/* What the files that write share. Writes go to `sample`, `scrap` and `link` and to the globals
+   `banner`, `vault` and `board`, none of which the seed fills, so nothing reads them against it. Test
+   files run one after another (vitest.config.ts), so what one file counts
    before and after a request is that request's alone. */
 
 export const as = (key: string) => bearer(secretOf(key))

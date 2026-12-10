@@ -1,6 +1,6 @@
 import { expect } from 'vitest'
 import { get, type Answer } from './client.ts'
-import { defaultLocale, pageOf, payloadOf, sortedEntries, withoutIgnoredKeys, type Payload, type SeedEntry } from './seed.ts'
+import { DEFAULT_DEPTH, defaultLocale, pageOf, payloadOf, sortedEntries, withoutIgnoredKeys, type Payload, type Reader, type SeedEntry } from './seed.ts'
 
 export const DEFAULT_PER_PAGE = 15
 export const MOST_PER_PAGE = 100
@@ -20,11 +20,11 @@ export const expectRefusal = (answer: Answer, status: number, { messageIsWorded 
 }
 
 /* `matches` stands for a `where`: the entries it keeps, from the seed. */
-export const expectedPage = (handle: string, { sort = [] as string[], page = 1, perPage = DEFAULT_PER_PAGE, titleOrder = undefined as string[] | undefined, locale = defaultLocale, internal = false, matches = (_entry: SeedEntry) => true } = {}) => {
+export const expectedPage = (handle: string, { sort = [] as string[], page = 1, perPage = DEFAULT_PER_PAGE, titleOrder = undefined as string[] | undefined, locale = defaultLocale, internal = false as boolean | Reader, depth = DEFAULT_DEPTH, matches = (_entry: SeedEntry) => true } = {}) => {
   const listed = sortedEntries(handle, sort, titleOrder, locale).filter(matches)
   const total = listed.length
   return {
-    data: pageOf(listed, page, perPage).map((entry) => payloadOf(handle, entry, locale, internal)),
+    data: pageOf(listed, page, perPage).map((entry) => payloadOf(handle, entry, locale, internal, depth)),
     meta: { page, perPage, total, lastPage: Math.max(1, Math.ceil(total / perPage)) },
   }
 }

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 
-export type FieldType = 'text' | 'textarea' | 'integer' | 'number' | 'boolean' | 'date' | 'moment' | 'select'
+export type FieldType = 'text' | 'textarea' | 'integer' | 'number' | 'boolean' | 'date' | 'moment' | 'select' | 'relation'
 
 export interface FieldDeclaration {
   name: string
@@ -12,6 +12,9 @@ export interface FieldDeclaration {
   min?: number
   max?: number
   default?: string | number | boolean
+  /* A relation's target types, and whether it holds a list of them rather than one. */
+  to?: string[]
+  many?: boolean
 }
 
 /* A type is an entry type unless it says it is a global, which has no plural: its capabilities are named by its handle. */
@@ -24,7 +27,11 @@ export interface TypeDeclaration {
   fields: FieldDeclaration[]
 }
 
-type Values = Record<string, string | number | boolean>
+/* A relation to one type holds the target's id; to several, its type and id. */
+export interface Reference { type: string; id: number }
+type Target = number | Reference
+type Value = string | number | boolean | Target | Target[]
+type Values = Record<string, Value>
 
 /* An entry as one locale reads it: the shared fields and that locale's, together. */
 export interface SeedEntry {
@@ -54,7 +61,7 @@ export const publicTypes = types.filter((type) => type.public)
 export const isGlobal = (type: TypeDeclaration): boolean => type.shape === 'global'
 
 /* The entry types the suite creates entries in. They grow with every run, so nothing reads them against the seed. */
-export const writtenHandles = ['sample', 'scrap']
+export const writtenHandles = ['sample', 'scrap', 'link']
 export const readTypes = types.filter((type) => !isGlobal(type) && !writtenHandles.includes(type.handle))
 
 export const secretOf = (key: string): string => {
@@ -91,8 +98,43 @@ export const withoutIgnoredKeys = <T extends Json>(value: T): T => {
   return Object.fromEntries(kept.map(([key, item]) => [key, withoutIgnoredKeys(item)])) as T
 }
 
-export const payloadOf = (handle: string, entry: SeedEntry, locale = defaultLocale, internal = false): Payload => {
-  const fields = Object.fromEntries(fieldsOf(typeNamed(handle), internal).map(({ name }) => [name, entry.fields[name] ?? null]))
+/* Who reads: the types it may read and the types whose internal fields it sees. */
+export interface Reader {
+  reads: (handle: string) => boolean
+  sees: (handle: string) => boolean
+}
+
+export const nobody: Reader = { reads: (handle) => typeNamed(handle).public, sees: () => false }
+export const tokenSeeing = (handles: string[]): Reader => ({ reads: () => true, sees: (handle) => handles.includes(handle) })
+
+/* `true` is a token that sees the type read's internal fields and no other's; `false` is nobody. */
+const readerOf = (handle: string, internal: boolean | Reader): Reader =>
+  typeof internal === 'boolean' ? (internal ? tokenSeeing([handle]) : nobody) : internal
+
+/* How far a read follows relations when it names no depth. */
+export const DEFAULT_DEPTH = 1
+
+export const targetOf = (field: FieldDeclaration, item: Target): { handle: string; id: number } =>
+  typeof item === 'number' ? { handle: field.to![0]!, id: item } : { handle: item.type, id: item.id }
+
+/* A target is embedded while depth is left and the reader may read it in the locale read; otherwise it
+   stays the reference it is stored as. */
+const relationPayload = (field: FieldDeclaration, value: Value | undefined, locale: string, reader: Reader, depth: number): Json => {
+  const one = (item: Target): Json => {
+    const { handle, id } = targetOf(field, item)
+    const target = depth > 0 && reader.reads(handle) ? entriesOf(handle, locale).find((entry) => entry.id === id) : undefined
+    return target ? payloadOf(handle, target, locale, reader, depth - 1) : item as Json
+  }
+  if (field.many) return ((value ?? []) as Target[]).map(one)
+  return value === undefined ? null : one(value as Target)
+}
+
+export const payloadOf = (handle: string, entry: SeedEntry, locale = defaultLocale, internal: boolean | Reader = false, depth = DEFAULT_DEPTH): Payload => {
+  const reader = readerOf(handle, internal)
+  const fields = Object.fromEntries(fieldsOf(typeNamed(handle), reader.sees(handle)).map((field) => [
+    field.name,
+    field.type === 'relation' ? relationPayload(field, entry.fields[field.name], locale, reader, depth) : (entry.fields[field.name] ?? null) as Json,
+  ]))
   return { id: entry.id, type: handle, locale, uri: null, createdAt: entry.createdAt, updatedAt: entry.updatedAt, ...fields }
 }
 
@@ -102,8 +144,18 @@ const TEXT_MAX_LENGTH = 255
 
 const boundsOf = (min?: number, max?: number): Payload => ({ ...(min === undefined ? {} : { minimum: min }), ...(max === undefined ? {} : { maximum: max }) })
 
-const jsonSchemaOf = ({ type, required, options, min, max }: FieldDeclaration): Payload => {
-  const schemas: Record<FieldType, Payload> = {
+/* A relation to one entry admits null even where it is required, as PHP's schema says. */
+const relationSchemaOf = ({ to, many }: FieldDeclaration): Payload => {
+  const one: Payload = to!.length > 1
+    ? { type: 'object', properties: { type: { enum: to! }, id: { type: 'integer' } }, required: ['type', 'id'], additionalProperties: false }
+    : { type: 'integer' }
+  return many ? { type: 'array', items: one } : { ...one, type: [one.type as string, 'null'] }
+}
+
+const jsonSchemaOf = (field: FieldDeclaration): Payload => {
+  const { type, required, options, min, max } = field
+  if (type === 'relation') return relationSchemaOf(field)
+  const schemas: Record<Exclude<FieldType, 'relation'>, Payload> = {
     text: { type: 'string', maxLength: max ?? TEXT_MAX_LENGTH },
     textarea: { type: 'string' },
     integer: { type: 'integer', ...boundsOf(min, max) },
@@ -159,7 +211,7 @@ const compareValues = (left: SortValue, right: SortValue): number => {
 const sortValue = (entry: SeedEntry, key: string, titleOrder?: string[]): SortValue | null => {
   if (key === 'id') return entry.id
   if (key === 'createdAt' || key === 'updatedAt') return entry[key]
-  if (key !== 'title') return entry.fields[key] ?? null
+  if (key !== 'title') return (entry.fields[key] ?? null) as SortValue | null
   if (!titleOrder) throw new Error('a sort by title needs the order the database under test gives titles')
   return titleOrder.indexOf(entry.fields.title as string)
 }

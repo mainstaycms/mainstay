@@ -12,6 +12,7 @@ use Mainstay\Fields\Boolean;
 use Mainstay\Fields\Date;
 use Mainstay\Fields\Internal;
 use Mainstay\Fields\Number;
+use Mainstay\Fields\Relation;
 use Mainstay\Fields\Select;
 use Mainstay\Fields\Text;
 use Mainstay\Fields\Textarea;
@@ -211,4 +212,70 @@ class Vault extends GlobalSet
 
     #[Internal, Text]
     public ?string $secret;
+}
+
+/* Relations, slice 8: `story` points at a public and a private type and at itself, and is only read. */
+#[PublicRead]
+class Person extends Entry
+{
+    #[Textarea(localized: true)]
+    public ?string $bio;
+
+    #[Internal, Number]
+    public int $rate;
+
+    #[Relation(to: Person::class)]
+    public ?Person $mentor;
+}
+
+class Dossier extends Entry
+{
+    #[Text(required: true)]
+    public string $code;
+
+    #[Internal, Text]
+    public ?string $secret;
+}
+
+#[PublicRead]
+class Story extends Entry
+{
+    #[Relation(to: Person::class)]
+    public ?Person $author;
+
+    #[Relation(to: Person::class)]
+    public array $editors;
+
+    #[Relation(to: Dossier::class)]
+    public ?Dossier $file;
+
+    #[Relation(to: [Person::class, Story::class])]
+    public array $refs;
+}
+
+/* The suite writes relations here, to entries it creates in `sample` and `scrap`. */
+#[PublicRead]
+class Link extends Entry
+{
+    #[Relation(required: true, to: Sample::class)]
+    public ?Sample $lead;
+
+    #[Relation(to: [Sample::class, Scrap::class])]
+    public Sample|Scrap|null $either;
+
+    #[Relation(to: Sample::class)]
+    public array $many;
+
+    #[Relation(to: [Sample::class, Scrap::class])]
+    public array $mixed;
+}
+
+#[PublicRead]
+class Board extends GlobalSet
+{
+    #[Relation(localized: true, to: Sample::class)]
+    public ?Sample $lead;
+
+    #[Relation(required: true, to: [Sample::class, Scrap::class])]
+    public array $picks;
 }

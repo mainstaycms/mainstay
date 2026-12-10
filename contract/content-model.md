@@ -1,15 +1,15 @@
-# Content model, slices 1, 2b, 3, 4, 5, 6 and 7
+# Content model, slices 1, 2b, 3, 4, 5, 6, 7 and 8
 
 The language-neutral model of what every Mainstay app serves: entries with
 scalar fields only (slice 1), in more than one content locale (slice 2b, "Locales"), to nobody or to
 an API token (slice 3, "Access"), filtered by `where` (slice 4, "Where"), created over the API
-(slice 5, "Create"), updated, translated and trashed over it (slice 6, "Update", "Delete"), and
-globals, read and written (slice 7, "Globals"). Read
+(slice 5, "Create"), updated, translated and trashed over it (slice 6, "Update", "Delete"),
+globals, read and written (slice 7, "Globals"), and relation fields between entries, read to a
+`depth` (slice 8, "Relations"). Read
 off the PHP package (`packages/cms/src`); citations are `file:line` there.
 Out of scope and so unspecified: restoring and deleting for good, revisions, login, admin screens,
-drafts, relations, media, blocks, rich text, taxonomies, paths, `depth`, `/schema`, `/path`,
-MCP. An app may ignore a query parameter it does not know
-(`depth`); the suite never sends one.
+drafts, media, blocks, rich text, taxonomies, paths, `/schema`, `/path`,
+MCP. An app may ignore a query parameter it does not know; the suite sends none.
 
 ## Routes
 
@@ -85,13 +85,17 @@ the listed names, so a type moves between apps.
 | `date` | `YYYY-MM-DD` | `{"type":"string","format":"date"}` | `Date.php` |
 | `moment` | RFC 3339 UTC, `YYYY-MM-DDTHH:MM:SSZ` | `{"type":"string","format":"date-time"}` | `Date.php:174-177` |
 | `select` | one of the field's `options`, a string | `{"type":"string","enum":[...options]}` | `Select.php` |
+| `relation` | a reference or an embedded payload, one or a list; see "Relations" | see "Relations", "Declaring a relation" | `Relation.php` |
 
 Why this set: each is a single column holding a JSON scalar, needs nothing else to read (no
 rows of its own, no loaded neighbour, no stored tree), and orders totally, so every one can be
 sorted on. `Number` is two types here because PHP picks integer or float from the property's
 PHP type (`Number.php:77-83`), which a declaration in another language needs said outright.
-`select` is included because a closed list of strings is as scalar as text. Left out: `richText`, `content` (documents), `image` (a media
-row), `relation`, `terms` (rows of their own), `blocks` (a stored tree). PHP's JSON-kept fields
+`select` is included because a closed list of strings is as scalar as text. `relation` (slice 8)
+is the one exception: it points at other entries, which a read loads, and its lists and references to
+several types are kept as JSON, so it sorts on nothing and only a relation to one entry of one type is
+filtered on ("Relations"). Left out: `richText`, `content` (documents), `image` (a media
+row), `terms` (rows of their own), `blocks` (a stored tree). PHP's JSON-kept fields
 cannot be sorted either way (`ContentStore.php:1946-1948`).
 
 How long a textarea a create takes is under "Create". PHP's own column is a `TEXT`, at most 65535 bytes
@@ -226,7 +230,8 @@ is views descending then title ascending. Multi-key is supported and compared le
 - Text (`title`, `text`, `textarea`, `select`) is ordered by the database's collation, see below.
 - Refused with 422: a key that is not one of the above or that is an internal field the caller may
   not see ("Access"), in any case (`Title`), a key of another
-  type, `uri`, `type`, `locale`, a lone `-` (`ContentStore.php:1936-1938`), and a key named twice in
+  type, `uri`, `type`, `locale`, a lone `-` (`ContentStore.php:1936-1938`), a relation field
+  ("Relations", "Where and sort"), and a key named twice in
   any direction (`title,-title`) (`ContentStore.php:1691-1695`).
 
 ### Text order is the database's
@@ -268,7 +273,8 @@ unspecified. Each member names a key and its condition; an entry is
 listed only if it meets **every** condition of **every** key (AND). There is no OR across keys.
 
 **Keys** are what `sort` takes, without `-`: a field the caller may see (`title` included), `id`,
-`createdAt`, `updatedAt`, spelled exactly (`ContentStore.php:1926-1951`). Anything else is a 422: a
+`createdAt`, `updatedAt`, spelled exactly (`ContentStore.php:1926-1951`), and a relation to one entry
+of one type, which `sort` does not take, as "Relations", "Where and sort" says. Anything else is a 422: a
 name no field has, another case (`Title`), snake case (`published_at`), another type's field,
 `type`, `locale`, `uri`, `content`, and an internal field the caller may not see ("Access").
 
@@ -614,6 +620,7 @@ the field is a 422:
 | `date` | `YYYY-MM-DD` or an RFC 3339 date-time, as under "Where", "Dates and moments": a real calendar day; a date-time is the date it is written with, its time and offset dropped |
 | `moment` | the same two forms: a date-time is the instant it names, stored in UTC to the second, a fraction cut off (`08:30:00.999Z` is `08:30:00Z`); `YYYY-MM-DD` is midnight UTC that day. The last moment is `9999-12-31T23:59:59Z`, judged once the offset is applied and the fraction cut: `9999-12-31T23:59:59.9Z` is that moment, not past it, and a later instant is a 422. See "The ends of time" below |
 | `select` | one of `options`, exactly (`S` is not `s`) |
+| `relation` | references to targets that are there, as "Relations", "Writing a relation" says, which also gives what left out, `null` and blank hold |
 
 **The ends of time.** What an instant after `9999-12-30T22:00:00Z`, up to and including
 `9999-12-31T23:59:59Z`, is answered is unspecified, but never a 500: PHP and Go store it, while the
@@ -662,8 +669,8 @@ except that an unknown key is reported instead of value faults.
 
 ### The fixture types written to
 
-The suite writes only to `sample` (public) and `scrap` (private) of `fixtures/seed.json`, which hold no
-entries in the seed, and updates and trashes only entries it created there. It never reads them against
+The suite writes only to `sample` (public) and `scrap` (private) of `fixtures/seed.json`, and to `link`
+("Relations", "The fixture relations"), which hold no entries in the seed, and updates and trashes only entries it created there. It never reads them against
 the seed, so what it reads of the other types stays the seed's whatever ran before, and it never
 assumes them empty, so it can run twice. Before a run the app's seed command loads the seed afresh,
 which empties them. `sample` declares one field of each kind with every constraint above, and a
@@ -677,7 +684,7 @@ and "Who may delete".
 
 ### Left to later slices
 
-Drafts, and so a writer who may edit and not publish; relations, taxonomies, rich text
+Drafts, and so a writer who may edit and not publish; taxonomies, rich text
 (`content`), media and blocks; paths, `template` and a routed type's `uri`; giving an entry to another
 owner; PHP's `published_by` and revisions. None of them is specified for a create either.
 
@@ -729,7 +736,7 @@ stripped, a 422. A `data` or `locale` in the query string of an update is unspec
 | a value | checked as a create checks it | checked as a create checks it |
 
 A `default` never replaces a stored value; it applies only to a localized field of a translation being
-added. A value is judged by every rule of "Create", "Each field" and the table under it: the field's
+added. A relation the field already holds is not checked again ("Relations", "Writing a relation"). A value is judged by every rule of "Create", "Each field" and the table under it: the field's
 JSON type, `max`, `min`, the 32-bit range, dates and moments in two forms, options in exact case, no
 NUL. A value fault is the create's 422, `errors` keyed by exactly the fields at fault. `{"data":{}}`
 changes no field and is answered 200.
@@ -829,7 +836,8 @@ What every app guarantees, as PHP does (`ContentStore.php:243-278`, `1252-1274`,
   every locale; no listing holds it, `total` and `lastPage` do not count it and no `where` finds it; a
   second `DELETE` is a 404, and so is a `PATCH`, which adds no translation either. Its id is never given
   to another entry of the type. Restoring it and deleting it for good belong to a later slice; nothing in
-  this API shows a trashed entry. (PHP keeps the row and sets `deleted_at` and `updated_at`.)
+  this API shows a trashed entry. (PHP keeps the row and sets `deleted_at` and `updated_at`.) What
+  points at it is left as it is ("Relations", "Trashing a target").
 - A refused delete changes nothing.
 
 ### Who may delete
@@ -915,7 +923,7 @@ trimmed, absent or empty the default, anything that is no content locale a 422).
 - Order: a bearer token that is not stored, 401; a handle that is no global, 404 (to nobody too); a bad
   `locale`; nobody on a private global, 401; not written in the locale, 404. Where nobody sends a private
   global a bad `locale`, 401 or 422 is unspecified (PHP: 422).
-- `depth` is not specified; the suite sends none.
+- `depth` as on `/entries` ("Relations", "Reading: depth").
 
 ### Writing
 
@@ -1028,6 +1036,202 @@ seed loaded afresh before it runs** (every run reseeds). The role `banner_writer
 denied `publish_banner`, with `banner_locked` (`*`); and the admin's `admin_globals` (`edit_globals`,
 `publish_globals`) are there for "Who may write".
 
+## Relations
+
+A relation field points at other entries: a story's author, its editors, the pages a menu lists
+(`Fields/Relation.php`). What it points at is a **target**; the entry or global holding the field is
+the **referrer**. Each stores only the target's id, with no foreign key, so a target can be trashed
+while referrers keep pointing at it.
+
+### Declaring a relation
+
+A field of `type: "relation"` declares, beside `name`, `required` and optionally `localized` and
+`internal` as every field does ("Declaring a type"):
+
+- `to`: the target types, a non-empty list of entry type handles, each once, the declaring type
+  itself allowed. A global is never a target, of an entry or of a global; a global may hold relation
+  fields to entry types (`Relation.php:47-77`: PHP refuses a class that is not an entry).
+- `many`: `true` for a list of targets, `false` (the default) for one.
+
+A relation declares no `default`, `min` or `max`. Required means: one target, never null, for a
+relation to one; at least one target for a list (`Relation.php:110-125`). An optional relation to one
+is null where none is chosen; an optional list is `[]`, never null.
+
+A target's **reference** is how a write names it and how a read shows it when it does not embed it:
+
+- the target's `id`, a JSON integer, where `to` names one type;
+- `{"type": "<handle>", "id": <id>}` where `to` names several, since each type numbers its own entries.
+
+In the type description (`input`), the fragment is `{"type":"integer"}` for a reference to one type and
+`{"type":"object","properties":{"type":{"enum":[...to]},"id":{"type":"integer"}},"required":["type","id"],"additionalProperties":false}`
+to several (`Relation.php:255-266`). A list is `{"type":"array","items":<fragment>}`. A relation to one
+widens its fragment's `type` with `"null"` **whether or not it is required**: PHP's schema follows the
+property, which a relation to one must declare nullable (`Relation.php:96-105`, `Field.php:321-341`).
+That is kept so a description reads the same from every app.
+
+Relation fields are never sort keys: `sort` naming one is a 422 (see "Where and sort" below).
+
+### Reading: depth
+
+`GET /entries/{type}`, `GET /entries/{type}/{id}` and `GET /globals/{type}` take `?depth=`, how many
+levels of relations a read follows (`ApiController.php:53`, `59`, `84`, `Operations.php:186-197`).
+
+- Absent or empty: **1**. Otherwise a whole number, `-?[0-9]+`, or a 422 (`abc`, `1.5`, `1e1`,
+  `true`); `+1` and ` 1` are unspecified as for `page`. Below 0 is a 422
+  (`ContentStore.php:1425-1431`).
+- At most **1** for nobody and **3** for a token, any token; deeper is a 422
+  (`Operations.php:34-36`, `190-197`).
+- Which of a `depth` 422, a 401 or a 404 is answered where a request has two of them is unspecified
+  (PHP judges a bad number before everything, and a depth too deep before the 401 of a private type).
+- `GET /`, `/types` and `/types/{type}` ignore `depth`. A write's answer (create, update, global
+  `PUT`) is read at depth 1, as a read with no `depth` is (`ContentStore.php:1415-1423`); a `depth` sent
+  with a write is unspecified, and the suite sends none.
+
+At depth 0 every relation reads as its references. At depth `d` ≥ 1 each reference whose target the
+read **may embed** is replaced by the target's payload, as `GET /entries/{target}/{id}` with the same
+`locale` and depth `d - 1` answers the same reader; every other reference stays as it is. A list keeps
+the order written, embedded and bare references mixed. A target may embed when all of these hold
+(`ContentStore.php:1433-1514`, `Content/Entry.php:66-79`):
+
+- it is not trashed;
+- it is written in the locale read (there is no fallback, as for every read);
+- the reader may read its type: nobody a public type only, a token every type ("Access").
+
+So an embedded entry is in the locale read, carries `locale`, `uri` and its stamps as any payload does,
+and holds the internal fields of its own type only where the reader sees that type's ("What each caller
+reads"): `edit_samples` shows a link's embedded samples' internals, not the link's own type's. An
+internal relation field the reader may not see is absent, and nothing behind it is read.
+
+What a read shows does not tell why a reference stayed bare: a private target to nobody, a trashed one,
+one not written in the locale, one past the depth, and one that never existed all read as the same
+reference. An entry named twice, in two fields or a field and a nested one, is embedded wherever it is
+named, each copy whole. A cycle (an entry pointing at itself, two pointing at each other) is followed
+only as deep as asked, so it ends in a reference.
+
+A global's relation fields read exactly as an entry's, at the depth its `GET` asks for.
+
+### Writing a relation
+
+A create, an update and a global's `PUT` write a relation field under every rule of "Create", "The
+data" (keys, strings stripped at both ends and blank as null, nothing half-written), and these:
+
+| Given | Relation to one | List |
+| --- | --- | --- |
+| left out, on a create or a translation added | null; a 422 where required | `[]`; a 422 where required |
+| left out, on an update | kept | kept |
+| `null`, or a blank string | null; a 422 where required | `[]`; a 422 where required |
+| `[]` | a 422 | `[]`; a 422 where required |
+| a value | a reference, below | a JSON array of references, below |
+
+A **reference** given is:
+
+- to one type: a JSON number whose value as written is whole and at least 1, as an `integer` field's
+  is judged (`5`, `5.0` and `5e0` are 5; `0`, `-1`, `5.5` are 422s), up to `9223372036854775807`;
+- to several: a JSON object with exactly the members `type` and `id`, `type` a string naming one of
+  `to` exactly (stripped like every string; `Sample` is not `sample`), `id` as above. A missing member,
+  another member, or anything but an object is a 422.
+
+A value of another JSON type is a 422 whatever it holds: a string id (`"5"`), `true`, an object where
+an id goes, an id where an object goes, a list on a relation to one, an object or a number on a list,
+`null` inside a list. A list names each target **once**: the same type and id twice is a 422.
+
+Each target named must be **there**: an entry of the type named (for a reference to one type, of that
+type), not trashed, in any locale; one not written in the locale of the write is taken, and reads as a
+reference there. An id no entry of that type has, a trashed entry's, and a type the field does not name
+are 422s. A target the writer may not read would be refused as one that is not there (PHP: `present`,
+`ContentStore.php:2347-2357`); every token reads every type and nobody writes, so the API never reaches
+it. An entry may point at itself once it is there: a create naming the id it is about to be given names
+a target that is not there yet, a 422.
+
+On an update and a `PUT`, a reference the field **already holds** (the same type and id, in the
+locale written for a localized field) is not checked again: a list written back as a read handed it
+out keeps a target trashed since. Any reference the field does not hold must be there, a trashed
+target's in another field of the same entry included (`ContentStore.php:2236-2283`).
+
+**Errors.** A fault is the create's 422 with `errors` ("Create", "Errors"). Its keys are the field's
+name, or the name followed by `.` and a place inside the value (`many.2`, `either.id`); which place is
+named is not part of the contract, and the suite compares only the part before the first `.`. A target
+that is not there may be reported only once the request has no other value fault: an app may leave
+such a field out of `errors` while it reports a value of the wrong shape (PHP checks targets after every
+other rule has passed). The suite sends one kind of fault at a time.
+
+**The answer** is the payload at depth 1, as "Reading: depth" says; so a writer whose token does not see
+a target type's internal fields gets that target embedded without them.
+
+**Limits.** No app limits how many references a list holds; only the body's size does.
+
+### Where and sort
+
+`where` takes a relation to one entry of one type as a key (`ContentStore.php:1855-1864`,
+`1928-1952`). Its value is a target's id, a JSON number whose value is whole and at least 1, and the
+operators are `=`, `!=`, `in` and `not_in`, with `null` as for every field ("Where", "Null"): `{"author":3}`
+lists the entries whose author is entry 3, `{"file":null}` those with none. It compares the id stored,
+whatever became of the target: a trashed target's id still finds its referrers. An id written with a
+point or exponent (`3.0`) is unspecified (PHP: 422). A value of another JSON type is a 422 (PHP
+differs, see "PHP behaviour not copied"), as are `0`, a negative id, `true`, a list or an object where
+the id goes, and the ordering operators `<`, `<=`, `>`, `>=` (PHP compares ids; not tested).
+
+A list, or a relation to several types, is no `where` key: any condition on one is a 422 (PHP: kept as
+JSON, `ContentStore.php:1946-1950`). No relation field is a `sort` key: a 422 (PHP sorts a relation to
+one entry of one type by the id; not tested).
+
+### Trashing a target
+
+Trashing an entry ("Delete") changes nothing that points at it: no referrer is written, its
+`updatedAt` stays, its stored reference stays and reads at depth 0 as before. At any depth the
+reference stays bare, since a trashed target never embeds. `where` on the id still finds the referrer.
+An update of the referrer keeps the reference unless it gives the field anew; giving it back unchanged
+is allowed, naming the trashed target anywhere else is a 422 ("Writing a relation").
+
+### Writing while a target is trashed
+
+A write naming a target, racing a delete of that target, is answered as if it came before the delete
+(201 or 200, the reference stored) or after it (a 422 naming the field). The delete is answered 204
+either way. A reference stored so points at a trashed entry, which reads as any trashed target's does.
+Never a 500, on any database. (PHP checks the targets before its transaction and does not lock them,
+`ContentStore.php:2236-2283`.)
+
+### Cost
+
+PHP reads each level of a read's relations with one query per target type, however many references
+there are (`ContentStore.php:1433-1514`, `whereIntegerInRaw`). No app makes a query per reference or per
+entry: the queries a read makes are bounded by the depth and the number of target types, except that an
+app may split a long list of ids into queries of a fixed, large number of ids each (Rust: 10 000), and
+so add one query for each further such batch. The suite cannot see this; each app tests it in its own
+suite.
+The answer is bounded by `perPage` (100), the depth (1 or 3) and the length of a list; PHP bounds the
+last only by its body size, so a read at depth 3 of lists written long can be enormous. No app caps
+it (the owner's decision: as PHP).
+
+### The fixture relations
+
+`fixtures/seed.json` declares, after the earlier types:
+
+- `person` (public): a localized `bio`, an internal `rate` and `mentor`, a relation to one `person`.
+  Persons 1 and 2 are each other's mentor; person 3 is written in `en` only.
+- `dossier` (private): `code` and an internal `secret`. Dossier 2 is written in `en` only.
+- `story` (public, read only): `author` (one `person`), `editors` (a list of `person`), `file` (one
+  `dossier`) and `refs` (a list of `person` and `story`). Story 1 names person 1 as author and among
+  its editors (`[3, 1]`), dossier 1, and in `refs` story 2, person 2 and itself; story 2 names person 3
+  and dossier 2, which are not written in `nl`; story 3, `en` only, names nobody but person 3 in `refs`.
+- `link` (public), which the suite writes to as it does to `sample`: `lead` (one `sample`, required),
+  `either` (one `sample` or `scrap`), `many` (a list of `sample`) and `mixed` (a list of `sample` and
+  `scrap`). It has no entries in the seed.
+- `board` (public global): `lead` (one `sample`, localized) and `picks` (a list of `sample` and `scrap`,
+  required). Not written in the seed; the suite writes it once, so **its first tests need it unwritten**.
+- The token `admin_links` (`edit_links`, `edit_published_links`, `edit_others_links`, `publish_links`,
+  `delete_links`, `delete_others_links`) writes links without seeing `sample`'s internal fields.
+
+A seed's relation values are references as a read at depth 0 shows them, naming entries of the seed by
+their fixture ids. A seed command stores them as given, after loading every entry, since they may name
+entries loaded later or each other (PHP: `php/prepare.php` leaves them out of its creates and puts them
+in the rows it writes back). The loader takes shared relations only.
+
+### Left to later slices
+
+Relations inside blocks and rich text, terms (`Terms`), media, drafts holding relations, restoring a
+target or deleting it for good, and `/schema`'s payload description (`payloadSchema`).
+
 ## Refusals
 
 Every refusal is `{"message": "<text>"}` and nothing else, `Content-Type: application/json`
@@ -1061,6 +1265,8 @@ non-empty.
 | 405 | `POST`, `PATCH` or `DELETE /globals/{type}`; the message is not looked at ("Globals") |
 | 413 | a `PUT` whose body is past 1 MiB, from the Rust and Go apps |
 | 422 | a `PUT` whose body, `locale`, keys or values are not taken, as an update's; a `GET` with a bad `locale` ("Globals") |
+| 422 | `depth` that is not a whole number, below 0, or deeper than the caller may read, on a read route ("Relations") |
+| 422 | a relation written with a reference of the wrong shape, twice in a list, or to a target that is not there; `where` or `sort` on a relation it does not take ("Relations") |
 
 One fault at a time: where a request has several (an unknown type and `perPage=0`), which status
 wins is unspecified. PHP's own order is parse `where` as JSON and whole numbers, then the `perPage` cap, then `page`,
@@ -1086,7 +1292,7 @@ in their own order, under "Create", "Update", "Delete" and "Globals".
 5. `sort` given as an array (`sort[]=a`) is a 500 in PHP (`ApiController.php:49`); unspecified.
 6. Which of several faults is reported first, as above.
 7. A very large id (past `PHP_INT_MAX`) is a PHP type error; unspecified.
-8. `GET /entries/{type}` reads `depth`; apps need not.
+8. (Slice 8 specifies `depth`; see "Relations".)
 9. PHP's `input.title` is the class name; here it is the handle in StudlyCase, which is the same
     for every type PHP names after its handle.
 10. `locale` given as an array (`locale[]=nl`) is a 500 in PHP (`ApiController.php:52`); unspecified.
@@ -1109,8 +1315,8 @@ in their own order, under "Create", "Update", "Delete" and "Globals".
     (`ádmin@example.test` mints for `admin@example.test`). An app must refuse it.
 19. Two `Authorization` headers: unspecified.
 20. `OPTIONS` is answered 200 by the framework without looking at the token; CORS is unspecified.
-21. `depth` of a private type is judged before the 401 (a `depth` too deep is 422 to nobody). It is
-    not in the contract. For `where`, see "Where", "Order of checks".
+21. `depth` of a private type is judged before the 401 (a `depth` too deep is 422 to nobody).
+    Unspecified ("Relations", "Reading: depth"). For `where`, see "Where", "Order of checks".
 22. `where` values of the wrong JSON type are cast to the field's kind rather than refused: `"20"` and
     `true` for an integer or `id` (`true` is 1), `0` and the strings `"no"`, `"off"`, `"f"` for a
     boolean (`Boolean.php:79-86`), a number for text, any string for a stamp. Leniency; the suite sends
@@ -1241,8 +1447,24 @@ in their own order, under "Create", "Update", "Delete" and "Globals".
     reserves them only on entries). The contract reserves them on every type, so a declaration moves
     between apps.
 72. `depth` on `GET /globals/{type}` is judged before the 401, as on entries (21): nobody asking a private
-    global with `depth=9` is answered 422. Not in the contract.
+    global with `depth=9` is answered 422. Unspecified.
 73. A global's `PUT` reads `locale` and `data` from the query string where the body has none, as an
     update does (60). Unspecified; the suite sends none.
 74. A global's write files a revision of what it replaced and names its publisher (65). Neither shows in
     the API.
+75. A relation to one entry is declared nullable in PHP, required or not, so its `input` fragment admits
+    `null` where it is required. Kept, as "Relations", "Declaring a relation" says; a payload never holds
+    null there.
+76. A relation id given as a string (`"5"`, `" 5 "`), in a write and inside `{"type","id"}`, is taken
+    (Laravel's `integer` rule). The contract refuses it (422); untested.
+77. `where` on a relation takes a string id (`{"author":"3"}`), reads a blank one as null, and refuses an
+    id written with a point (`3.0`) that a write takes. It also takes `<`, `<=`, `>` and `>=`, comparing
+    ids, and `sort` by a relation to one entry of one type orders by the id. The contract refuses strings,
+    the ordering operators and the sort (422) and leaves `3.0` unspecified; untested.
+78. A target that is not there is reported only when every other rule has passed, so a body with a bad
+    value in one field and a missing target in another names only the first (`ContentStore.php:2236`,
+    an `after` hook that returns on earlier errors). Allowed ("Relations", "Errors").
+79. `errors` names the place inside a relation's value (`many.2`, `either.type`, `either.id`). The
+    contract fixes only the field.
+80. `depth` given as `+1` or ` 1` is taken (`FILTER_VALIDATE_INT`), as `page` is (4). Unspecified.
+81. PHP takes `{"many":[1,1.0]}` and stores `[1,1]` (the apps answer 422), and answers 422 to `depth=00`, `depth=0003` and `depth[]=1` (the apps answer 200). Unspecified.

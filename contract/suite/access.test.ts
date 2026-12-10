@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { bearer, get, type Answer } from './client.ts'
 import { MOST_PER_PAGE, expectedPage, expectJson, expectListing, expectRefusal, expectUnauthenticated, listing, titleOrderOf } from './expect.ts'
-import { descriptionOf, entriesOf, isGlobal, locales, normalizedDescription, payloadOf, publicTypes, readTypes, secretOf, typeNamed, types, withoutIgnoredKeys, type Json, type Payload } from './seed.ts'
+import { descriptionOf, entriesOf, isGlobal, locales, normalizedDescription, payloadOf, publicTypes, readTypes, secretOf, tokenSeeing, typeNamed, types, withoutIgnoredKeys, type Json, type Payload } from './seed.ts'
 
 const handles = types.map(({ handle }) => handle)
 const privateHandles = handles.filter((handle) => !typeNamed(handle).public)
@@ -12,20 +12,20 @@ const otherLocale = locales[1]!
 /* Per fixture token, the types whose internal fields it reads. Written out rather than derived,
    so the rule in content-model.md is checked and not restated. */
 const internalsOf: Record<string, string[]> = {
-  admin: ['blog_post', 'memo', 'sample', 'banner', 'vault'],
+  admin: ['blog_post', 'memo', 'sample', 'banner', 'vault', 'person', 'dossier'],
   admin_reader: [],
   admin_blog: ['blog_post'],
-  admin_entries: ['blog_post', 'memo', 'sample'],
+  admin_entries: ['blog_post', 'memo', 'sample', 'person', 'dossier'],
   admin_other_verbs: [],
-  editor: ['blog_post', 'memo', 'sample', 'banner', 'vault'],
+  editor: ['blog_post', 'memo', 'sample', 'banner', 'vault', 'person', 'dossier'],
   editor_memos: ['memo'],
   article_editor: [],
   viewer: [],
   viewer_overreach: [],
   granted: ['memo'],
   starred: [],
-  restricted: ['memo', 'sample', 'banner', 'vault'],
-  restricted_entries: ['memo', 'sample'],
+  restricted: ['memo', 'sample', 'banner', 'vault', 'person', 'dossier'],
+  restricted_entries: ['memo', 'sample', 'person', 'dossier'],
   locked: ['banner', 'vault'],
   stale: [],
   writer: ['sample'],
@@ -33,11 +33,12 @@ const internalsOf: Record<string, string[]> = {
   writer_unpublished: ['sample'],
   writer_delete_only: [],
   admin_samples: ['sample'],
+  admin_links: [],
   admin_globals: ['banner', 'vault'],
   banner_writer: ['banner'],
   banner_edit_only: ['banner'],
   banner_publish_only: [],
-  banner_locked: ['blog_post', 'memo', 'sample', 'banner', 'vault'],
+  banner_locked: ['blog_post', 'memo', 'sample', 'banner', 'vault', 'person', 'dossier'],
 }
 const tokenKeys = Object.keys(internalsOf)
 const sees = (key: string, handle: string) => internalsOf[key]!.includes(handle)
@@ -52,7 +53,7 @@ const expectPayload = (answer: Answer, handle: string, id: number, { locale = lo
 
 it('has a seed with a private type and internal fields on a public and a private one', () => {
   expect(privateHandles).not.toEqual([])
-  expect(typesWithInternals.map((handle) => typeNamed(handle).public).sort()).toEqual([false, true])
+  expect([...new Set(typesWithInternals.map((handle) => typeNamed(handle).public))].sort()).toEqual([false, true])
 })
 
 describe('nobody', () => {
@@ -141,7 +142,7 @@ describe('a token', () => {
 
   it.each(tokenKeys)('%s reads every type, with the internal fields it may', async (key) => {
     for (const handle of readHandles) {
-      const internal = sees(key, handle)
+      const internal = tokenSeeing(internalsOf[key]!)
       expectListing(await listing(handle, `?perPage=${MOST_PER_PAGE}`, as(key)), expectedPage(handle, { perPage: MOST_PER_PAGE, internal }))
     }
     expectPayload(await get('/entries/blog_post/1', as(key)), 'blog_post', 1, { internal: sees(key, 'blog_post') })

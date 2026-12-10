@@ -415,6 +415,173 @@
           "internal": true
         }
       ]
+    },
+    {
+      "handle": "person",
+      "label": "Person",
+      "plural": "people",
+      "public": true,
+      "fields": [
+        {
+          "name": "bio",
+          "type": "textarea",
+          "required": false,
+          "localized": true
+        },
+        {
+          "name": "rate",
+          "type": "integer",
+          "required": true,
+          "internal": true
+        },
+        {
+          "name": "mentor",
+          "type": "relation",
+          "required": false,
+          "to": [
+            "person"
+          ],
+          "many": false
+        }
+      ]
+    },
+    {
+      "handle": "dossier",
+      "label": "Dossier",
+      "plural": "dossiers",
+      "public": false,
+      "fields": [
+        {
+          "name": "code",
+          "type": "text",
+          "required": true
+        },
+        {
+          "name": "secret",
+          "type": "text",
+          "required": false,
+          "internal": true
+        }
+      ]
+    },
+    {
+      "handle": "story",
+      "label": "Story",
+      "plural": "stories",
+      "public": true,
+      "fields": [
+        {
+          "name": "author",
+          "type": "relation",
+          "required": false,
+          "to": [
+            "person"
+          ],
+          "many": false
+        },
+        {
+          "name": "editors",
+          "type": "relation",
+          "required": false,
+          "to": [
+            "person"
+          ],
+          "many": true
+        },
+        {
+          "name": "file",
+          "type": "relation",
+          "required": false,
+          "to": [
+            "dossier"
+          ],
+          "many": false
+        },
+        {
+          "name": "refs",
+          "type": "relation",
+          "required": false,
+          "to": [
+            "person",
+            "story"
+          ],
+          "many": true
+        }
+      ]
+    },
+    {
+      "handle": "link",
+      "label": "Link",
+      "plural": "links",
+      "public": true,
+      "fields": [
+        {
+          "name": "lead",
+          "type": "relation",
+          "required": true,
+          "to": [
+            "sample"
+          ],
+          "many": false
+        },
+        {
+          "name": "either",
+          "type": "relation",
+          "required": false,
+          "to": [
+            "sample",
+            "scrap"
+          ],
+          "many": false
+        },
+        {
+          "name": "many",
+          "type": "relation",
+          "required": false,
+          "to": [
+            "sample"
+          ],
+          "many": true
+        },
+        {
+          "name": "mixed",
+          "type": "relation",
+          "required": false,
+          "to": [
+            "sample",
+            "scrap"
+          ],
+          "many": true
+        }
+      ]
+    },
+    {
+      "handle": "board",
+      "label": "Board",
+      "shape": "global",
+      "public": true,
+      "fields": [
+        {
+          "name": "lead",
+          "type": "relation",
+          "required": false,
+          "to": [
+            "sample"
+          ],
+          "many": false,
+          "localized": true
+        },
+        {
+          "name": "picks",
+          "type": "relation",
+          "required": true,
+          "to": [
+            "sample",
+            "scrap"
+          ],
+          "many": true
+        }
+      ]
     }
   ],
   "entries": {
@@ -1188,6 +1355,168 @@
           }
         }
       }
+    ],
+    "person": [
+      {
+        "id": 1,
+        "createdAt": "2026-02-01T09:01:00Z",
+        "updatedAt": "2026-02-02T09:01:00Z",
+        "fields": {
+          "rate": 40,
+          "mentor": 2
+        },
+        "translations": {
+          "en": {
+            "title": "Ada",
+            "bio": "engineer"
+          },
+          "nl": {
+            "title": "Ada",
+            "bio": "ingenieur"
+          }
+        }
+      },
+      {
+        "id": 2,
+        "createdAt": "2026-02-01T09:02:00Z",
+        "updatedAt": "2026-02-02T09:02:00Z",
+        "fields": {
+          "rate": 55,
+          "mentor": 1
+        },
+        "translations": {
+          "en": {
+            "title": "Bram"
+          },
+          "nl": {
+            "title": "Bram",
+            "bio": "kok"
+          }
+        }
+      },
+      {
+        "id": 3,
+        "createdAt": "2026-02-01T09:03:00Z",
+        "updatedAt": "2026-02-02T09:03:00Z",
+        "fields": {
+          "rate": 30
+        },
+        "translations": {
+          "en": {
+            "title": "Cleo",
+            "bio": "pilot"
+          }
+        }
+      }
+    ],
+    "dossier": [
+      {
+        "id": 1,
+        "createdAt": "2026-02-01T10:01:00Z",
+        "updatedAt": "2026-02-02T10:01:00Z",
+        "fields": {
+          "code": "L1",
+          "secret": "oak"
+        },
+        "translations": {
+          "en": {
+            "title": "Ledger"
+          },
+          "nl": {
+            "title": "Grootboek"
+          }
+        }
+      },
+      {
+        "id": 2,
+        "createdAt": "2026-02-01T10:02:00Z",
+        "updatedAt": "2026-02-02T10:02:00Z",
+        "fields": {
+          "code": "Q2"
+        },
+        "translations": {
+          "en": {
+            "title": "Quarry"
+          }
+        }
+      }
+    ],
+    "story": [
+      {
+        "id": 1,
+        "createdAt": "2026-02-01T11:01:00Z",
+        "updatedAt": "2026-02-02T11:01:00Z",
+        "fields": {
+          "author": 1,
+          "editors": [
+            3,
+            1
+          ],
+          "file": 1,
+          "refs": [
+            {
+              "type": "story",
+              "id": 2
+            },
+            {
+              "type": "person",
+              "id": 2
+            },
+            {
+              "type": "story",
+              "id": 1
+            }
+          ]
+        },
+        "translations": {
+          "en": {
+            "title": "Harbour"
+          },
+          "nl": {
+            "title": "Haven"
+          }
+        }
+      },
+      {
+        "id": 2,
+        "createdAt": "2026-02-01T11:02:00Z",
+        "updatedAt": "2026-02-02T11:02:00Z",
+        "fields": {
+          "author": 3,
+          "editors": [
+            2
+          ],
+          "file": 2,
+          "refs": []
+        },
+        "translations": {
+          "en": {
+            "title": "Lantern"
+          },
+          "nl": {
+            "title": "Lantaarn"
+          }
+        }
+      },
+      {
+        "id": 3,
+        "createdAt": "2026-02-01T11:03:00Z",
+        "updatedAt": "2026-02-02T11:03:00Z",
+        "fields": {
+          "editors": [],
+          "refs": [
+            {
+              "type": "person",
+              "id": 3
+            }
+          ]
+        },
+        "translations": {
+          "en": {
+            "title": "Meadow"
+          }
+        }
+      }
     ]
   },
   "roles": [
@@ -1502,6 +1831,19 @@
         "delete_samples"
       ],
       "secret": "mst_FakeTestTokenAdminSamples00000000000000000000000"
+    },
+    {
+      "key": "admin_links",
+      "user": "admin@example.test",
+      "capabilities": [
+        "edit_links",
+        "edit_published_links",
+        "edit_others_links",
+        "publish_links",
+        "delete_links",
+        "delete_others_links"
+      ],
+      "secret": "mst_FakeTestTokenAdminLinks0000000000000000000000000"
     },
     {
       "key": "admin_globals",
