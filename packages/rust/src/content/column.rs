@@ -21,7 +21,14 @@ impl ListingColumn {
             "id" => Some(Self::Id),
             "createdAt" => Some(Self::CreatedAt),
             "updatedAt" => Some(Self::UpdatedAt),
-            _ => readable.fields().find(|field| field.name == name).map(Self::Field),
+            _ => readable
+                .fields()
+                // A list or a reference to several types is kept as JSON, which is no column to compare.
+                .find(|field| {
+                    field.name == name
+                        && !matches!(field.kind, FieldKind::Relation(relation) if !relation.is_single_id())
+                })
+                .map(Self::Field),
         }
     }
 
@@ -63,7 +70,7 @@ impl ListingColumn {
             FieldKind::Integer => Some(0_i64.into()),
             FieldKind::Number => Some(0_f64.into()),
             FieldKind::Boolean => Some(false.into()),
-            FieldKind::Date | FieldKind::Moment | FieldKind::Select(_) => None,
+            FieldKind::Date | FieldKind::Moment | FieldKind::Select(_) | FieldKind::Relation(_) => None,
         }
     }
 }

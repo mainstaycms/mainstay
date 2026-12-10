@@ -9,11 +9,11 @@ use crate::access::caller::Caller;
 use crate::config::content::Content;
 use crate::content::change::Adding;
 use crate::content::content_type::ContentType;
+use crate::content::embed;
 use crate::content::filter::parse_where;
-use crate::content::listing::{Pagination, parse_sort};
+use crate::content::listing::{DEFAULT_DEPTH, Pagination, parse_depth, parse_sort};
 use crate::content::locale::requested_locale;
 use crate::content::owner::Owner;
-use crate::content::payload::entry_payload;
 use crate::content::refusal::Refusal;
 use crate::content::submission::Submission;
 use crate::content::{declared_entry_type, store};
@@ -27,11 +27,13 @@ pub struct ListingParameters {
     #[serde(rename = "perPage")]
     per_page: Option<String>,
     locale: Option<String>,
+    depth: Option<String>,
 }
 
 #[laravel::query]
 pub struct EntryParameters {
     pub locale: Option<String>,
+    pub depth: Option<String>,
 }
 
 // `Caller` stands before `Query`, so that a bad token is refused before a bad query string.
@@ -47,13 +49,13 @@ pub async fn index(
     let locale = requested_locale(parameters.locale.as_deref(), &content.locales)?;
     let filters = parse_where(where_parameter(request.uri().query())?.as_deref(), readable)?;
     let sort = parse_sort(parameters.sort.as_deref(), readable)?;
+    let depth = parse_depth(parameters.depth.as_deref(), caller.most_depth())?;
 
     let page = store::page_of(readable, locale, &filters, &sort, pagination).await?;
-    let payloads: Vec<Value> = page
-        .entries
-        .into_iter()
-        .map(|entry| entry_payload(entry, readable.content_type, locale))
-        .collect();
+    let payloads = embed::payloads(readable.content_type, page.entries, locale, depth, |target| {
+        caller.readable(target)
+    })
+    .await?;
 
     Ok(Json(json!({
         "data": payloads,
@@ -74,12 +76,18 @@ pub async fn show(
 ) -> laravel::Result<Json<Value>> {
     let readable = caller.read(declared_entry_type(&handle)?)?;
     let locale = requested_locale(parameters.locale.as_deref(), &content.locales)?;
+    let depth = parse_depth(parameters.depth.as_deref(), caller.most_depth())?;
     let missing = || Refusal::not_found(format!("there is no such {handle} in `{locale}`"));
     let entry_id = id.0.ok_or_else(missing)?;
 
     let entry = store::find(readable, locale, entry_id).await?.ok_or_else(missing)?;
 
-    Ok(Json(entry_payload(entry, readable.content_type, locale)))
+    let payload = embed::payload(readable.content_type, entry, locale, depth, |target| {
+        caller.readable(target)
+    })
+    .await?;
+
+    Ok(Json(payload))
 }
 
 // The body is taken raw, and last: the framework's `Request` parses it before the handler runs,
@@ -100,10 +108,12 @@ pub async fn store(
 
     let entry = store::create(readable, locale, &values, creator.account_id).await?;
 
-    Ok((
-        StatusCode::CREATED,
-        Json(entry_payload(entry, readable.content_type, locale)),
-    ))
+    let payload = embed::payload(readable.content_type, entry, locale, DEFAULT_DEPTH, |target| {
+        caller.readable(target)
+    })
+    .await?;
+
+    Ok((StatusCode::CREATED, Json(payload)))
 }
 
 /// What the contract orders: the type, then the entry, then an update that names no locale needing
@@ -149,7 +159,12 @@ pub async fn update(
     let change = submission.change_for(content_type, adding)?;
     let entry = store::update(readable, locale, entry_id, &change).await?;
 
-    Ok(Json(entry_payload(entry, content_type, locale)))
+    let payload = embed::payload(content_type, entry, locale, DEFAULT_DEPTH, |target| {
+        caller.readable(target)
+    })
+    .await?;
+
+    Ok(Json(payload))
 }
 
 /// No body is read, and no query parameter looked at.

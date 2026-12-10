@@ -1,5 +1,7 @@
 use serde_json::{Value, json};
 
+use super::relation::Relation;
+
 pub const TITLE_FIELD_NAME: &str = "title";
 
 pub const TEXT_MAX_LENGTH: usize = 255;
@@ -14,6 +16,7 @@ pub enum FieldKind {
     Date,
     Moment,
     Select(&'static [&'static str]),
+    Relation(Relation),
 }
 
 /// One field of a content type. It is required and shared by every locale unless said otherwise.
@@ -109,6 +112,16 @@ impl Field {
         Self::new(name, FieldKind::Select(options))
     }
 
+    /// One target of the entry types named.
+    pub fn relation(name: &'static str, to: &'static [&'static str]) -> Self {
+        Self::new(name, FieldKind::Relation(Relation { to, is_many: false }))
+    }
+
+    /// A list of targets of the entry types named.
+    pub fn relation_list(name: &'static str, to: &'static [&'static str]) -> Self {
+        Self::new(name, FieldKind::Relation(Relation { to, is_many: true }))
+    }
+
     /// The implicit first field of every type, translated per locale as PHP's is.
     pub fn title() -> Self {
         Self::text(TITLE_FIELD_NAME).localized()
@@ -182,6 +195,11 @@ impl Field {
             form["options"] = json!(options);
         }
 
+        if let FieldKind::Relation(relation) = self.kind {
+            form["to"] = json!(relation.to);
+            form["many"] = json!(relation.is_many);
+        }
+
         if self.is_localized {
             form["localized"] = json!(true);
         }
@@ -222,7 +240,13 @@ impl Field {
             _ => {}
         }
 
-        if !self.is_required {
+        let is_nullable = match self.kind {
+            // As PHP's: one target admits null even where required, and a list never does.
+            FieldKind::Relation(relation) => !relation.is_many,
+            _ => !self.is_required,
+        };
+
+        if is_nullable {
             allow_null(&mut schema);
         }
 
@@ -241,6 +265,7 @@ impl FieldKind {
             Self::Date => "date",
             Self::Moment => "moment",
             Self::Select(_) => "select",
+            Self::Relation(_) => "relation",
         }
     }
 
@@ -253,7 +278,27 @@ impl FieldKind {
             Self::Date => json!({ "type": "string", "format": "date" }),
             Self::Moment => json!({ "type": "string", "format": "date-time" }),
             Self::Select(options) => json!({ "type": "string", "enum": options }),
+            Self::Relation(relation) => relation_schema(relation),
         }
+    }
+}
+
+fn relation_schema(relation: Relation) -> Value {
+    let reference = if relation.to.len() == 1 {
+        json!({ "type": "integer" })
+    } else {
+        json!({
+            "type": "object",
+            "properties": { "type": { "enum": relation.to }, "id": { "type": "integer" } },
+            "required": ["type", "id"],
+            "additionalProperties": false,
+        })
+    };
+
+    if relation.is_many {
+        json!({ "type": "array", "items": reference })
+    } else {
+        reference
     }
 }
 

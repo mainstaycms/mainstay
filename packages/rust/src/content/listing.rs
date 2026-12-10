@@ -1,9 +1,12 @@
 use super::column::ListingColumn;
+use super::field::FieldKind;
 use super::readable::Readable;
 use super::refusal::Refusal;
 
 pub const DEFAULT_PER_PAGE: u64 = 15;
 pub const MOST_PER_PAGE: u64 = 100;
+/// The levels of relations a read follows when it names none, as a write's answer does.
+pub const DEFAULT_DEPTH: u64 = 1;
 const LARGEST_DATABASE_OFFSET: u64 = i64::MAX as u64;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -46,6 +49,16 @@ impl Pagination {
     }
 }
 
+/// Reads the raw `depth` query value, of which `most` is the deepest this caller may ask for.
+pub fn parse_depth(raw: Option<&str>, most: u64) -> Result<u64, Refusal> {
+    let depth = whole_number("depth", raw)?.unwrap_or(DEFAULT_DEPTH as i64);
+
+    u64::try_from(depth)
+        .ok()
+        .filter(|depth| *depth <= most)
+        .ok_or_else(|| Refusal::unprocessable(format!("depth must be between 0 and {most}")))
+}
+
 fn whole_number(name: &str, raw: Option<&str>) -> Result<Option<i64>, Refusal> {
     let Some(raw) = raw.filter(|raw| !raw.is_empty()) else {
         return Ok(None);
@@ -84,6 +97,7 @@ pub fn parse_sort(raw: Option<&str>, readable: Readable) -> Result<Vec<SortKey>,
         };
 
         let column = ListingColumn::named(name, readable)
+            .filter(|column| !matches!(column.kind(), FieldKind::Relation(_)))
             .ok_or_else(|| Refusal::unprocessable(format!("cannot sort by `{name}`")))?;
 
         if keys.iter().any(|(taken, _)| taken == name) {

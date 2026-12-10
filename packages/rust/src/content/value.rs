@@ -79,6 +79,13 @@ pub fn stored_value(field: Field, sent: Option<&RawValue>) -> Result<Value, Stri
         };
     };
 
+    if let FieldKind::Relation(relation) = field.kind {
+        return match relation.read(written)? {
+            Value::Null => no_value(field),
+            references => Ok(references),
+        };
+    }
+
     // A list or an object is refused unread, however deep it goes.
     if written.get().starts_with(['[', '{']) {
         return Err(wrong_type());
@@ -135,7 +142,7 @@ fn string_value(field: Field, kind: FieldKind, text: &str) -> Result<Value, Stri
                 .map(|second| second.to_string().into())
                 .ok_or_else(|| "the moment is past the last that can be stored".to_owned())
         }
-        FieldKind::Integer | FieldKind::Number | FieldKind::Boolean => Err(wrong_type()),
+        FieldKind::Integer | FieldKind::Number | FieldKind::Boolean | FieldKind::Relation(_) => Err(wrong_type()),
     }
 }
 

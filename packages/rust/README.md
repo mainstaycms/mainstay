@@ -1,8 +1,9 @@
 # Mainstay for Rust
 
-Slices 1, 2b, 3, 4, 5, 6 and 7 of Mainstay as a native app on [Laravel for Rust](https://laravel.com/rust/docs): the
+Slices 1, 2b, 3, 4, 5, 6, 7 and 8 of Mainstay as a native app on [Laravel for Rust](https://laravel.com/rust/docs): the
 content API of `contract/` (types, entries, listing with filtering, sort and pagination, content locales,
-API tokens and permissions, creating, updating, translating and trashing entries, reading and writing globals), stored in
+API tokens and permissions, creating, updating, translating and trashing entries, reading and writing globals,
+relation fields read to a `depth`), stored in
 PostgreSQL, MySQL or SQLite. The contract is in `../../contract`; this app passes its black-box
 suite.
 
@@ -44,6 +45,27 @@ ContentType::global("banner", "Banner").public().fields([
 
 Its handle shares the entry types' namespace. `GET /types` lists it with `"shape": "global"`.
 
+## Relations
+
+A relation points at entries of the types named, one or a list of them, from an entry or a global:
+
+```rust
+Field::relation("author", &["person"]).optional(),
+Field::relation_list("refs", &["person", "story"]).optional(),
+```
+
+A write names a target by its id, or by `{"type","id"}` where the field names several types, and a
+read at `?depth=0` answers the same. Deeper (1 by default, at most 1 for nobody and 3 for a token) each
+target the reader may see is embedded as its own payload. The rules are in
+`../../contract/content-model.md` ("Relations"). Of this app:
+
+- References are not limited in number, in a list or in a read; only the 1 MiB body bounds a list.
+  A read at depth 3 of long lists can be very large.
+- A read makes one query per target type at each level, however many references there are, and a
+  write one per target type among the references it adds; each query binds at most 10000 ids.
+- A reference is stored as the target's id with no foreign key. Trashing a target writes nothing
+  to the entries pointing at it.
+
 ## Access
 
 A caller without a token reads the public types. `Authorization: Bearer <secret>` reads every type,
@@ -71,6 +93,8 @@ that key's JSON type. Anything else is a 422, as are a member named twice in one
   operator on one key) and 1000 values (single values and list elements, nulls included).
 - A whole number on an integer field or `id` is within the signed 64-bit range, however it is written.
 - A string compared with a text holds no NUL, unless it is blank.
+- A relation is a key only where it holds one entry of one type, with `=`, `!=`, `in` and `not_in`
+  on the target's id. No relation is a sort key.
 - Dates are `YYYY-MM-DD` or an RFC 3339 date-time with upper-case `T` and `Z`, without leap seconds,
   from the year 1000 on.
 
@@ -106,7 +130,7 @@ locale and answers `204`. The rules are in `../../contract/content-model.md` ("U
 - An id past 64 bits is a 404. A body is at most 1 MiB (`413`) on a PATCH; a delete reads none.
 - Racing writes to one entry take turns on its row, so each of several updates of different fields
   is kept, a translation added at once is written once, and an update never revives a trashed entry.
-  Writes are run again after a deadlock or a busy SQLite, three times in all.
+  Writes are run again after a deadlock or a busy SQLite, twelve times in all.
 
 ## Globals
 
@@ -125,7 +149,7 @@ counts. The rules are in `../../contract/content-model.md` ("Globals"). Of this 
 - A write takes turns with others on the record as an update does. The first write inserts the row
   only where none exists, so racing first writes make one record with one id; a first write that lost
   the race writes only the fields it gave, never its defaults over the winner's values. On MySQL such
-  a race can deadlock, so a global's write is run again up to five times.
+  a race can deadlock, so a global's write is run again, twelve attempts in all.
 - `POST`, `PATCH` and `DELETE /globals/{type}` are a `405`; `/entries/{global}` and `/globals/{entry type}`
   are a `404`.
 
@@ -141,6 +165,10 @@ written in.
 As in the PHP package, each type has two tables: one named by its handle (`id`, the shared fields,
 `created_at`, `updated_at`) and `<handle>_locales` (`parent_id`, `locale`, the localized fields;
 unique on `parent_id` + `locale`). Columns are the snake_case of the field names. Fields are not indexed; add indexes when a type grows large enough to need them.
+A relation to one entry of one type is a nullable-as-declared integer column; a list, or a relation to
+several types, is JSON in a text column (null for an empty list). `mainstay:sync` can't tell those two
+JSON shapes apart, so changing a field between them, or taking a type out of `to`, needs its stored
+values rewritten by hand.
 
 `mainstay:sync` also gives a table made before slice 6 its nullable `owner_id` and `deleted_at`.
 

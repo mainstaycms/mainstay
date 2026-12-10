@@ -9,6 +9,8 @@ use crate::content::readable::Readable;
 use crate::content::refusal::Refusal;
 
 const SCHEME: &[u8] = b"bearer";
+const MOST_DEPTH_FOR_NOBODY: u64 = 1;
+const MOST_DEPTH_FOR_A_TOKEN: u64 = 3;
 
 /// Who sent the request. Every API handler takes one, so a token that is not stored is refused on
 /// every route, and entries can only be read, created, updated or trashed through what it hands out.
@@ -73,6 +75,14 @@ impl Caller {
         }
 
         Ok(())
+    }
+
+    /// The most levels of relations this caller may ask a read to follow.
+    pub fn most_depth(&self) -> u64 {
+        match self {
+            Self::Nobody => MOST_DEPTH_FOR_NOBODY,
+            Self::Token(_) => MOST_DEPTH_FOR_A_TOKEN,
+        }
     }
 
     fn signed_in(&self) -> laravel::Result<&Grant> {

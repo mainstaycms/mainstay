@@ -4,10 +4,12 @@ use laravel::db::{Expr, expr};
 use laravel::time::Timestamp;
 use laravel::time::civil::Date;
 use serde::Deserialize;
+use serde_json::value::to_raw_value;
 use serde_json::{Map, Value};
 
 use super::content_type::ContentType;
 use super::field::{Field, FieldKind, TEXT_MAX_LENGTH};
+use super::value::stored_value;
 
 /// The entries every app serves for the contract suite (`contract/fixtures/seed.json`).
 #[derive(Debug, Deserialize)]
@@ -129,12 +131,25 @@ fn check_values(values: &Map<String, Value>, content_type: &ContentType, is_loca
         return Err(format!("`{name}` is not a {place} field"));
     }
 
-    fields().try_for_each(|field| column_value(values, field).map(drop))
+    fields().try_for_each(|field| {
+        // A relation's references are held to the shape a write's are; whether their targets are
+        // seeded is the file's business, since they may name entries loaded later or each other.
+        if let (FieldKind::Relation(_), Some(value)) = (field.kind, values.get(field.name)) {
+            let written = to_raw_value(value).map_err(|error| error.to_string())?;
+
+            stored_value(field, Some(&written)).map_err(|problem| format!("{}: {problem}", field.name))?;
+        }
+
+        column_value(values, field).map(drop)
+    })
 }
 
 /// The value to store for a field, a null of the column's own type when there is none.
 pub fn column_value(values: &Map<String, Value>, field: Field) -> Result<Expr, String> {
-    let stored = values.get(field.name).filter(|value| !value.is_null());
+    // An empty list is stored as nothing, as a write stores it.
+    let stored = values
+        .get(field.name)
+        .filter(|value| !value.is_null() && !value.as_array().is_some_and(Vec::is_empty));
 
     if stored.is_none() && field.is_required {
         return Err(format!("no {}", field.name));
@@ -161,6 +176,10 @@ pub fn column_value(values: &Map<String, Value>, field: Field) -> Result<Expr, S
         FieldKind::Number => expr(read(stored, Value::as_f64).ok_or_else(invalid)?),
         FieldKind::Boolean => expr(read(stored, Value::as_bool).ok_or_else(invalid)?),
         FieldKind::Date => expr(read(stored, |value| value.as_str()?.parse::<Date>().ok()).ok_or_else(invalid)?),
+        FieldKind::Relation(relation) if relation.is_single_id() => {
+            expr(read(stored, Value::as_i64).ok_or_else(invalid)?)
+        }
+        FieldKind::Relation(_) => expr(stored.map(Value::to_string)),
         FieldKind::Moment => expr(read(stored, |value| value.as_str()?.parse::<Timestamp>().ok()).ok_or_else(invalid)?),
     })
 }

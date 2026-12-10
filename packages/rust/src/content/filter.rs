@@ -12,6 +12,7 @@ use super::column::ListingColumn;
 use super::field::FieldKind;
 use super::readable::Readable;
 use super::refusal::Refusal;
+use super::relation::read_id;
 use super::temporal::{parse_day, parse_instant};
 use super::unique_json;
 use super::value::{not_a_date, reread, trimmed, whole_number};
@@ -158,6 +159,12 @@ fn test_of(column: ListingColumn, operator: &str, sent: &RawValue) -> Result<Opt
         _ => return Err(format!("there is no operator `{}`", operator.escape_debug())),
     };
 
+    if matches!(column.kind(), FieldKind::Relation(_))
+        && !matches!(comparison, Comparison::Equal | Comparison::NotEqual)
+    {
+        return Err("a relation can't be ordered against".to_owned());
+    }
+
     compared(column, comparison, sent).map(Some)
 }
 
@@ -232,6 +239,7 @@ fn operand(column: ListingColumn, written: &RawValue) -> Result<Operand, String>
             double_operand(number).ok_or_else(|| "the value is out of range".to_owned())
         }
         (FieldKind::Boolean, Json::Bool(value)) => exactly((*value).into()),
+        (FieldKind::Relation(_), _) => read_id(written).map(|id| Operand::Exactly(id.into())),
         (FieldKind::Text | FieldKind::Textarea | FieldKind::Select(_), Json::String(text)) => {
             text_operand(column, text)
         }

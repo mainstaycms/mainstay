@@ -1,17 +1,13 @@
 //! The one record of a global, read and written. A global holds nothing until it is written, and is
 //! written per locale as an entry is translated; its main row is unique on `site_id`.
 
-use laravel::db::{self, Values, col};
+use laravel::db::{self, Builder, Values, col};
 
 use super::change::Change;
 use super::content_type::ContentType;
 use super::readable::Readable;
-use super::store::{self, Entry};
+use super::store::{self, Entry, WRITE_ATTEMPTS};
 use super::table::{GLOBAL_SITE, SITE_COLUMN};
-
-/// How often a write is run again where the database cancels it for a deadlock or a lock it could
-/// not wait for. A write that lost a first-write race on MySQL is one such.
-const WRITE_ATTEMPTS: u32 = 5;
 
 /// The global in the locale, `None` where it is not written in it: there is no fallback.
 pub async fn find(readable: Readable<'_>, locale: &str) -> laravel::Result<Option<Entry>> {
@@ -41,9 +37,11 @@ pub async fn write(readable: Readable<'_>, locale: &str, change: &Change) -> lar
 
     db::default_connection()?
         .transaction_with_attempts(WRITE_ATTEMPTS, async |_| {
-            hold_record(global, change).await?;
+            let is_new = hold_record(global, change).await?;
             let id = record_id(global).await?;
 
+            store::refuse_new_references(global, (!is_new).then_some(id), locale, change).await?;
+            write_shared(global, change).await?;
             store::write_translation(global, id, locale, change).await?;
 
             find(readable, locale)
@@ -53,52 +51,63 @@ pub async fn write(readable: Readable<'_>, locale: &str, change: &Change) -> lar
         .await
 }
 
-/// Stamps the record and writes its shared fields given, inserting it first where there is none. The
-/// stamp is made a second time once the row is held, so a writer that waited is never stamped before
-/// the one it waited for.
-async fn hold_record(global: &ContentType, change: &Change) -> laravel::Result<()> {
-    let main = || db::table(global.main_table()).filter(col(SITE_COLUMN).eq(GLOBAL_SITE));
-    let write_given = async || {
-        let stamped = store::with_given_fields(
-            Values::new().set("updated_at", store::now()?),
-            global,
-            false,
-            &change.given,
-        )?;
-
-        main().update(stamped).await
+/// Stamps the record, which holds its row, inserting it first where there is none. Says whether
+/// this write is the one that made it.
+async fn hold_record(global: &ContentType, change: &Change) -> laravel::Result<bool> {
+    let stamp = async || {
+        record(global)
+            .update(Values::new().set("updated_at", store::now()?))
+            .await
     };
 
-    if write_given().await? == 0 {
-        let record = change
-            .new_record
-            .as_ref()
-            .ok_or_else(|| laravel::Error::msg("the global is not written, and the write has no values for it"))?;
-        let now = store::now()?;
-        let first = Values::new()
-            .set(SITE_COLUMN, GLOBAL_SITE)
-            .set("created_at", now)
-            .set("updated_at", now);
-
-        // Ignored where another first write got there between the statements; the given fields are
-        // then written over what it stored.
-        db::table(global.main_table())
-            .insert_or_ignore(store::with_fields(first, global, false, record)?)
-            .await?;
-
-        if write_given().await? == 0 {
-            return Err(laravel::Error::msg("the global just written can't be found"));
-        }
+    if stamp().await? > 0 {
+        return Ok(false);
     }
 
-    main().update(Values::new().set("updated_at", store::now()?)).await?;
+    let new_record = change
+        .new_record
+        .as_ref()
+        .ok_or_else(|| laravel::Error::msg("the global is not written, and the write has no values for it"))?;
+    let now = store::now()?;
+    let first = Values::new()
+        .set(SITE_COLUMN, GLOBAL_SITE)
+        .set("created_at", now)
+        .set("updated_at", now);
+
+    // Ignored where another first write got there between the statements; the given fields are
+    // then written over what it stored.
+    let inserted = db::table(global.main_table())
+        .insert_or_ignore(store::with_fields(first, global, false, new_record)?)
+        .await?;
+
+    if stamp().await? == 0 {
+        return Err(laravel::Error::msg("the global just written can't be found"));
+    }
+
+    Ok(inserted > 0)
+}
+
+/// Writes the shared fields given. The stamp is made again here, with the row held, so a writer that
+/// waited is never stamped before the one it waited for.
+async fn write_shared(global: &ContentType, change: &Change) -> laravel::Result<()> {
+    let stamped = store::with_given_fields(
+        Values::new().set("updated_at", store::now()?),
+        global,
+        false,
+        &change.given,
+    )?;
+
+    record(global).update(stamped).await?;
 
     Ok(())
 }
 
+fn record(global: &ContentType) -> Builder {
+    db::table(global.main_table()).filter(col(SITE_COLUMN).eq(GLOBAL_SITE))
+}
+
 async fn record_id(global: &ContentType) -> laravel::Result<i64> {
-    db::table(global.main_table())
-        .filter(col(SITE_COLUMN).eq(GLOBAL_SITE))
+    record(global)
         .value("id")
         .await?
         .ok_or_else(|| laravel::Error::msg("the global just written can't be found"))

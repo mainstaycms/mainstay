@@ -160,6 +160,35 @@ pub fn validate_all(types: &[ContentType]) -> Result<(), String> {
         {
             return Err(format!("type `{}` is declared twice", content_type.handle));
         }
+
+        validate_targets(content_type, types)?;
+    }
+
+    Ok(())
+}
+
+/// A relation points at declared entry types, each named once.
+fn validate_targets(content_type: &ContentType, types: &[ContentType]) -> Result<(), String> {
+    for field in &content_type.declared_fields {
+        let FieldKind::Relation(relation) = field.kind else {
+            continue;
+        };
+        let is_entry_type = |handle| {
+            types
+                .iter()
+                .any(|target| target.handle == handle && !target.is_global())
+        };
+        let is_named_once = |position: usize| !relation.to[..position].contains(&relation.to[position]);
+
+        let is_valid = !relation.to.is_empty()
+            && (0..relation.to.len()).all(|position| is_entry_type(relation.to[position]) && is_named_once(position));
+
+        if !is_valid {
+            return Err(format!(
+                "relation `{}` of `{}` must name declared entry types, each once",
+                field.name, content_type.handle
+            ));
+        }
     }
 
     Ok(())
@@ -231,6 +260,10 @@ fn validate_field(field: &Field) -> Result<(), String> {
     }
 
     validate_bounds(field)?;
+
+    if matches!(field.kind, FieldKind::Relation(_)) && field.default.is_some() {
+        return Err(format!("relation `{name}` can't have a default"));
+    }
 
     if let Some(default) = field.default
         && !takes(*field, &default.to_json())
@@ -349,6 +382,28 @@ mod tests {
     fn a_field_and_a_type_are_declared_once() {
         assert!(declare("post", &["slug", "slug"]).validate().is_err());
         assert!(validate_all(&[declare("post", &[]), declare("post", &[])]).is_err());
+    }
+
+    #[test]
+    fn a_relation_points_at_declared_entry_types_each_once() {
+        let validate = |field| {
+            validate_all(&[
+                ContentType::new("post", "Post", "posts").fields([field]),
+                ContentType::global("banner", "Banner"),
+            ])
+        };
+
+        assert_eq!(validate(Field::relation("next", &["post"])), Ok(()));
+        for field in [
+            Field::relation("next", &[]),
+            Field::relation("next", &["post", "post"]),
+            Field::relation_list("next", &["page"]),
+            Field::relation("next", &["banner"]),
+            Field::relation("next", &["post"]).default(1),
+            Field::relation("next", &["post"]).max(1),
+        ] {
+            assert!(validate(field).is_err(), "{field:?}");
+        }
     }
 
     #[test]

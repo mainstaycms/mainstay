@@ -13,10 +13,16 @@ use super::readable::Readable;
 use super::refusal::Refusal;
 use super::seed::column_value;
 use super::table::{OWNER_COLUMN, TRASHED_COLUMN, column_name};
+use super::targets;
 
 /// How often a write is run again where the database cancels it for a deadlock or a lock it could
-/// not wait for.
-const WRITE_ATTEMPTS: u32 = 3;
+/// not wait for. SQLite takes one writer at a time and waits five seconds for its turn, which long
+/// lists written side by side outlast: this waits a minute. A write that lost a first-write race on
+/// a global on MySQL is run again too.
+// ponytail: a write queued longer is a 500; a queue in the app if that is reached.
+pub(super) const WRITE_ATTEMPTS: u32 = 12;
+/// How many ids one query binds, within the parameters every database takes in a statement.
+const IDS_PER_QUERY: usize = 10_000;
 
 pub struct Entry {
     pub id: i64,
@@ -63,16 +69,43 @@ pub async fn page_of(
 }
 
 pub async fn find(readable: Readable<'_>, locale: &str, id: i64) -> laravel::Result<Option<Entry>> {
-    let content_type = readable.content_type;
+    Ok(find_many(readable, locale, &[id]).await?.pop())
+}
 
-    selected(readable, locale)
-        .filter(col(format!("{}.id", content_type.main_table())).eq(id))
-        .into_query()
-        .select()
-        .await?
-        .first()
-        .map(|row| entry(readable, row))
-        .transpose()
+/// Those of the ids that are entries written in the locale and not trashed, in no particular order.
+pub async fn find_many(readable: Readable<'_>, locale: &str, ids: &[i64]) -> laravel::Result<Vec<Entry>> {
+    let id = format!("{}.id", readable.content_type.main_table());
+    let mut entries = Vec::new();
+
+    for chunk in ids.chunks(IDS_PER_QUERY) {
+        let rows = selected(readable, locale)
+            .filter(col(id.as_str()).is_in(chunk.iter().copied()))
+            .into_query()
+            .select()
+            .await?;
+
+        for row in &rows {
+            entries.push(entry(readable, row)?);
+        }
+    }
+
+    Ok(entries)
+}
+
+/// Those of the ids that are entries of the type not trashed, whatever locales they are written in.
+pub(super) async fn live_ids(content_type: &ContentType, ids: &[i64]) -> laravel::Result<Vec<i64>> {
+    let mut live = Vec::new();
+
+    for chunk in ids.chunks(IDS_PER_QUERY) {
+        let found: Vec<i64> = db::table(content_type.main_table())
+            .filter(col("id").is_in(chunk.iter().copied()) & col(TRASHED_COLUMN).is_null())
+            .pluck("id")
+            .await?;
+
+        live.extend(found);
+    }
+
+    Ok(live)
 }
 
 /// Writes a new entry in one locale, made by the account, and answers it as stored, or writes nothing
@@ -96,6 +129,8 @@ pub async fn create(
             let id = db::table(content_type.main_table()).insert_get_id(main, "id").await?;
 
             insert_translation(content_type, id, locale, values).await?;
+            // After the inserts, which on SQLite take the write lock a read would have to upgrade to.
+            targets::refuse_missing(content_type, values, &Map::new(), Some((content_type.handle, id))).await?;
 
             find(readable, locale, id)
                 .await?
@@ -116,27 +151,24 @@ pub async fn update(readable: Readable<'_>, locale: &str, id: i64, change: &Chan
 
     db::default_connection()?
         .transaction_with_attempts(WRITE_ATTEMPTS, async |_| {
+            let main = || db::table(content_type.main_table()).filter(is_live(id));
+            let touched = main().update(Values::new().set("updated_at", now()?)).await?;
+
+            if touched == 0 {
+                return Err(not_found(content_type, locale));
+            }
+
+            refuse_new_references(content_type, Some(id), locale, change).await?;
+
+            // Stamped again with the row held: a writer that waited for it would otherwise commit
+            // after one whose clock was read later, and the entry's updated_at would go back.
             let stamped = with_given_fields(
                 Values::new().set("updated_at", now()?),
                 content_type,
                 false,
                 &change.given,
             )?;
-            let touched = db::table(content_type.main_table())
-                .filter(is_live(id))
-                .update(stamped)
-                .await?;
-
-            if touched == 0 {
-                return Err(not_found(content_type, locale));
-            }
-
-            // Stamped again with the row held: a writer that waited for it would otherwise commit
-            // after one whose clock was read later, and the entry's updated_at would go back.
-            db::table(content_type.main_table())
-                .filter(is_live(id))
-                .update(Values::new().set("updated_at", now()?))
-                .await?;
+            main().update(stamped).await?;
 
             write_translation(content_type, id, locale, change).await?;
 
@@ -145,6 +177,62 @@ pub async fn update(readable: Readable<'_>, locale: &str, id: i64, change: &Chan
                 .ok_or_else(|| not_found(content_type, locale))
         })
         .await
+}
+
+/// Refuses a reference the change adds to a target that is not there. To be called with the row
+/// held, so that what the record already holds can't change under it; `id` is `None` for a record
+/// this write has just made, which holds nothing.
+pub(super) async fn refuse_new_references(
+    content_type: &ContentType,
+    id: Option<i64>,
+    locale: &str,
+    change: &Change,
+) -> laravel::Result<()> {
+    let held = match id {
+        Some(id) => held_references(content_type, id, locale, &change.given).await?,
+        None => Map::new(),
+    };
+
+    targets::refuse_missing(content_type, &change.given, &held, None).await
+}
+
+/// What the relation fields given hold now, the localized ones in the locale written.
+async fn held_references(
+    content_type: &ContentType,
+    id: i64,
+    locale: &str,
+    given: &Map<String, Value>,
+) -> laravel::Result<Map<String, Value>> {
+    let mut held = Map::new();
+
+    for is_localized in [false, true] {
+        let fields: Vec<Field> = given_fields(content_type, is_localized, given)
+            .into_iter()
+            .filter(|field| matches!(field.kind, FieldKind::Relation(_)))
+            .collect();
+
+        if fields.is_empty() {
+            continue;
+        }
+
+        let record = if is_localized {
+            db::table(content_type.locales_table())
+                .filter(col("parent_id").eq(id))
+                .filter(col("locale").eq(locale))
+        } else {
+            db::table(content_type.main_table()).filter(col("id").eq(id))
+        };
+        let columns: Vec<String> = fields.iter().copied().map(column_name).collect();
+        let rows = record.select(columns).into_query().select().await?;
+
+        if let Some(row) = rows.first() {
+            for field in fields {
+                held.insert(field.name.to_owned(), value(field, row)?);
+            }
+        }
+    }
+
+    Ok(held)
 }
 
 pub(super) async fn write_translation(
@@ -344,6 +432,12 @@ fn value(field: Field, row: &AnyRow) -> laravel::Result<Value> {
         FieldKind::Boolean => json!(row.try_get::<Option<bool>>(column)?),
         FieldKind::Date => json!(row.try_get::<Option<Date>>(column)?.map(|date| date.to_string())),
         FieldKind::Moment => json!(row.try_get::<Option<Timestamp>>(column)?.map(super::payload::moment)),
+        FieldKind::Relation(relation) if relation.is_single_id() => json!(row.try_get::<Option<i64>>(column)?),
+        FieldKind::Relation(relation) => match row.try_get::<Option<String>>(column)? {
+            Some(stored) => serde_json::from_str(&stored)?,
+            None if relation.is_many => json!([]),
+            None => Value::Null,
+        },
     })
 }
 

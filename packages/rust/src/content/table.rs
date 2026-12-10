@@ -59,6 +59,9 @@ impl Column {
         let kind = match field.kind {
             FieldKind::Text | FieldKind::Select(_) => ColumnKind::String,
             FieldKind::Textarea => ColumnKind::Text,
+            FieldKind::Relation(relation) if relation.is_single_id() => ColumnKind::BigInteger,
+            // A list, or a type and an id, as JSON.
+            FieldKind::Relation(_) => ColumnKind::Text,
             FieldKind::Integer => ColumnKind::BigInteger,
             FieldKind::Number => ColumnKind::Double,
             FieldKind::Boolean => ColumnKind::Boolean,

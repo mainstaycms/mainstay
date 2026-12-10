@@ -8,9 +8,10 @@ use crate::access::caller::Caller;
 use crate::config::content::Content;
 use crate::content::change::Adding;
 use crate::content::declared_global;
+use crate::content::embed;
 use crate::content::global;
+use crate::content::listing::{DEFAULT_DEPTH, parse_depth};
 use crate::content::locale::requested_locale;
-use crate::content::payload::entry_payload;
 use crate::content::refusal::Refusal;
 use crate::content::submission::Submission;
 use crate::http::handlers::entries::EntryParameters;
@@ -25,11 +26,17 @@ pub async fn show(
 ) -> laravel::Result<Json<Value>> {
     let readable = caller.read(declared_global(&handle)?)?;
     let locale = requested_locale(parameters.locale.as_deref(), &content.locales)?;
+    let depth = parse_depth(parameters.depth.as_deref(), caller.most_depth())?;
     let record = global::find(readable, locale)
         .await?
         .ok_or_else(|| Refusal::not_found(format!("the global {handle} is not written in `{locale}`")))?;
 
-    Ok(Json(entry_payload(record, readable.content_type, locale)))
+    let payload = embed::payload(readable.content_type, record, locale, depth, |target| {
+        caller.readable(target)
+    })
+    .await?;
+
+    Ok(Json(payload))
 }
 
 /// What the contract orders: the global, then who may write, then the body's size, then a write
@@ -63,5 +70,10 @@ pub async fn update(
     let change = submission.change_for(global_type, adding)?;
     let record = global::write(readable, locale, &change).await?;
 
-    Ok(Json(entry_payload(record, global_type, locale)))
+    let payload = embed::payload(global_type, record, locale, DEFAULT_DEPTH, |target| {
+        caller.readable(target)
+    })
+    .await?;
+
+    Ok(Json(payload))
 }

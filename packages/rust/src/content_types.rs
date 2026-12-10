@@ -1,5 +1,5 @@
 //! The content types this site serves. A real site replaces this file with its own, then runs
-//! `mainstay:sync`. These eight are the contract's fixtures (`contract/fixtures/seed.json`).
+//! `mainstay:sync`. These thirteen are the contract's fixtures (`contract/fixtures/seed.json`).
 
 use crate::content::content_type::ContentType;
 use crate::content::field::Field;
@@ -77,6 +77,29 @@ pub fn declare() -> Vec<ContentType> {
         ContentType::global("vault", "Vault").fields([
             Field::textarea("text").optional().localized(),
             Field::text("secret").optional().internal(),
+        ]),
+        ContentType::new("person", "Person", "people").public().fields([
+            Field::textarea("bio").optional().localized(),
+            Field::integer("rate").internal(),
+            Field::relation("mentor", &["person"]).optional(),
+        ]),
+        ContentType::new("dossier", "Dossier", "dossiers")
+            .fields([Field::text("code"), Field::text("secret").optional().internal()]),
+        ContentType::new("story", "Story", "stories").public().fields([
+            Field::relation("author", &["person"]).optional(),
+            Field::relation_list("editors", &["person"]).optional(),
+            Field::relation("file", &["dossier"]).optional(),
+            Field::relation_list("refs", &["person", "story"]).optional(),
+        ]),
+        ContentType::new("link", "Link", "links").public().fields([
+            Field::relation("lead", &["sample"]),
+            Field::relation("either", &["sample", "scrap"]).optional(),
+            Field::relation_list("many", &["sample"]).optional(),
+            Field::relation_list("mixed", &["sample", "scrap"]).optional(),
+        ]),
+        ContentType::global("board", "Board").public().fields([
+            Field::relation("lead", &["sample"]).optional().localized(),
+            Field::relation_list("picks", &["sample", "scrap"]),
         ]),
     ]
 }

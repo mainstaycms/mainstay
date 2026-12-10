@@ -12,7 +12,7 @@ This is the Mainstay content API as a Laravel for Rust application. It has no fr
 - `src/http/handlers/` — Request handlers organized by resource.
 - `src/http/middleware/` — Global middleware.
 - `src/http/json_body.rs` — The bounded JSON body of a write. A handler that writes takes the raw body, so the caller is judged first.
-- `src/content/` — The content model: types (entry types and globals), fields, their tables, schema sync, listing and `where` rules, what a create or an update takes, the store, `global.rs` (the one record of a global) and the seed.
+- `src/content/` — The content model: types (entry types and globals), fields, their tables, schema sync, listing and `where` rules, what a create or an update takes, the store, `global.rs` (the one record of a global), relations (`relation.rs` the shape of a reference, `targets.rs` what a write holds new ones to, `embed.rs` what a read follows) and the seed.
 - `src/config/` — Application configuration structs.
 - `database/migrations/` — Migrations for fixed tables (roles, accounts, tokens); content tables come from `mainstay:sync`.
 - `database/seeders/` — The seeder that loads the contract's seed file.
@@ -38,7 +38,9 @@ This is the Mainstay content API as a Laravel for Rust application. It has no fr
 - Who may write is decided before the body is read; an entry is found (404) before its caller is judged, as the contract orders. The one exception is an update of an entry not written in the default locale, whose body is read for its `locale` first (`Submission::names_locale`).
 - A write's transaction opens with a write to the entry's row (`UPDATE ... SET updated_at`), never a read: that row lock makes writers of one entry take turns on PostgreSQL and MySQL, and takes SQLite's write lock without the read-then-write upgrade that SQLite refuses at once. An update stamps `updated_at` a second time once it holds the row, so a writer that waited is never stamped before the one it waited for. Writes run through `transaction_with_attempts`, which runs them again after a deadlock or a busy SQLite.
 - An update writes only the fields given, with a plain `UPDATE`; never read a row and write it back whole.
-- Trashing sets `deleted_at` and leaves the row, so an id is never given again. Every read goes through `store::entries_of`, which leaves trashed rows out.
+- Trashing sets `deleted_at` and leaves the row, so an id is never given again. Every read goes through `store::entries_of`, which leaves trashed rows out (`store::live_ids`, which only asks whether a target is there, filters them itself).
+- New relation references are checked inside the write's transaction, after its first write has taken the lock: a create inserts first, an update and a global stamp first, read what the fields hold, then write the values. A reference already held is not checked again.
+- Reads follow relations a level at a time, one query per target type (`content/embed.rs`), through `Caller::readable` of the target's type. A reference that is not embedded is answered as stored, whatever the reason.
 - A global is a `ContentType::global` in the same list as the entry types, with its handle as its capability noun (`edit_<handle>`, `edit_globals`; only `edit` and `publish`). Its write (`content/global.rs`) opens with the same kind of write to its row: an `UPDATE`, then, where it matched nothing, `insert_or_ignore` of the row (unique on `site_id`) and the `UPDATE` again. Never read before the row is held: on MySQL a plain read opens a snapshot older than the writer waited for. What a first write inserts is validated before the transaction from one read of the locales written (`global::written_locales`), which is safe because nothing written is ever taken back; a write that lost the race writes only its given fields.
 - Values reach SQL as bound parameters only, through the `db` builder.
 
