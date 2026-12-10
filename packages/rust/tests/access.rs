@@ -28,7 +28,7 @@ async fn nobody_is_refused_a_private_type_and_not_listed_it(app: Application) ->
     app.get(format!("{API}/types"))
         .await
         .assert_ok()
-        .assert_json_count_at("data", 9);
+        .assert_json_count_at("data", 13);
 
     Ok(())
 }

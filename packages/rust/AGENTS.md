@@ -12,7 +12,7 @@ This is the Mainstay content API as a Laravel for Rust application. It has no fr
 - `src/http/handlers/` — Request handlers organized by resource.
 - `src/http/middleware/` — Global middleware.
 - `src/http/json_body.rs` — The bounded JSON body of a write. A handler that writes takes the raw body, so the caller is judged first.
-- `src/content/` — The content model: types (entry types and globals), fields, their tables, schema sync, listing and `where` rules, what a create or an update takes, the store, `global.rs` (the one record of a global), relations (`relation.rs` the shape of a reference, `targets.rs` what a write holds new ones to, `embed.rs` what a read follows) and the seed.
+- `src/content/` — The content model: types (entry types, taxonomies and globals), fields, their tables, schema sync, listing and `where` rules, what a create or an update takes, the store, `global.rs` (the one record of a global), relations (`relation.rs` the shape of a reference, `targets.rs` what a write holds new ones to, `embed.rs` what a read follows), `terms.rs` (the rows behind a terms field) and the seed.
 - `src/config/` — Application configuration structs.
 - `database/migrations/` — Migrations for fixed tables (roles, accounts, tokens); content tables come from `mainstay:sync`.
 - `database/seeders/` — The seeder that loads the contract's seed file.
@@ -42,6 +42,8 @@ This is the Mainstay content API as a Laravel for Rust application. It has no fr
 - New relation references are checked inside the write's transaction, after its first write has taken the lock: a create inserts first, an update and a global stamp first, read what the fields hold, then write the values. A reference already held is not checked again.
 - Reads follow relations a level at a time, one query per target type (`content/embed.rs`), through `Caller::readable` of the target's type. A reference that is not embedded is answered as stored, whatever the reason.
 - A global is a `ContentType::global` in the same list as the entry types, with its handle as its capability noun (`edit_<handle>`, `edit_globals`; only `edit` and `publish`). Its write (`content/global.rs`) opens with the same kind of write to its row: an `UPDATE`, then, where it matched nothing, `insert_or_ignore` of the row (unique on `site_id`) and the `UPDATE` again. Never read before the row is held: on MySQL a plain read opens a snapshot older than the writer waited for. What a first write inserts is validated before the transaction from one read of the locales written (`global::written_locales`), which is safe because nothing written is ever taken back; a write that lost the race writes only its given fields.
+- A terms field is a list relation (`FieldKind::relation`) with rows for storage: reading, target checks and embedding are the relation's, and `content/terms.rs` alone touches `<taxonomy>_entries`. Its rows are replaced inside the entry's write, with the row held. Trashing a term writes nothing.
+- A taxonomy is an entry type to every route; only `access/capability.rs` differs, where whatever is asked of a term is `manage`.
 - Values reach SQL as bound parameters only, through the `db` builder.
 
 ## Skills

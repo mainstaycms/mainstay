@@ -1,6 +1,6 @@
 use serde_json::{Value, json};
 
-use super::content_type::ContentType;
+use super::content_type::{ContentType, Shape};
 use super::field::Field;
 
 /// A content type as one caller reads it. Payloads, descriptions, queries and sorting all take
@@ -36,7 +36,11 @@ impl<'a> Readable<'a> {
         json!({
             "handle": self.content_type.handle,
             "label": self.content_type.label,
-            "shape": if self.content_type.is_global() { "global" } else { "entry" },
+            "shape": match self.content_type.shape {
+                Shape::Entry => "entry",
+                Shape::Global => "global",
+                Shape::Taxonomy => "taxonomy",
+            },
             "routed": false,
             "public": self.content_type.is_public,
             "input": {

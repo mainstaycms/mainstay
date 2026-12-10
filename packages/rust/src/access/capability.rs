@@ -12,18 +12,16 @@ const EDIT_OTHERS: &str = "edit_others";
 const PUBLISH: &str = "publish";
 const DELETE: &str = "delete";
 const DELETE_OTHERS: &str = "delete_others";
+const MANAGE: &str = "manage";
 const ENTRY_VERBS: [&str; 6] = [EDIT, EDIT_PUBLISHED, EDIT_OTHERS, PUBLISH, DELETE, DELETE_OTHERS];
 const GLOBAL_VERBS: [&str; 2] = [EDIT, PUBLISH];
+const TAXONOMY_VERBS: [&str; 1] = [MANAGE];
+const SHAPES: [Shape; 3] = [Shape::Entry, Shape::Global, Shape::Taxonomy];
 const EVERY_ENTRY_TYPE: &str = "entries";
 const EVERY_GLOBAL: &str = "globals";
-/// The names that belong to no entry type or global.
-const OTHER_NAMES: [&str; 5] = [
-    "manage_terms",
-    "upload_media",
-    "edit_others_media",
-    "manage_users",
-    "manage_settings",
-];
+const EVERY_TAXONOMY: &str = "terms";
+/// The names that belong to no type.
+const OTHER_NAMES: [&str; 4] = ["upload_media", "edit_others_media", "manage_users", "manage_settings"];
 
 /// What an account's role and the account itself allow and deny.
 #[derive(Clone, Debug, Default)]
@@ -72,6 +70,9 @@ impl Account {
     }
 
     fn may(&self, verb: &str, limit: &[String], content_type: &ContentType) -> bool {
+        // A term takes `manage` for whatever is asked of an entry, so no entry capability writes
+        // or shows one, and whose it is never matters.
+        let verb = if content_type.is_taxonomy() { MANAGE } else { verb };
         let names = [
             name_of(verb, content_type.plural),
             name_of(verb, every_noun(content_type.shape)),
@@ -88,7 +89,7 @@ impl Account {
             return is_everything(&self.role) && self.denials.is_empty();
         }
 
-        for shape in [Shape::Entry, Shape::Global] {
+        for shape in SHAPES {
             for verb in verbs(shape) {
                 let every = name_of(verb, every_noun(shape));
                 let of_shape = || types.iter().filter(|content_type| content_type.shape == shape);
@@ -128,7 +129,7 @@ pub fn check_names_are_distinct(types: &[ContentType]) -> Result<(), String> {
 }
 
 fn derived_names(types: &[ContentType]) -> impl Iterator<Item = String> {
-    [Shape::Entry, Shape::Global]
+    SHAPES
         .into_iter()
         .flat_map(move |shape| {
             types
@@ -145,6 +146,7 @@ fn verbs(shape: Shape) -> &'static [&'static str] {
     match shape {
         Shape::Entry => &ENTRY_VERBS,
         Shape::Global => &GLOBAL_VERBS,
+        Shape::Taxonomy => &TAXONOMY_VERBS,
     }
 }
 
@@ -153,6 +155,7 @@ fn every_noun(shape: Shape) -> &'static str {
     match shape {
         Shape::Entry => EVERY_ENTRY_TYPE,
         Shape::Global => EVERY_GLOBAL,
+        Shape::Taxonomy => EVERY_TAXONOMY,
     }
 }
 
@@ -345,6 +348,48 @@ mod tests {
         assert!(!hands_out(&account(&["edit_banner"], &[], &[]), "edit_globals"));
         assert!(!hands_out(&account(&["*"], &[], &["edit_banner"]), "edit_globals"));
         assert!(hands_out(&account(&["*"], &[], &["edit_banner"]), "publish_globals"));
+    }
+
+    #[test]
+    fn a_term_is_written_and_its_internals_seen_with_manage_alone() {
+        let types = vec![
+            ContentType::taxonomy("tag", "Tag", "tags"),
+            ContentType::new("memo", "Memo", "memos"),
+        ];
+        let tag = &types[0];
+        let admin = account(&["*"], &[], &[]);
+        let may_all = |account: &Account, limit: &[&str]| {
+            let limit = list(limit);
+
+            [
+                account.may_edit(&limit, tag),
+                account.may_create(&limit, tag),
+                account.may_update(&limit, tag, false),
+                account.may_delete(&limit, tag, false),
+            ]
+        };
+
+        for limit in [["*"], ["manage_tags"], ["manage_terms"]] {
+            assert_eq!(may_all(&admin, &limit), [true; 4], "{limit:?}");
+        }
+        assert_eq!(
+            may_all(&account(&["manage_terms"], &[], &["edit_entries"]), &["manage_tags"]),
+            [true; 4]
+        );
+        let entry_names = ["edit_entries", "publish_entries", "delete_entries", "edit_tags"];
+        assert_eq!(may_all(&admin, &entry_names), [false; 4]);
+        assert_eq!(may_all(&account(&["edit_entries"], &[], &[]), &["*"]), [false; 4]);
+        assert_eq!(may_all(&account(&["*"], &[], &["manage_tags"]), &["*"]), [false; 4]);
+        assert_eq!(may_all(&account(&["*"], &[], &["manage_terms"]), &["*"]), [false; 4]);
+        assert!(!account(&["manage_terms"], &[], &[]).may_edit(&list(&["*"]), &types[1]));
+
+        for name in ["manage_tags", "manage_terms"] {
+            assert!(admin.may_hand_out(name, &types), "{name}");
+        }
+        assert!(!admin.may_hand_out("edit_tags", &types));
+        assert!(!is_derived("delete_terms", &types));
+        assert!(!account(&["*"], &[], &["manage_tags"]).may_hand_out("manage_terms", &types));
+        assert!(account(&["manage_terms"], &[], &[]).may_hand_out("manage_tags", &types));
     }
 
     #[test]

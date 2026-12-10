@@ -9,7 +9,11 @@ use laravel::testing::prelude::*;
 async fn forget(handle: &str) -> laravel::Result<()> {
     let connection = db::default_connection()?;
 
-    for table in [format!("{handle}_locales"), handle.to_owned()] {
+    for table in [
+        format!("{handle}_entries"),
+        format!("{handle}_locales"),
+        handle.to_owned(),
+    ] {
         connection.schema().drop_if_exists(table.as_str()).await?;
     }
 
@@ -260,6 +264,40 @@ async fn a_table_made_before_owners_and_the_trash_is_given_both_columns(_app: Ap
         ]
     );
     assert!(sync(&[probe("probe_older", [])]).await?.is_empty());
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_taxonomy_is_given_its_table_of_holders_once(_app: Application) -> laravel::Result<()> {
+    forget("probe_terms").await?;
+    let taxonomy = [ContentType::taxonomy("probe_terms", "Probe", "probes")];
+
+    let first = sync(&taxonomy).await?;
+
+    assert_eq!(
+        first,
+        [
+            "created table probe_terms",
+            "created table probe_terms_locales",
+            "created table probe_terms_entries"
+        ]
+    );
+    assert_eq!(sync(&taxonomy).await?, Vec::<String>::new());
+
+    // A table of that name made another way is refused, not written to.
+    let connection = db::default_connection()?;
+    connection.schema().drop_if_exists("probe_terms_entries").await?;
+    connection
+        .schema()
+        .create("probe_terms_entries", |table| {
+            table.string("term_id");
+        })
+        .await?;
+    let refused = refusal(&taxonomy).await;
+    assert!(refused.contains("probe_terms_entries.term_id"), "{refused}");
+    assert!(refused.contains("probe_terms_entries.position: missing"), "{refused}");
+    forget("probe_terms").await?;
 
     Ok(())
 }

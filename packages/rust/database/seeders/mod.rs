@@ -2,13 +2,14 @@ use std::collections::HashMap;
 
 use laravel::db::{self, Driver, Json, Values, seeder, values};
 use laravel::prelude::*;
+use serde_json::Map;
 
 use crate::access::{ROLES_TABLE, TOKENS_TABLE, USERS_TABLE, token};
 use crate::config::content::Content;
 use crate::content;
 use crate::content::content_type::ContentType;
 use crate::content::seed::{SeedEntry, SeedFile};
-use crate::content::store;
+use crate::content::{store, terms};
 
 /// Replace every entry, role, account and token with those of the contract's seed file, so a rerun leaves the same state. The tables
 /// are `mainstay:sync`'s to create.
@@ -17,6 +18,14 @@ pub async fn database() -> laravel::Result<()> {
     let seed = read_seed_file().await?;
 
     // `db:seed` runs this in a transaction of its own, so a failure leaves the entries as they were...
+    // All the terms rows first: any type's entries below may write to any taxonomy's.
+    for taxonomy in content::types()
+        .iter()
+        .filter(|content_type| content_type.is_taxonomy())
+    {
+        db::table(taxonomy.term_entries_table().name).delete().await?;
+    }
+
     for content_type in content::types() {
         db::table(content_type.locales_table()).delete().await?;
         db::table(content_type.main_table()).delete().await?;
@@ -95,6 +104,8 @@ async fn insert(content_type: &ContentType, entry: &SeedEntry) -> laravel::Resul
     for (locale, translation) in &entry.translations {
         store::insert_translation(content_type, entry.id, locale, translation).await?;
     }
+
+    terms::replace(content_type, entry.id, &entry.fields, &Map::new()).await?;
 
     Ok(())
 }

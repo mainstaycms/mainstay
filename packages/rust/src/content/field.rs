@@ -17,6 +17,8 @@ pub enum FieldKind {
     Moment,
     Select(&'static [&'static str]),
     Relation(Relation),
+    /// A list of one taxonomy's terms: a list relation to it, kept in rows of its own.
+    Terms(Relation),
 }
 
 /// One field of a content type. It is required and shared by every locale unless said otherwise.
@@ -122,6 +124,14 @@ impl Field {
         Self::new(name, FieldKind::Relation(Relation { to, is_many: true }))
     }
 
+    /// A list of the terms of one taxonomy.
+    pub fn terms(name: &'static str, of: &'static str) -> Self {
+        // Declarations are made once, as the app boots.
+        let to = vec![of].leak();
+
+        Self::new(name, FieldKind::Terms(Relation { to, is_many: true }))
+    }
+
     /// The implicit first field of every type, translated per locale as PHP's is.
     pub fn title() -> Self {
         Self::text(TITLE_FIELD_NAME).localized()
@@ -169,6 +179,11 @@ impl Field {
         }
     }
 
+    /// Whether its value is a column of the type's tables, as every field's but a terms field's is.
+    pub fn is_column(&self) -> bool {
+        !matches!(self.kind, FieldKind::Terms(_))
+    }
+
     /// The most characters a text holds.
     pub fn max_characters(&self) -> usize {
         self.maximum.map_or(TEXT_MAX_LENGTH, |maximum| maximum as usize)
@@ -195,9 +210,13 @@ impl Field {
             form["options"] = json!(options);
         }
 
-        if let FieldKind::Relation(relation) = self.kind {
-            form["to"] = json!(relation.to);
-            form["many"] = json!(relation.is_many);
+        match self.kind {
+            FieldKind::Relation(relation) => {
+                form["to"] = json!(relation.to);
+                form["many"] = json!(relation.is_many);
+            }
+            FieldKind::Terms(terms) => form["of"] = json!(terms.to[0]),
+            _ => {}
         }
 
         if self.is_localized {
@@ -240,10 +259,10 @@ impl Field {
             _ => {}
         }
 
-        let is_nullable = match self.kind {
+        let is_nullable = match self.kind.relation() {
             // As PHP's: one target admits null even where required, and a list never does.
-            FieldKind::Relation(relation) => !relation.is_many,
-            _ => !self.is_required,
+            Some(relation) => !relation.is_many,
+            None => !self.is_required,
         };
 
         if is_nullable {
@@ -255,6 +274,14 @@ impl Field {
 }
 
 impl FieldKind {
+    /// What the field points at, where it holds references to entries: a relation, or terms.
+    pub fn relation(self) -> Option<Relation> {
+        match self {
+            Self::Relation(relation) | Self::Terms(relation) => Some(relation),
+            _ => None,
+        }
+    }
+
     fn contract_name(self) -> &'static str {
         match self {
             Self::Text => "text",
@@ -266,6 +293,7 @@ impl FieldKind {
             Self::Moment => "moment",
             Self::Select(_) => "select",
             Self::Relation(_) => "relation",
+            Self::Terms(_) => "terms",
         }
     }
 
@@ -278,7 +306,7 @@ impl FieldKind {
             Self::Date => json!({ "type": "string", "format": "date" }),
             Self::Moment => json!({ "type": "string", "format": "date-time" }),
             Self::Select(options) => json!({ "type": "string", "enum": options }),
-            Self::Relation(relation) => relation_schema(relation),
+            Self::Relation(relation) | Self::Terms(relation) => relation_schema(relation),
         }
     }
 }

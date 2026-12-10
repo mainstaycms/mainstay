@@ -45,6 +45,11 @@ pub enum Test {
     },
     /// Not null, and none of these.
     NotIn(Vec<Value<'static>>),
+    /// Holds one of these terms of the taxonomy.
+    Holding {
+        taxonomy: &'static str,
+        ids: Vec<i64>,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -147,6 +152,10 @@ fn operators<'a>(name: &str, condition: &'a RawValue) -> Result<Vec<(String, &'a
 
 /// `None` for a test every entry passes.
 fn test_of(column: ListingColumn, operator: &str, sent: &RawValue) -> Result<Option<Test>, String> {
+    if let FieldKind::Terms(terms) = column.kind() {
+        return holding(terms.to[0], operator, sent).map(Some);
+    }
+
     let comparison = match operator {
         "in" => return Ok(Some(one_of(column, sent)?)),
         "not_in" => return none_of(column, sent),
@@ -166,6 +175,18 @@ fn test_of(column: ListingColumn, operator: &str, sent: &RawValue) -> Result<Opt
     }
 
     compared(column, comparison, sent).map(Some)
+}
+
+/// Only `=` and `in`, of term ids: `null`, a blank string and anything else is no id.
+fn holding(taxonomy: &'static str, operator: &str, sent: &RawValue) -> Result<Test, String> {
+    let items = match operator {
+        "=" => vec![sent],
+        "in" => list(sent)?,
+        _ => return Err("terms take only `=` and `in`".to_owned()),
+    };
+    let ids = items.into_iter().map(read_id).collect::<Result<_, _>>()?;
+
+    Ok(Test::Holding { taxonomy, ids })
 }
 
 fn compared(column: ListingColumn, comparison: Comparison, sent: &RawValue) -> Result<Test, String> {

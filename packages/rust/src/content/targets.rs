@@ -1,4 +1,4 @@
-//! Holds what a write adds to its relation fields to targets that are there: entries of the type
+//! Holds what a write adds to its relation and terms fields to targets that are there: entries of the type
 //! named, not trashed, in any locale.
 
 use std::collections::HashSet;
@@ -8,7 +8,6 @@ use serde_json::{Map, Value};
 
 use super::content_type::ContentType;
 use super::declared_entry_type;
-use super::field::FieldKind;
 use super::relation::{Target, ids_by_type};
 use super::store;
 
@@ -26,9 +25,7 @@ pub async fn refuse_missing(
     let added: Vec<(&str, Vec<Target>)> = content_type
         .all_fields()
         .filter_map(|field| {
-            let FieldKind::Relation(relation) = field.kind else {
-                return None;
-            };
+            let relation = field.kind.relation()?;
             let value = given.get(field.name)?;
             let held: HashSet<Target> = held
                 .get(field.name)

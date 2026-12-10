@@ -1,9 +1,9 @@
 # Mainstay for Rust
 
-Slices 1, 2b, 3, 4, 5, 6, 7 and 8 of Mainstay as a native app on [Laravel for Rust](https://laravel.com/rust/docs): the
+Slices 1, 2b, 3, 4, 5, 6, 7, 8 and 9 of Mainstay as a native app on [Laravel for Rust](https://laravel.com/rust/docs): the
 content API of `contract/` (types, entries, listing with filtering, sort and pagination, content locales,
 API tokens and permissions, creating, updating, translating and trashing entries, reading and writing globals,
-relation fields read to a `depth`), stored in
+relation fields read to a `depth`, taxonomies, their terms and terms fields), stored in
 PostgreSQL, MySQL or SQLite. The contract is in `../../contract`; this app passes its black-box
 suite.
 
@@ -66,6 +66,30 @@ target the reader may see is embedded as its own payload. The rules are in
 - A reference is stored as the target's id with no foreign key. Trashing a target writes nothing
   to the entries pointing at it.
 
+## Taxonomies
+
+A taxonomy is a type whose entries are terms, and a terms field on an entry type or a taxonomy holds a
+list of one taxonomy's terms:
+
+```rust
+ContentType::taxonomy("tag", "Tag", "tags").public().fields([Field::text("slug").optional().localized()]),
+ContentType::new("guide", "Guide", "guides").public().fields([Field::terms("tags", "tag").optional()]),
+```
+
+A term is read and written over the entry routes (`/entries/tag`). Writing one, and seeing its internal
+fields, takes `manage_<plural>` or `manage_terms` and nothing else; writing an entry's terms field takes
+only what writing the entry does. A write names terms by id, in the order they are to be kept, and
+creates none. `?where={"tags":3}` or `{"tags":{"in":[3,5]}}` lists the entries holding a term; a trashed
+term matches nothing. The rules are in `../../contract/content-model.md` ("Taxonomies"). Of this app:
+
+- Each taxonomy has a table `<handle>_entries` (`term_id`, `entry_type`, `entry_id`, `position`), which
+  `mainstay:sync` creates and never changes; unique on the entry and the term, indexed on the term, with
+  no foreign key.
+- A list is not limited in number; only the 1 MiB body bounds it. Its rows are written 5000 to a
+  statement, and a read makes one query per terms field at each level, in batches of 10000 entries.
+- An update replaces the list inside its transaction, with the entry's row held, so racing updates
+  keep one whole list.
+
 ## Access
 
 A caller without a token reads the public types. `Authorization: Bearer <secret>` reads every type,
@@ -95,6 +119,7 @@ that key's JSON type. Anything else is a 422, as are a member named twice in one
 - A string compared with a text holds no NUL, unless it is blank.
 - A relation is a key only where it holds one entry of one type, with `=`, `!=`, `in` and `not_in`
   on the target's id. No relation is a sort key.
+- A terms field is a key with `=` and `in` on term ids ("Taxonomies"), and no sort key.
 - Dates are `YYYY-MM-DD` or an RFC 3339 date-time with upper-case `T` and `Z`, without leap seconds,
   from the year 1000 on.
 
@@ -165,6 +190,7 @@ written in.
 As in the PHP package, each type has two tables: one named by its handle (`id`, the shared fields,
 `created_at`, `updated_at`) and `<handle>_locales` (`parent_id`, `locale`, the localized fields;
 unique on `parent_id` + `locale`). Columns are the snake_case of the field names. Fields are not indexed; add indexes when a type grows large enough to need them.
+A terms field is no column but rows of its taxonomy's `<handle>_entries` table ("Taxonomies").
 A relation to one entry of one type is a nullable-as-declared integer column; a list, or a relation to
 several types, is JSON in a text column (null for an empty list). `mainstay:sync` can't tell those two
 JSON shapes apart, so changing a field between them, or taking a type out of `to`, needs its stored

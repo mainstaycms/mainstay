@@ -14,6 +14,7 @@ use super::refusal::Refusal;
 use super::seed::column_value;
 use super::table::{OWNER_COLUMN, TRASHED_COLUMN, column_name};
 use super::targets;
+use super::terms;
 
 /// How often a write is run again where the database cancels it for a deadlock or a lock it could
 /// not wait for. SQLite takes one writer at a time and waits five seconds for its turn, which long
@@ -22,7 +23,7 @@ use super::targets;
 // ponytail: a write queued longer is a 500; a queue in the app if that is reached.
 pub(super) const WRITE_ATTEMPTS: u32 = 12;
 /// How many ids one query binds, within the parameters every database takes in a statement.
-const IDS_PER_QUERY: usize = 10_000;
+pub(super) const IDS_PER_QUERY: usize = 10_000;
 
 pub struct Entry {
     pub id: i64,
@@ -63,7 +64,8 @@ pub async fn page_of(
         .await?
         .iter()
         .map(|row| entry(readable, row))
-        .collect::<laravel::Result<_>>()?;
+        .collect::<laravel::Result<Vec<_>>>()?;
+    let entries = terms::attach(readable, entries).await?;
 
     Ok(EntryPage { entries, total })
 }
@@ -89,7 +91,7 @@ pub async fn find_many(readable: Readable<'_>, locale: &str, ids: &[i64]) -> lar
         }
     }
 
-    Ok(entries)
+    terms::attach(readable, entries).await
 }
 
 /// Those of the ids that are entries of the type not trashed, whatever locales they are written in.
@@ -131,6 +133,7 @@ pub async fn create(
             insert_translation(content_type, id, locale, values).await?;
             // After the inserts, which on SQLite take the write lock a read would have to upgrade to.
             targets::refuse_missing(content_type, values, &Map::new(), Some((content_type.handle, id))).await?;
+            terms::replace(content_type, id, values, &Map::new()).await?;
 
             find(readable, locale, id)
                 .await?
@@ -158,7 +161,7 @@ pub async fn update(readable: Readable<'_>, locale: &str, id: i64, change: &Chan
                 return Err(not_found(content_type, locale));
             }
 
-            refuse_new_references(content_type, Some(id), locale, change).await?;
+            let held = refuse_new_references(content_type, Some(id), locale, change).await?;
 
             // Stamped again with the row held: a writer that waited for it would otherwise commit
             // after one whose clock was read later, and the entry's updated_at would go back.
@@ -171,6 +174,7 @@ pub async fn update(readable: Readable<'_>, locale: &str, id: i64, change: &Chan
             main().update(stamped).await?;
 
             write_translation(content_type, id, locale, change).await?;
+            terms::replace(content_type, id, &change.given, &held).await?;
 
             find(readable, locale, id)
                 .await?
@@ -179,7 +183,8 @@ pub async fn update(readable: Readable<'_>, locale: &str, id: i64, change: &Chan
         .await
 }
 
-/// Refuses a reference the change adds to a target that is not there. To be called with the row
+/// Refuses a reference the change adds to a target that is not there, and answers what the fields
+/// given held before the write. To be called with the row
 /// held, so that what the record already holds can't change under it; `id` is `None` for a record
 /// this write has just made, which holds nothing.
 pub(super) async fn refuse_new_references(
@@ -187,16 +192,18 @@ pub(super) async fn refuse_new_references(
     id: Option<i64>,
     locale: &str,
     change: &Change,
-) -> laravel::Result<()> {
+) -> laravel::Result<Map<String, Value>> {
     let held = match id {
         Some(id) => held_references(content_type, id, locale, &change.given).await?,
         None => Map::new(),
     };
 
-    targets::refuse_missing(content_type, &change.given, &held, None).await
+    targets::refuse_missing(content_type, &change.given, &held, None).await?;
+
+    Ok(held)
 }
 
-/// What the relation fields given hold now, the localized ones in the locale written.
+/// What the relation and terms fields given hold now, the localized ones in the locale written.
 async fn held_references(
     content_type: &ContentType,
     id: i64,
@@ -229,6 +236,14 @@ async fn held_references(
             for field in fields {
                 held.insert(field.name.to_owned(), value(field, row)?);
             }
+        }
+    }
+
+    for field in content_type.all_fields().filter(|field| given.contains_key(field.name)) {
+        if let FieldKind::Terms(relation) = field.kind {
+            let mut lists = terms::lists(content_type, relation.to[0], &[id]).await?;
+
+            held.insert(field.name.to_owned(), lists.remove(&id).unwrap_or_default().into());
         }
     }
 
@@ -374,7 +389,7 @@ fn column_values(
     fields: impl IntoIterator<Item = Field>,
     values: &Map<String, Value>,
 ) -> laravel::Result<Values> {
-    fields.into_iter().try_fold(row, |row, field| {
+    fields.into_iter().filter(Field::is_column).try_fold(row, |row, field| {
         let value = column_value(values, field).map_err(laravel::Error::msg)?;
 
         Ok(row.set(column_name(field), value))
@@ -399,17 +414,20 @@ pub(super) fn selected(readable: Readable, locale: &str) -> Builder {
     let content_type = readable.content_type;
     let main = content_type.main_table();
     let stamps = ["id", "created_at", "updated_at"].map(|column| format!("{main}.{column}"));
+    let fields = readable.fields().filter(Field::is_column);
     let columns: Vec<String> = stamps
         .into_iter()
-        .chain(readable.fields().map(|field| content_type.qualified(field)))
+        .chain(fields.map(|field| content_type.qualified(field)))
         .collect();
 
     entries_of(content_type, locale).select(columns)
 }
 
 pub(super) fn entry(readable: Readable, row: &AnyRow) -> laravel::Result<Entry> {
+    // Terms are rows of their own, which `terms::attach` adds.
     let fields = readable
         .fields()
+        .filter(Field::is_column)
         .map(|field| Ok((field.name.to_owned(), value(field, row)?)))
         .collect::<laravel::Result<_>>()?;
 
@@ -438,11 +456,13 @@ fn value(field: Field, row: &AnyRow) -> laravel::Result<Value> {
             None if relation.is_many => json!([]),
             None => Value::Null,
         },
+        FieldKind::Terms(_) => return Err(laravel::Error::msg("a terms field has no column")),
     })
 }
 
 /// The condition one filter stands for. SQL itself leaves null out of every comparison.
 fn condition(content_type: &ContentType, filter: &Filter) -> Condition {
+    // Not a column for terms, which only `Holding` asks about.
     let column = col(filter.column.qualified(content_type));
 
     match &filter.test {
@@ -467,6 +487,7 @@ fn condition(content_type: &ContentType, filter: &Filter) -> Condition {
         }
         // An empty `not in` holds for null too, hence the second condition.
         Test::NotIn(values) => column.clone().is_not_in(values.clone()) & column.is_not_null(),
+        Test::Holding { taxonomy, ids } => terms::holding(content_type, taxonomy, ids),
     }
 }
 

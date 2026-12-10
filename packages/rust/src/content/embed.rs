@@ -9,7 +9,6 @@ use serde_json::Value;
 
 use super::content_type::ContentType;
 use super::declared_entry_type;
-use super::field::FieldKind;
 use super::payload::entry_payload;
 use super::readable::Readable;
 use super::relation::{Relation, Target, ids_by_type};
@@ -90,16 +89,13 @@ pub async fn payload(
 fn targets_of((content_type, entry): &(&'static ContentType, Entry)) -> impl Iterator<Item = Target> {
     content_type
         .all_fields()
-        .filter_map(|field| match field.kind {
-            FieldKind::Relation(relation) => Some((relation, entry.fields.get(field.name)?)),
-            _ => None,
-        })
+        .filter_map(|field| Some((field.kind.relation()?, entry.fields.get(field.name)?)))
         .flat_map(|(relation, stored)| relation.targets(stored))
 }
 
 fn payload_of(content_type: &ContentType, mut entry: Entry, locale: &str, embedded: &HashMap<Target, Value>) -> Value {
     for field in content_type.all_fields() {
-        let FieldKind::Relation(relation) = field.kind else {
+        let Some(relation) = field.kind.relation() else {
             continue;
         };
 

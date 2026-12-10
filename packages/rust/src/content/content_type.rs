@@ -47,6 +47,8 @@ const LONGEST_COLUMN: usize = 63;
 pub enum Shape {
     Entry,
     Global,
+    /// An entry type whose entries are terms, which terms fields hold.
+    Taxonomy,
 }
 
 /// A content type. The implicit `title` is not among its declared fields.
@@ -84,8 +86,20 @@ impl ContentType {
         }
     }
 
+    /// A taxonomy: an entry type in every way but who may write it, and that terms fields hold it.
+    pub fn taxonomy(handle: &'static str, label: &'static str, plural: &'static str) -> Self {
+        Self {
+            shape: Shape::Taxonomy,
+            ..Self::new(handle, label, plural)
+        }
+    }
+
     pub fn is_global(&self) -> bool {
         self.shape == Shape::Global
+    }
+
+    pub fn is_taxonomy(&self) -> bool {
+        self.shape == Shape::Taxonomy
     }
 
     pub fn public(mut self) -> Self {
@@ -140,13 +154,19 @@ impl ContentType {
             });
         }
 
-        json!({
+        let mut form = json!({
             "handle": self.handle,
             "label": self.label,
             "plural": self.plural,
             "public": self.is_public,
             "fields": fields,
-        })
+        });
+
+        if self.is_taxonomy() {
+            form["shape"] = json!("taxonomy");
+        }
+
+        form
     }
 }
 
@@ -162,6 +182,7 @@ pub fn validate_all(types: &[ContentType]) -> Result<(), String> {
         }
 
         validate_targets(content_type, types)?;
+        validate_terms(content_type, types)?;
     }
 
     Ok(())
@@ -189,6 +210,33 @@ fn validate_targets(content_type: &ContentType, types: &[ContentType]) -> Result
                 field.name, content_type.handle
             ));
         }
+    }
+
+    Ok(())
+}
+
+/// A terms field names a declared taxonomy, one field to each, is shared by every locale, and is
+/// held by an entry type or a taxonomy only.
+fn validate_terms(content_type: &ContentType, types: &[ContentType]) -> Result<(), String> {
+    let mut taken = Vec::new();
+
+    for field in &content_type.declared_fields {
+        let FieldKind::Terms(terms) = field.kind else {
+            continue;
+        };
+        let of = terms.to[0];
+        let is_taxonomy = types
+            .iter()
+            .any(|target| target.handle == of && target.shape == Shape::Taxonomy);
+
+        if content_type.is_global() || field.is_localized || !is_taxonomy || taken.contains(&of) {
+            return Err(format!(
+                "terms field `{}` of `{}` must be a shared field of an entry type, the only one naming a declared taxonomy",
+                field.name, content_type.handle
+            ));
+        }
+
+        taken.push(of);
     }
 
     Ok(())
@@ -261,8 +309,8 @@ fn validate_field(field: &Field) -> Result<(), String> {
 
     validate_bounds(field)?;
 
-    if matches!(field.kind, FieldKind::Relation(_)) && field.default.is_some() {
-        return Err(format!("relation `{name}` can't have a default"));
+    if field.kind.relation().is_some() && field.default.is_some() {
+        return Err(format!("`{name}` points at entries, so it can't have a default"));
     }
 
     if let Some(default) = field.default
@@ -404,6 +452,27 @@ mod tests {
         ] {
             assert!(validate(field).is_err(), "{field:?}");
         }
+    }
+
+    #[test]
+    fn a_terms_field_names_a_taxonomy_once_and_only_an_entry_holds_one() {
+        let tag = || ContentType::taxonomy("tag", "Tag", "tags");
+        let validate = |holder: ContentType| validate_all(&[tag(), declare("post", &[]), holder]);
+        let page = |fields: Vec<Field>| ContentType::new("page", "Page", "pages").fields(fields);
+
+        assert_eq!(validate(page(vec![Field::terms("tags", "tag")])), Ok(()));
+        for fields in [
+            vec![Field::terms("tags", "post")],
+            vec![Field::terms("tags", "ghost")],
+            vec![Field::terms("tags", "tag").localized()],
+            vec![Field::terms("tags", "tag").default(1)],
+            vec![Field::terms("tags", "tag").max(1)],
+            vec![Field::terms("tags", "tag"), Field::terms("more", "tag")],
+        ] {
+            assert!(validate(page(fields.clone())).is_err(), "{fields:?}");
+        }
+        assert!(validate(ContentType::global("banner", "Banner").fields([Field::terms("tags", "tag")])).is_err());
+        assert_eq!(tag().contract_form()["shape"], "taxonomy");
     }
 
     #[test]

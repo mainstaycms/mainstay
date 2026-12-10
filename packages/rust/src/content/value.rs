@@ -79,7 +79,7 @@ pub fn stored_value(field: Field, sent: Option<&RawValue>) -> Result<Value, Stri
         };
     };
 
-    if let FieldKind::Relation(relation) = field.kind {
+    if let Some(relation) = field.kind.relation() {
         return match relation.read(written)? {
             Value::Null => no_value(field),
             references => Ok(references),
@@ -142,7 +142,9 @@ fn string_value(field: Field, kind: FieldKind, text: &str) -> Result<Value, Stri
                 .map(|second| second.to_string().into())
                 .ok_or_else(|| "the moment is past the last that can be stored".to_owned())
         }
-        FieldKind::Integer | FieldKind::Number | FieldKind::Boolean | FieldKind::Relation(_) => Err(wrong_type()),
+        FieldKind::Integer | FieldKind::Number | FieldKind::Boolean | FieldKind::Relation(_) | FieldKind::Terms(_) => {
+            Err(wrong_type())
+        }
     }
 }
 

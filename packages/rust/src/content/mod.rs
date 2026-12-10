@@ -21,6 +21,7 @@ pub mod sync;
 pub mod table;
 mod targets;
 pub mod temporal;
+pub mod terms;
 mod unique_json;
 mod value;
 

@@ -55,8 +55,10 @@ impl Column {
         }
     }
 
-    fn of(field: Field) -> Self {
+    /// `None` for a field kept in rows of its own.
+    fn of(field: Field) -> Option<Self> {
         let kind = match field.kind {
+            FieldKind::Terms(_) => return None,
             FieldKind::Text | FieldKind::Select(_) => ColumnKind::String,
             FieldKind::Textarea => ColumnKind::Text,
             FieldKind::Relation(relation) if relation.is_single_id() => ColumnKind::BigInteger,
@@ -69,11 +71,11 @@ impl Column {
             FieldKind::Moment => ColumnKind::Timestamp,
         };
 
-        Self {
+        Some(Self {
             name: column_name(field),
             kind,
             is_nullable: !field.is_required,
-        }
+        })
     }
 
     /// Whether the column holds a value of the entry, as opposed to what ties its rows together.
@@ -126,7 +128,7 @@ impl ContentType {
         let columns_of = |is_localized| {
             self.all_fields()
                 .filter(move |field| field.is_localized == is_localized)
-                .map(Column::of)
+                .filter_map(Column::of)
         };
 
         let mut main = vec![Column::required("id", ColumnKind::Id)];
@@ -160,6 +162,21 @@ impl ContentType {
         ]
     }
 
+    /// The rows that say which entries hold a taxonomy's terms, one to an entry and term, with the
+    /// term's place in the entry's list. Named by a suffix no handle may end in, and with no foreign
+    /// key, as a relation has none.
+    pub fn term_entries_table(&self) -> Table {
+        Table {
+            name: term_entries_table(self.handle),
+            columns: vec![
+                Column::required("term_id", ColumnKind::ParentId),
+                Column::required("entry_type", ColumnKind::String),
+                Column::required("entry_id", ColumnKind::ParentId),
+                Column::required("position", ColumnKind::BigInteger),
+            ],
+        }
+    }
+
     /// A column of either table, qualified by the table that holds it.
     pub fn qualified(&self, field: Field) -> String {
         let table = if field.is_localized {
@@ -175,6 +192,10 @@ impl ContentType {
     pub fn locales_join(&self) -> laravel::db::Condition {
         col(format!("{}.id", self.main_table())).eq(col(format!("{}.parent_id", self.locales_table())))
     }
+}
+
+pub fn term_entries_table(taxonomy: &str) -> String {
+    format!("{taxonomy}_entries")
 }
 
 pub fn column_name(field: Field) -> String {

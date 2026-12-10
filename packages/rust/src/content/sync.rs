@@ -7,8 +7,12 @@ use laravel::db::{self, AnyConnection, AnyTransaction, Driver};
 use super::content_type::ContentType;
 use super::table::{Column, ColumnKind, SITE_COLUMN, Table};
 
+/// An entry holds a term once; also the way to an entry's terms.
+const TERM_ENTRY_KEY: [&str; 3] = ["entry_type", "entry_id", "term_id"];
+
 enum Change<'a> {
     CreateTable(&'a ContentType, Table),
+    CreateTermEntries(&'a ContentType, Table),
     AddColumn(String, Column),
 }
 
@@ -48,6 +52,10 @@ pub async fn sync(types: &[ContentType]) -> laravel::Result<Vec<String>> {
 
         plan_table(&connection, content_type, &main, &locales, &mut plan).await?;
         plan_table(&connection, content_type, &locales, &main, &mut plan).await?;
+
+        if content_type.is_taxonomy() {
+            plan_term_entries(&connection, content_type, &mut plan).await?;
+        }
     }
 
     if !plan.mismatches.is_empty() {
@@ -103,14 +111,9 @@ async fn plan_table<'a>(
         let qualified = format!("{name}.{}", column.name);
 
         match live.iter().find(|live| live.name == column.name) {
-            Some(live) if !matches(connection.driver(), column, live) => plan.mismatches.push(format!(
-                "{qualified}: {}{} in the database, declared {}{}",
-                live.type_name,
-                nullability(live.nullable),
-                type_name(connection.driver(), column.kind),
-                nullability(column.is_nullable),
-            )),
-            Some(_) => {}
+            Some(live) => plan
+                .mismatches
+                .extend(mismatch(connection.driver(), &qualified, column, live)),
             None if !column.is_content() => plan
                 .mismatches
                 .push(format!("{qualified}: missing, and the table can't be given it")),
@@ -129,6 +132,55 @@ async fn plan_table<'a>(
         plan_locales_constraints(connection, content_type, plan).await?;
     } else if content_type.is_global() {
         plan_global_constraint(connection, content_type, plan).await?;
+    }
+
+    Ok(())
+}
+
+fn mismatch(driver: Driver, qualified: &str, column: &Column, live: &LiveColumn) -> Option<String> {
+    (!matches(driver, column, live)).then(|| {
+        format!(
+            "{qualified}: {}{} in the database, declared {}{}",
+            live.type_name,
+            nullability(live.nullable),
+            type_name(driver, column.kind),
+            nullability(column.is_nullable),
+        )
+    })
+}
+
+/// A taxonomy's table of the entries holding its terms, made whole or left as it is.
+async fn plan_term_entries<'a>(
+    connection: &AnyConnection,
+    taxonomy: &'a ContentType,
+    plan: &mut Plan<'a>,
+) -> laravel::Result<()> {
+    let table = taxonomy.term_entries_table();
+    let name = table.name.as_str();
+
+    if !connection.schema().has_table(name).await? {
+        plan.changes.push(Change::CreateTermEntries(taxonomy, table.clone()));
+        return Ok(());
+    }
+
+    let live = connection.schema().columns(name).await?;
+
+    for column in &table.columns {
+        let qualified = format!("{name}.{}", column.name);
+
+        match live.iter().find(|live| live.name == column.name) {
+            Some(live) => plan
+                .mismatches
+                .extend(mismatch(connection.driver(), &qualified, column, live)),
+            None => plan
+                .mismatches
+                .push(format!("{qualified}: missing, and the table can't be given it")),
+        }
+    }
+
+    if !connection.schema().has_unique(name, TERM_ENTRY_KEY).await? {
+        plan.mismatches
+            .push(format!("{name}: no unique index on (entry_type, entry_id, term_id)"));
     }
 
     Ok(())
@@ -213,6 +265,28 @@ async fn apply(target: &mut Target<'_, '_>, change: Change<'_>) -> laravel::Resu
                             .unique(["parent_id", "locale"])
                             .name(format!("{handle}_locale_unique"));
                     }
+                })
+                .await?;
+
+            Ok(format!("created table {}", table.name))
+        }
+        Change::CreateTermEntries(taxonomy, table) => {
+            target
+                .schema()
+                .create(table.name.as_str(), |blueprint| {
+                    for column in &table.columns {
+                        column.define(blueprint, column.is_nullable, false);
+                    }
+
+                    let handle = taxonomy.handle;
+
+                    blueprint
+                        .unique(TERM_ENTRY_KEY)
+                        .name(format!("{handle}_entries_unique"));
+                    // `where` looks an entry up by its term.
+                    blueprint
+                        .index(["term_id", "entry_type"])
+                        .name(format!("{handle}_term_index"));
                 })
                 .await?;
 

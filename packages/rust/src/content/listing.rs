@@ -1,5 +1,4 @@
 use super::column::ListingColumn;
-use super::field::FieldKind;
 use super::readable::Readable;
 use super::refusal::Refusal;
 
@@ -97,7 +96,7 @@ pub fn parse_sort(raw: Option<&str>, readable: Readable) -> Result<Vec<SortKey>,
         };
 
         let column = ListingColumn::named(name, readable)
-            .filter(|column| !matches!(column.kind(), FieldKind::Relation(_)))
+            .filter(|column| column.kind().relation().is_none())
             .ok_or_else(|| Refusal::unprocessable(format!("cannot sort by `{name}`")))?;
 
         if keys.iter().any(|(taken, _)| taken == name) {
