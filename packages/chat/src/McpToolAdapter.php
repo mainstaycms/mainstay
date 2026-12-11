@@ -10,6 +10,7 @@ use Laravel\Ai\Tools\Request;
 use Laravel\Mcp\Request as McpRequest;
 use Laravel\Mcp\Response;
 use Laravel\Mcp\ResponseFactory;
+use Mainstay\Api\Operations;
 use Mainstay\Mcp\Tool as McpTool;
 
 /*
@@ -59,7 +60,7 @@ class McpToolAdapter implements Approvable, Tool
 
             return $structured === null
                 ? $result->responses()->map(fn (Response $response) => $this->text($response))->implode("\n")
-                : json_encode($structured, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+                : json_encode($structured, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR, Operations::ENCODING_DEPTH);
         }
 
         return ($result->isError() ? 'Error: ' : '').$result->content();

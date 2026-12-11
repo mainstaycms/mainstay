@@ -31,11 +31,16 @@ class Conversations
         return self::ownedBy($user)->whereKey($id)->exists();
     }
 
-    /** @return list<array{id: string, role: string, content: string|null, tool_calls: list<array<string, mixed>>}> */
+    /*
+     | A turn stored before StorableCallsMiddleware may hold no steps to read,
+     | its calls having been too deep to encode: it is shown without them.
+     |
+     | @return list<array{id: string, role: string, content: string|null, tool_calls: list<array<string, mixed>>}>
+     */
     public static function transcript(Conversation $conversation): array
     {
         return $conversation->messages()->orderBy('id')->get()
-            ->map(fn (ConversationMessage $message) => ['id' => $message->id, 'role' => $message->role, 'content' => $message->content, 'tool_calls' => $message->tool_calls])
+            ->map(fn (ConversationMessage $message) => ['id' => $message->id, 'role' => $message->role, 'content' => $message->content, 'tool_calls' => is_array($message->steps) ? $message->tool_calls : []])
             ->all();
     }
 

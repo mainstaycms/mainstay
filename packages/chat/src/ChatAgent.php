@@ -80,6 +80,7 @@ class ChatAgent implements Agent, Conversational, HasMiddleware, HasTools
     {
         $stronger = ChatModels::handOverTarget();
 
-        return $stronger === null ? [] : [new HandOverMiddleware($stronger)];
+        // StorableCallsMiddleware last: it wraps the tools, and the hand-over looks for its own.
+        return [...($stronger === null ? [] : [new HandOverMiddleware($stronger)]), new StorableCallsMiddleware];
     }
 }

@@ -109,7 +109,7 @@ class ChatTest extends DatabaseTestCase
 
         foreach ($calls as $id => [$name, $input]) {
             $events[] = ['type' => 'content_block_start', 'index' => $index, 'content_block' => ['type' => 'tool_use', 'id' => $id, 'name' => $name, 'input' => (object) []]];
-            $events[] = ['type' => 'content_block_delta', 'index' => $index, 'delta' => ['type' => 'input_json_delta', 'partial_json' => json_encode($input)]];
+            $events[] = ['type' => 'content_block_delta', 'index' => $index, 'delta' => ['type' => 'input_json_delta', 'partial_json' => json_encode($input, depth: 100_000)]];
             $events[] = ['type' => 'content_block_stop', 'index' => $index++];
         }
 
@@ -208,6 +208,130 @@ class ChatTest extends DatabaseTestCase
         request()->attributes->remove(Gate::PUBLIC);
 
         $this->assertSame('Error: There is no entry type called banner.', $tools['get-entry']->handle(new ToolRequest(['type' => 'banner', 'id' => $id])));
+    }
+
+    #[Test]
+    public function a_tool_hands_the_model_the_deepest_document_embedded(): void
+    {
+        $node = ['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => 'deep']]];
+
+        /* The deepest each database takes. */
+        for ($level = DB::getDriverName() === 'mysql' ? 47 : 252; $level > 0; $level--) {
+            $node = ['type' => 'blockquote', 'content' => [$node]];
+        }
+
+        $deep = ['type' => 'doc', 'content' => [$node]];
+        $essay = Mainstay::create(Essay::class, ['title' => 'Deep', 'slug' => 'deep', 'content' => $deep], overrideAccess: true);
+        Mainstay::create(Essayist::class, ['title' => 'Ada', 'slug' => 'ada', 'essays' => [$essay->id]], overrideAccess: true);
+        $this->signInInProcess(['use_chat']);
+        $find = collect(ChatTools::all())->first(fn (McpToolAdapter $tool) => $tool->name() === 'find-entries');
+
+        $found = json_decode($find->handle(new ToolRequest(['type' => 'essayist'])), true, 100_000, JSON_THROW_ON_ERROR);
+
+        $this->assertEquals($deep, $found['data'][0]['essays'][0]['content']);
+    }
+
+    /** @return array<string, array{int}> */
+    public static function quotesTooDeep(): array
+    {
+        // The first refused, the first that broke the conversation, and one the provider's parser gives up on.
+        return ['past the limit' => [247], 'past what is stored' => [251], 'past what is parsed' => [600]];
+    }
+
+    /* A document of blockquotes in blockquotes, as a call's `data` holds it: two levels of JSON each, and seven around them. */
+    private function quoted(int $quotes): array
+    {
+        $node = ['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => 'deep']]];
+
+        for (; $quotes > 0; $quotes--) {
+            $node = ['type' => 'blockquote', 'content' => [$node]];
+        }
+
+        return ['title' => 'Deep', 'slug' => 'deep', 'content' => ['type' => 'doc', 'content' => [$node]]];
+    }
+
+    private function assertReadableAndGoesOn(string $conversation): void
+    {
+        $this->getJson(route('mainstay.plugins.chat.show', $conversation))->assertOk();
+        $this->assertSame(['text_delta'], array_values(array_intersect(['text_delta', 'error'], array_column($this->events($this->say('Go on', $conversation)), 'type'))));
+    }
+
+    #[Test]
+    #[DataProvider('quotesTooDeep')]
+    public function a_call_too_deep_to_keep_is_refused_to_the_model_and_runs_nothing(int $quotes): void
+    {
+        $this->signIn();
+        $this->provider([
+            $this->turn('Drafting.', ['toolu_1' => ['save-draft', ['type' => 'essay', 'data' => $this->quoted($quotes)]]]),
+            $this->turn('Too deep.'),
+            $this->turn('Still here.'),
+        ]);
+
+        $response = $this->say('Quote it');
+        $results = $this->ofType($this->events($response), 'tool_result');
+
+        $this->assertStringStartsWith('Error: nothing was run or written.', $results[0]['result']);
+        $this->assertStringNotContainsString("data: \n", $response->streamedContent());
+        $this->assertSame(0, DB::table('mainstay_drafts')->count());
+        $this->assertReadableAndGoesOn($this->conversation($response));
+    }
+
+    #[Test]
+    #[DataProvider('quotesTooDeep')]
+    public function a_gated_call_too_deep_to_keep_is_refused_without_asking_and_one_beside_it_still_waits(int $quotes): void
+    {
+        $this->signIn();
+        $this->provider([
+            $this->turn('Creating.', [
+                'toolu_1' => ['create-entry', ['type' => 'essay', 'data' => $this->quoted($quotes)]],
+                'toolu_2' => ['create-entry', ['type' => 'essay', 'data' => ['title' => 'Flat', 'slug' => 'flat']]],
+            ]),
+            $this->turn('Done.'),
+            $this->turn('Still here.'),
+        ]);
+
+        $paused = $this->say('Create them');
+        $events = $this->events($paused);
+
+        $this->assertSame(['toolu_2'], array_column($this->ofType($events, 'tool_approval_request')[0]['approvals'], 'id'));
+        $this->assertStringStartsWith('Error: nothing was run or written.', $this->ofType($events, 'tool_result')[0]['result']);
+        $this->assertStringNotContainsString("data: \n", $paused->streamedContent());
+
+        $this->events($this->decide($this->conversation($paused), ['toolu_2' => true]));
+
+        $this->assertSame(['Flat'], Mainstay::find(Essay::class, overrideAccess: true)->pluck('title')->all());
+        $this->assertReadableAndGoesOn($this->conversation($paused));
+    }
+
+    #[Test]
+    public function the_deepest_call_kept_is_held_approved_and_read_back(): void
+    {
+        $this->signIn();
+        $data = $this->quoted(246);
+        $this->provider([$this->turn('Creating.', ['toolu_1' => ['create-entry', ['type' => 'essay', 'data' => $data]]]), $this->turn('Done.'), $this->turn('Still here.')]);
+
+        $paused = $this->say('Create it');
+        $this->assertCount(1, $this->ofType($this->events($paused), 'tool_approval_request'));
+        $this->events($this->decide($this->conversation($paused), ['toolu_1' => true]));
+
+        $messages = $this->getJson(route('mainstay.plugins.chat.show', $this->conversation($paused)))->assertOk()->json('messages');
+        $this->assertSame($data, $messages[1]['tool_calls'][0]['arguments']['data']);
+        $this->assertReadableAndGoesOn($this->conversation($paused));
+    }
+
+    #[Test]
+    public function a_turn_stored_without_readable_steps_is_still_shown(): void
+    {
+        $this->signIn();
+        $this->provider([$this->turn('Hello.')]);
+        $conversation = $this->conversation($sent = $this->say('Hi'));
+        $this->events($sent);
+
+        // What a turn holding a call too deep to encode was stored as.
+        DB::table('agent_conversation_messages')->where('role', 'assistant')->update(['steps' => '0']);
+
+        $messages = $this->getJson(route('mainstay.plugins.chat.show', $conversation))->assertOk()->json('messages');
+        $this->assertSame([], $messages[1]['tool_calls']);
     }
 
     #[Test]
