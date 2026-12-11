@@ -38,6 +38,13 @@ final class Operations
     /* What a caller with no token is told on being refused. */
     public const NOBODY = 'Without a token, only public types can be read, and nothing can be written.';
 
+    /*
+     | json_encode()'s depth for an answer. A read embeds documents in one
+     | another, each up to ContentStore::NESTING deep, past the encoder's
+     | default of 512; the depth a read may ask for bounds how many.
+     */
+    public const ENCODING_DEPTH = 100_000;
+
     public function __construct(private Mainstay $mainstay, private Payload $payload, private Schema $schema, private Paths $paths) {}
 
     /** @return list<array<string, mixed>> the types the caller may read */

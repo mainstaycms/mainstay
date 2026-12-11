@@ -242,8 +242,10 @@ class RelationTest extends DatabaseTestCase
         /* The site, the stories, their paths and their genres' pivot; then a
            level: the people, the genres and the stories they point at, those
            stories' pivot, and each type's paths -- one lookup for the rows of
-           a read, not one per row -- and the people's portraits. */
-        $this->assertSame([4, 12], $two);
+           a read, not one per row -- and the people's portraits. MySQL asks
+           for the stories twice, their ids sorted and then their rows. */
+        $again = DB::getDriverName() === 'mysql' ? 1 : 0;
+        $this->assertSame([4 + $again, 12 + $again], $two);
     }
 
     #[Test]

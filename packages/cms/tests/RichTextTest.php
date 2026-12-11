@@ -84,6 +84,10 @@ class RichTextTest extends TestCase
             ["\x01javascript:alert(1)", false],
             ['data:text/html,<script>alert(1)</script>', false],
             ['vbscript:msgbox', false],
+            ['javascript&#58;alert(1)', false],
+            ['javascript&colon;alert(1)', false],
+            ['/search?q=a&b', true],
+            ['R&D', false],
             ["/docs\n", false],
             ['', false],
         ];
@@ -121,6 +125,10 @@ class RichTextTest extends TestCase
             'a mark twice' => [[['type' => 'paragraph', 'content' => [[...$text, 'marks' => [['type' => 'em'], ['type' => 'strong'], ['type' => 'em']]]]]], 'marks the text at content.0.content.0 em twice'],
             'a script link' => [[['type' => 'paragraph', 'content' => [[...$text, 'marks' => [['type' => 'link', 'attrs' => ['href' => "java\tscript:alert(1)"]]]]]]], 'links the text at content.0.content.0 to something other than a web, mail or phone address or a path'],
             'a link with no href' => [[['type' => 'paragraph', 'content' => [[...$text, 'marks' => [['type' => 'link']]]]]], 'links the text at content.0.content.0 to something other than a web, mail or phone address or a path'],
+            'a member a node does not take' => [[[...$paragraph, 'onclick' => 'alert(1)']], 'gives the paragraph at content.0 a member it does not take: onclick'],
+            'text on a node that is not text' => [[[...$paragraph, 'text' => 'x']], 'gives the paragraph at content.0 a member it does not take: text'],
+            'attrs given as null' => [[[...$paragraph, 'attrs' => null]], 'gives the paragraph at content.0 attrs that are not a map'],
+            'a member a mark does not take' => [[['type' => 'paragraph', 'content' => [[...$text, 'marks' => [['type' => 'strong', 'style' => 'x']]]]]], 'gives the strong mark on the text at content.0.content.0 a member it does not take: style'],
             'an attribute a mark does not take' => [[['type' => 'paragraph', 'content' => [[...$text, 'marks' => [['type' => 'strong', 'attrs' => ['weight' => 700]]]]]]], 'gives the strong mark on the text at content.0.content.0 attributes it does not take'],
             'an empty document' => [[], 'leaves the doc at the root empty'],
         ];

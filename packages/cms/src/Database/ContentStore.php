@@ -84,6 +84,14 @@ class ContentStore
        entries they point at, whose own relations it leaves unloaded. */
     public const DEPTH = 1;
 
+    /*
+     | json_decode()'s depth for one field's value, one more than the lists and
+     | objects it may hold: as many as a request body carries, PHP reading that
+     | at 512 with `data` and the field around the value. Past it a value is
+     | refused, and what wraps one reads this much deeper.
+     */
+    public const NESTING = 510;
+
     private const DRAFTS = 'mainstay_drafts';
 
     private const REVISIONS = 'mainstay_revisions';
@@ -126,7 +134,8 @@ class ContentStore
         $this->depth($depth);
         $internal = $this->reads($type, $overrideAccess);
 
-        $rows = $this->select($type, $locale, $where, $sort, $internal, $trashed)->limit($limit)->get();
+        $query = $this->select($type, $locale, $where, $sort, $internal, $trashed)->limit($limit);
+        $rows = $this->whole($query, $type, $this->sortable($query, $type)->get());
         $this->attach($type, $rows, locale: $locale);
         $loaded = $this->resolve([$type => $rows], $locale, $overrideAccess, $depth);
 
@@ -159,7 +168,8 @@ class ContentStore
         $none = new Collection;
         $entries = $page > intdiv(PHP_INT_MAX, $perPage)
             ? new LengthAwarePaginator($none, $query->getCountForPagination(), $perPage, $page, ['path' => Paginator::resolveCurrentPath()])
-            : $query->paginate($perPage, page: $page);
+            : $this->sortable($query, $type)->paginate($perPage, page: $page);
+        $entries->setCollection($this->whole($query, $type, $entries->getCollection()));
         $this->attach($type, $entries->items(), locale: $locale);
         $loaded = $this->resolve([$type => $entries->items()], $locale, $overrideAccess, $depth);
 
@@ -742,7 +752,7 @@ class ContentStore
         [$row] = $this->live($type, $entry ?? 0, $overrideAccess);
         [$internal] = $this->drafter($type, $entry ?? 0, $row, $overrideAccess);
 
-        $snapshot = $this->hidden($type, json_decode($revision->snapshot, true, flags: JSON_THROW_ON_ERROR), $internal);
+        $snapshot = $this->hidden($type, $this->unwrapped($revision->snapshot), $internal);
         $fields = $this->mainstay->fields($type);
         $known = $global ? $fields : [...$fields, 'template' => null];
         $unrestored = [];
@@ -1210,7 +1220,14 @@ class ContentStore
     /** @return array{fields: array<string, mixed>, locales: array<string, array<string, mixed>>} */
     private function changes(object $draft): array
     {
-        return ['fields' => [], 'locales' => [], ...json_decode($draft->changes, true, flags: JSON_THROW_ON_ERROR)];
+        return ['fields' => [], 'locales' => [], ...$this->unwrapped($draft->changes)];
+    }
+
+    /* A draft's changes or a revision's snapshot as stored: each value up to
+       three levels down, in `locales`, its locale and the shape itself. */
+    private function unwrapped(string $json): array
+    {
+        return json_decode($json, true, self::NESTING + 3, JSON_THROW_ON_ERROR);
     }
 
     /* A draft's or a revision's shape without the internal fields, for a
@@ -1708,6 +1725,35 @@ class ContentStore
         }
 
         return $query->orderBy($type::handle().'.id');
+    }
+
+    /*
+     | MySQL sorts whatever a query selects, documents among them, and answers
+     | "Out of sort memory" once one row outgrows sort_buffer_size, 256 KiB by
+     | default. So there a sorted read selects the ids alone, and whole() reads
+     | their rows after, unsorted.
+     */
+    private function sortable(Builder $query, string $type): Builder
+    {
+        return DB::getDriverName() === 'mysql' ? (clone $query)->select($type::handle().'.id') : $query;
+    }
+
+    /**
+     * The rows sortable() found, in its order. One gone between the two reads
+     * is left out.
+     *
+     * @param  Collection<int, \stdClass>  $sorted
+     * @return Collection<int, \stdClass>
+     */
+    private function whole(Builder $query, string $type, Collection $sorted): Collection
+    {
+        if (DB::getDriverName() !== 'mysql' || $sorted->isEmpty()) {
+            return $sorted;
+        }
+
+        $rows = (clone $query)->reorder()->whereIntegerInRaw($type::handle().'.id', $sorted->pluck('id')->all())->get()->keyBy('id');
+
+        return $sorted->map(fn (object $row) => $rows->get($row->id))->filter()->values();
     }
 
     /*
@@ -2225,9 +2271,19 @@ class ContentStore
                 }
 
                 try {
-                    $field->encode($field->serialize($values[$name] ?? null));
+                    $encoded = $field->encode($field->serialize($values[$name] ?? null));
                 } catch (JsonException $exception) {
                     $validator->errors()->add($name, "The {$validator->getDisplayableAttribute($name)} field holds something JSON cannot: {$exception->getMessage()}.");
+
+                    continue;
+                }
+
+                /* MySQL's json column takes 100 lists and objects in each
+                   other and no more, which json_decode() counts as 101. */
+                $deepest = DB::getDriverName() === 'mysql' ? 101 : self::NESTING;
+
+                if (is_string($encoded) && json_decode($encoded, depth: $deepest) === null && json_last_error() === JSON_ERROR_DEPTH) {
+                    $validator->errors()->add($name, "The {$validator->getDisplayableAttribute($name)} field nests deeper than can be stored.");
                 }
             }
         });

@@ -8,6 +8,7 @@ use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
+use Illuminate\Validation\ValidationException;
 use Mainstay\Auth\Role;
 use Mainstay\Auth\Token;
 use Mainstay\Auth\User;
@@ -240,6 +241,206 @@ class ApiTest extends DatabaseTestCase
         $this->travel(31)->seconds();
         $this->read('/entries/essay', $secret);
         $this->assertSame('2026-11-02 10:01:01', Token::query()->sole()->last_used_at->format('Y-m-d H:i:s'));
+    }
+
+    #[Test]
+    public function a_document_is_written_as_sent_with_the_spaces_around_its_text(): void
+    {
+        $words = [['type' => 'text', 'text' => 'Hello '], ['type' => 'text', 'text' => 'world', 'marks' => [['type' => 'strong']]], ['type' => 'text', 'text' => ' ']];
+        $body = ['type' => 'doc', 'content' => [['type' => 'paragraph', 'content' => $words]]];
+
+        $made = $this->postJson(self::API.'/entries/essay', ['data' => ['title' => ' Spaced ', 'slug' => 'spaced', 'body' => $body]], self::bearer($this->token(['*'])))
+            ->assertCreated()
+            ->assertJsonPath('title', 'Spaced');
+
+        /* assertEquals: MySQL's JSON column reorders an object's keys. */
+        $this->assertEquals($body, $made->json('body'));
+
+        $draft = $this->postJson(self::API.'/drafts', ['type' => 'essay', 'data' => ['title' => 'Drafted', 'slug' => 'drafted', 'body' => $body]], self::bearer($this->token(['*'])))
+            ->assertOk();
+
+        $this->assertEquals($body, $draft->json('entry.body'));
+    }
+
+    #[Test]
+    public function documents_larger_than_a_sort_buffer_are_listed(): void
+    {
+        /* Past MySQL's default sort_buffer_size, 256 KiB. */
+        $body = ['type' => 'doc', 'content' => [['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => str_repeat('long ', 120000)]]]]];
+        [$first, $second] = array_map(fn (string $title) => $this->essay(['title' => $title, 'body' => $body])->id, ['Alpha', 'Beta']);
+        $secret = $this->token(['*']);
+
+        $this->assertSame([$first, $second], $this->read('/entries/essay', $secret)->assertOk()->json('data.*.id'));
+        $this->assertSame([$second, $first], $this->read('/entries/essay?sort=-title', $secret)->assertOk()->json('data.*.id'));
+        $this->read('/entries/essay?sort=-title&perPage=1&page=2', $secret)->assertOk()->assertJsonPath('data.0.id', $first)->assertJsonPath('meta.total', 2);
+        $this->read('/entries/essay?where='.urlencode('{"title":"Beta"}'), $secret)->assertOk()->assertJsonPath('data.0.id', $second)->assertJsonPath('meta.total', 1);
+        $this->assertSame([$second], Mainstay::find(Essay::class, sort: '-title', limit: 1, overrideAccess: true)->pluck('id')->all());
+
+        /* Another document than the live one, or the draft would not hold it. */
+        $body['content'][] = ['type' => 'horizontal_rule'];
+
+        Mainstay::drafts()->save(Essay::class, ['body' => $body], entry: $first, overrideAccess: true);
+        Mainstay::drafts()->save(Essay::class, ['body' => $body], entry: $second, overrideAccess: true);
+
+        $this->assertCount(2, Mainstay::drafts()->all(Essay::class, overrideAccess: true));
+    }
+
+    #[Test]
+    public function a_document_nested_past_what_mysql_holds_is_refused_there_naming_its_field(): void
+    {
+        $headers = self::bearer($this->token(['*']));
+        $data = fn (string $slug, int $quotes) => ['data' => ['title' => $slug, 'slug' => $slug, 'body' => self::quoted($quotes)]];
+
+        /* 47 quotes are 100 levels as JSON_DEPTH counts them, which every database takes:
+           in the column, and wrapped in a draft's changes and a revision's snapshot. */
+        $id = $this->postJson(self::API.'/entries/essay', $data('deep', 47), $headers)->assertCreated()->json('id');
+        $draft = $this->postJson(self::API.'/drafts', ['type' => 'essay', 'entry' => $id, 'data' => ['title' => 'Deeper', 'body' => self::quoted(46)]], $headers)->assertOk()->json('id');
+        $this->postJson(self::API."/drafts/{$draft}/publish", [], $headers)->assertOk();
+        $this->patchJson(self::API."/entries/essay/{$id}", ['data' => ['body' => self::quoted(47)]], $headers)->assertOk();
+        $this->patchJson(self::API."/entries/essay/{$id}", ['data' => ['title' => 'Again']], $headers)->assertOk();
+        $this->putJson(self::API.'/globals/colophon', ['data' => ['aside' => self::quoted(47)], 'locale' => 'en'], $headers)->assertOk();
+
+        /* The limit itself, 100 lists and objects, and one past it. Plain quotes
+           make odd counts alone, so a link's marks and attrs make the even one. */
+        $linked = self::quoted(46, ['marks' => [['type' => 'link', 'attrs' => ['href' => '/']]]]);
+        $this->postJson(self::API.'/entries/essay', ['data' => ['title' => 'At', 'slug' => 'at', 'body' => $linked]], $headers)->assertCreated();
+        $past = $this->postJson(self::API.'/entries/essay', $data('past', 48), $headers);
+        DB::getDriverName() === 'mysql' ? $past->assertUnprocessable()->assertJsonValidationErrors('body') : $past->assertCreated();
+
+        $writes = [
+            [fn () => $this->postJson(self::API.'/entries/essay', $data('deeper', 60), $headers), 201, 'body'],
+            [fn () => $this->patchJson(self::API."/entries/essay/{$id}", ['data' => ['body' => self::quoted(60)]], $headers), 200, 'body'],
+            [fn () => $this->postJson(self::API.'/drafts', ['type' => 'essay', ...$data('drafted', 60)], $headers), 200, 'body'],
+            [fn () => $this->putJson(self::API.'/globals/colophon', ['data' => ['aside' => self::quoted(60)], 'locale' => 'en'], $headers), 200, 'aside'],
+        ];
+
+        foreach ($writes as [$write, $status, $field]) {
+            DB::getDriverName() === 'mysql'
+                ? $write()->assertUnprocessable()->assertJsonValidationErrors($field)
+                : $write()->assertStatus($status);
+        }
+    }
+
+    #[Test]
+    public function a_document_as_deep_as_a_body_carries_is_drafted_published_and_restored(): void
+    {
+        $headers = self::bearer($this->token(['*']));
+        /* The deepest a body holds: {data: {content: ...}}, read at PHP's 512. */
+        $deep = self::quoted(252);
+        $data = ['title' => 'Deep', 'slug' => 'deep', 'content' => $deep];
+
+        if (DB::getDriverName() === 'mysql') {
+            $this->postJson(self::API.'/entries/essay', ['data' => $data], $headers)->assertUnprocessable()->assertJsonValidationErrors('content');
+            $this->postJson(self::API.'/drafts', ['type' => 'essay', 'data' => $data], $headers)->assertUnprocessable()->assertJsonValidationErrors('content');
+
+            return;
+        }
+
+        $id = $this->postJson(self::API.'/entries/essay', ['data' => $data], $headers)->assertCreated()->json('id');
+        $other = self::quoted(252, ['text' => 'drafted']);
+
+        $draft = $this->postJson(self::API.'/drafts', ['type' => 'essay', 'entry' => $id, 'data' => ['content' => $other]], $headers)->assertOk()->json('id');
+        $this->assertEquals($other, $this->getJson(self::API."/drafts/{$draft}", $headers)->assertOk()->json('entry.content'));
+        $this->assertSame([$draft], Mainstay::drafts()->all(Essay::class, overrideAccess: true)->pluck('id')->all());
+        $this->postJson(self::API."/drafts/{$draft}/publish", [], $headers)->assertOk();
+
+        $revision = Mainstay::revisions()->of(Essay::class, $id, overrideAccess: true)->first()->id;
+        $restored = Mainstay::revisions()->restore($revision, overrideAccess: true);
+        $this->assertEquals($deep, $restored->entry->content->toArray());
+        $this->postJson(self::API."/drafts/{$restored->id}/publish", [], $headers)->assertOk();
+        $this->assertEquals($deep, $this->read("/entries/essay/{$id}")->assertOk()->json('content'));
+
+        $new = $this->postJson(self::API.'/drafts', ['type' => 'essay', 'data' => [...$data, 'slug' => 'deep-too']], $headers)->assertOk()->json('id');
+        $this->postJson(self::API."/drafts/{$new}/publish", [], $headers)->assertOk();
+        /* Read past 512: a listing is a level past what a body is, and so past what ->json() decodes. */
+        $listed = json_decode($this->read('/entries/essay')->assertOk()->getContent(), true, 1024);
+        $this->assertSame(2, $listed['meta']['total']);
+    }
+
+    /* Code writes arrays, past any body: one quote more is refused, since a
+       list of entries holding it is past what a response encodes. */
+    #[Test]
+    public function a_document_deeper_than_a_body_carries_is_refused_naming_its_field(): void
+    {
+        $data = ['title' => 'Deeper', 'slug' => 'deeper', 'content' => self::quoted(253)];
+
+        foreach ([
+            fn () => Mainstay::create(Essay::class, $data, overrideAccess: true),
+            fn () => Mainstay::drafts()->save(Essay::class, $data, overrideAccess: true),
+            /* Plain quotes make odd counts alone: a link's marks and attrs make
+               the first count past the limit, an even one. */
+            fn () => Mainstay::create(Essay::class, [...$data, 'content' => self::quoted(251, ['marks' => [['type' => 'link', 'attrs' => ['href' => '/']]]])], overrideAccess: true),
+        ] as $write) {
+            try {
+                $write();
+                $this->fail('A document this deep was taken.');
+            } catch (ValidationException $exception) {
+                $this->assertSame(['content'], array_keys($exception->errors()));
+            }
+        }
+
+        $this->assertSame(0, DB::table('essay')->count() + DB::table('mainstay_drafts')->count());
+    }
+
+    #[Test]
+    public function a_body_nested_past_what_php_reads_is_refused_naming_its_field(): void
+    {
+        $headers = ['CONTENT_TYPE' => 'application/json', 'HTTP_ACCEPT' => 'application/json', 'HTTP_AUTHORIZATION' => 'Bearer '.$this->token(['*'])];
+        $id = $this->essay()->id;
+
+        foreach ([
+            ['POST', '/entries/essay', 'content'],
+            ['PATCH', "/entries/essay/{$id}", 'content'],
+            ['POST', '/drafts', 'content'],
+            ['PUT', '/globals/colophon', 'aside'],
+        ] as [$method, $path, $field]) {
+            $body = json_encode(['type' => 'essay', 'locale' => 'en', 'data' => ['title' => 'Past', 'slug' => 'past', $field => self::quoted(253)]], depth: 1024);
+
+            $this->call($method, self::API.$path, server: $headers, content: $body)->assertUnprocessable()->assertJsonValidationErrors($field);
+        }
+
+        $this->assertSame([1, 0], [DB::table('essay')->count(), DB::table('mainstay_drafts')->count()]);
+        $this->read('/globals/colophon')->assertNotFound();
+    }
+
+    #[Test]
+    public function a_read_embedding_the_deepest_document_is_answered_at_every_depth(): void
+    {
+        /* The deepest each database takes. */
+        $deep = self::quoted(DB::getDriverName() === 'mysql' ? 47 : 252);
+        $essay = $this->essay(['body' => $deep, 'content' => $deep]);
+        $author = $essay->author->id;
+        Mainstay::update(Essayist::class, $author, ['essays' => [$essay->id]], overrideAccess: true);
+        $headers = self::bearer($this->token(['*']));
+        /* Past ->json(), which decodes no deeper than 512. */
+        $answered = fn (TestResponse $response) => json_decode($response->assertOk()->getContent(), true, 100_000, JSON_THROW_ON_ERROR);
+
+        /* At depth 3: the essay, its author, the author's essays, their author. */
+        foreach ([0, 1, 2, 3] as $depth) {
+            foreach (['essay' => $essay->id, 'essayist' => $author] as $type => $id) {
+                $answered($this->getJson(self::API."/entries/{$type}?depth={$depth}", $headers));
+                $answered($this->getJson(self::API."/entries/{$type}/{$id}?depth={$depth}", $headers));
+            }
+        }
+
+        $this->assertEquals($deep, $answered($this->read('/entries/essayist'))['data'][0]['essays'][0]['content']);
+        $this->assertEquals($deep, $answered($this->read("/entries/essay/{$essay->id}?depth=3", $this->token(['*'])))['author']['essays'][0]['body']);
+
+        $draft = $answered($this->postJson(self::API.'/drafts', ['type' => 'essayist', 'entry' => $author, 'data' => ['title' => 'Drafted']], $headers));
+        $this->assertEquals($deep, $draft['entry']['essays'][0]['content']);
+        $this->assertEquals($deep, $answered($this->getJson(self::API."/drafts/{$draft['id']}", $headers))['entry']['essays'][0]['content']);
+    }
+
+    /* A document of `$quotes` quotes around a paragraph of one text node. */
+    private static function quoted(int $quotes, array $text = []): array
+    {
+        $node = ['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => 'deep', ...$text]]];
+
+        for ($level = 0; $level < $quotes; $level++) {
+            $node = ['type' => 'blockquote', 'content' => [$node]];
+        }
+
+        return ['type' => 'doc', 'content' => [$node]];
     }
 
     #[Test]

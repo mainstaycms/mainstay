@@ -61,6 +61,10 @@ final class Document implements Arrayable, Htmlable, JsonSerializable
        attribute. */
     private const MARKS = ['link' => ['href'], 'em' => [], 'strong' => [], 'code' => []];
 
+    /* What a node may hold beside its own: a text node its text too. A mark
+       holds its type and attrs alone. */
+    private const MEMBERS = ['type', 'attrs', 'content', 'marks'];
+
     /* Every level: a page whose view leaves the title out takes its h1 from
        the text. */
     private const LEVELS = [1, 2, 3, 4, 5, 6];
@@ -167,14 +171,16 @@ final class Document implements Arrayable, Htmlable, JsonSerializable
      | Whether a link may point there: a web, mail or phone address, or a path
      | on this site. Asked of the text before a colon rather than of
      | parse_url(), which finds no scheme in "java\tscript:" -- a string a
-     | browser reads as javascript: once it has dropped the tab.
+     | browser reads as javascript: once it has dropped the tab. An `&` there
+     | is refused too: "javascript&#58;" is javascript: to a renderer that
+     | writes the href into HTML without escaping it.
      */
     public static function linkable(mixed $href): bool
     {
         return is_string($href)
             && $href !== ''
             && ! preg_match('/[\x00-\x1F\x7F]/', $href)
-            && (preg_match('/\A(?:https?|mailto|tel):/i', $href) === 1 || preg_match('#\A[^/?\#]*:#', $href) !== 1);
+            && (preg_match('/\A(?:https?|mailto|tel):/i', $href) === 1 || preg_match('#\A[^/?\#]*[:&]#', $href) !== 1);
     }
 
     private static function check(mixed $node, string $at, ?string $parent, bool $blocks): ?string
@@ -187,9 +193,13 @@ final class Document implements Arrayable, Htmlable, JsonSerializable
             return "has a node at {$at} of a type it does not know: {$type}";
         }
 
+        if (($unknown = array_diff(array_keys($node), [...self::MEMBERS, ...($type === 'text' ? ['text'] : [])])) !== []) {
+            return "gives the {$type} at {$at} a member it does not take: ".reset($unknown);
+        }
+
         /* A site block's attributes are its field's to check, as a Blocks
            item is, each where it goes wrong. */
-        $attrs = $type === 'block' ? [] : $node['attrs'] ?? [];
+        $attrs = $type === 'block' ? [] : self::member($node, 'attrs');
 
         if (! is_array($attrs)) {
             return "gives the {$type} at {$at} attrs that are not a map";
@@ -212,11 +222,11 @@ final class Document implements Arrayable, Htmlable, JsonSerializable
             return "has a text node at {$at} with no text";
         }
 
-        if (($problem = self::marks($node['marks'] ?? [], $type, $at, $parent)) !== null) {
+        if (($problem = self::marks(self::member($node, 'marks'), $type, $at, $parent)) !== null) {
             return $problem;
         }
 
-        $content = $node['content'] ?? [];
+        $content = self::member($node, 'content');
 
         if (! is_array($content) || ! array_is_list($content)) {
             return "gives the {$type} at {$at} content that is not a list";
@@ -275,10 +285,14 @@ final class Document implements Arrayable, Htmlable, JsonSerializable
 
         foreach ($marks as $mark) {
             $name = is_array($mark) ? $mark['type'] ?? null : null;
-            $attrs = is_array($mark) ? $mark['attrs'] ?? [] : null;
+            $attrs = is_array($mark) ? self::member($mark, 'attrs') : null;
 
             if (! is_string($name) || ! isset(self::MARKS[$name])) {
                 return "marks the {$type} at {$at} with a mark it does not know: ".(is_string($name) ? $name : 'one with no type');
+            }
+
+            if (($unknown = array_diff(array_keys($mark), ['type', 'attrs'])) !== []) {
+                return "gives the {$name} mark on the {$type} at {$at} a member it does not take: ".reset($unknown);
             }
 
             if (! is_array($attrs) || array_diff(array_keys($attrs), self::MARKS[$name]) !== []) {
@@ -299,6 +313,13 @@ final class Document implements Arrayable, Htmlable, JsonSerializable
         }
 
         return null;
+    }
+
+    /* A member left out holds nothing; one given as null is not the map or
+       list it has to be, and is named as such. */
+    private static function member(array $node, string $name): mixed
+    {
+        return array_key_exists($name, $node) ? $node[$name] : [];
     }
 
     private function node(mixed $node): string

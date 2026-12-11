@@ -25,7 +25,10 @@ return new class extends Migration
             $table->unsignedBigInteger('site_id');
             $table->string('type');
             $table->unsignedBigInteger('entry_id')->nullable();
-            $table->json('changes');
+            /* Text, not json: it wraps each document two or three levels
+               deeper, past what MySQL's json holds, and MySQL cannot sort a
+               large json row. */
+            $table->longText('changes');
             /* Who started it, and so who owns a new entry it publishes. */
             $table->unsignedBigInteger('owner_id')->nullable();
             $table->datetimes();

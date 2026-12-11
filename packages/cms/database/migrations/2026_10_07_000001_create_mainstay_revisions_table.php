@@ -20,7 +20,9 @@ return new class extends Migration
             $table->unsignedBigInteger('site_id');
             $table->string('type');
             $table->unsignedBigInteger('entry_id');
-            $table->json('snapshot');
+            /* Text, not json: it wraps each document three levels deeper,
+               past what MySQL's json holds. */
+            $table->longText('snapshot');
             $table->unsignedBigInteger('published_by')->nullable();
             $table->dateTime('created_at');
 

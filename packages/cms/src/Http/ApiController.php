@@ -13,6 +13,10 @@ use JsonException;
 use Mainstay\Api\Operations;
 use Mainstay\Auth\Gate;
 use Mainstay\Database\BadQuery;
+use Mainstay\Database\ContentStore;
+use Mainstay\Fields\Content;
+use Mainstay\Fields\RichText;
+use Mainstay\Mainstay;
 
 /*
  | The API over HTTP: each route one of Operations, its arguments from the
@@ -22,6 +26,9 @@ use Mainstay\Database\BadQuery;
  */
 class ApiController
 {
+    /* Past any body PHP's parser takes, which gives up long before it. */
+    private const PARSED = 100_000;
+
     public function __construct(private Operations $operations) {}
 
     public function schema(): JsonResponse
@@ -66,12 +73,12 @@ class ApiController
 
     public function store(Request $request, string $type): JsonResponse
     {
-        return $this->answer(fn () => $this->operations->create($type, $this->data($request), $request->input('locale')), 201);
+        return $this->answer(fn () => $this->operations->create($type, $this->data($request, $type), $request->input('locale')), 201);
     }
 
     public function update(Request $request, string $type, int $id): JsonResponse
     {
-        return $this->answer(fn () => $this->operations->update($type, $id, $this->data($request), $request->input('locale')));
+        return $this->answer(fn () => $this->operations->update($type, $id, $this->data($request, $type), $request->input('locale')));
     }
 
     public function destroy(string $type, int $id): JsonResponse|Response
@@ -86,7 +93,7 @@ class ApiController
 
     public function saveGlobal(Request $request, string $type): JsonResponse
     {
-        return $this->answer(fn () => $this->operations->saveGlobal($type, $this->data($request), $request->input('locale')));
+        return $this->answer(fn () => $this->operations->saveGlobal($type, $this->data($request, $type), $request->input('locale')));
     }
 
     public function draftOf(Request $request): JsonResponse
@@ -104,7 +111,7 @@ class ApiController
     {
         return $this->answer(fn () => $this->operations->saveDraft(
             (string) $request->input('type', ''),
-            $this->data($request),
+            $this->data($request, (string) $request->input('type', '')),
             $this->integer($request, 'entry'),
             $this->integer($request, 'draft'),
             $request->input('locale'),
@@ -139,7 +146,10 @@ class ApiController
             return response()->json(['message' => $exception->getMessage()], 422);
         }
 
-        return $result === null ? response()->noContent() : response()->json($result, $status);
+        /* Encoded here: response()->json() takes no depth. */
+        return $result === null
+            ? response()->noContent()
+            : new JsonResponse(json_encode($result, JSON_THROW_ON_ERROR, Operations::ENCODING_DEPTH), $status, json: true);
     }
 
     /* What to write: an object keyed by the fields' names. The shape is not
@@ -148,11 +158,67 @@ class ApiController
        so its lone integer key names no field: the write's own validation,
        which runs only once the operation has authorized, then refuses it as it
        always did, while an empty object stays the no-op it always was. */
-    private function data(Request $request): array
+    private function data(Request $request, string $type): array
     {
+        $this->refuseTooDeep($request);
+
         $data = $request->input('data');
 
-        return is_array($data) ? $data : [$data];
+        return is_array($data) ? array_replace($data, $this->documents($request, $type, $data)) : [$data];
+    }
+
+    /*
+     | A body past the 512 levels PHP reads holds nothing to the request, which
+     | would answer it as naming no type or field. Read again past them, only
+     | to name the field that is too deep.
+     */
+    private function refuseTooDeep(Request $request): void
+    {
+        if (! $request->isJson() || json_decode($request->getContent()) !== null || json_last_error() !== JSON_ERROR_DEPTH) {
+            return;
+        }
+
+        $data = json_decode($request->getContent(), true, self::PARSED)['data'] ?? null;
+        $messages = [];
+
+        foreach (is_array($data) ? $data : [] as $name => $value) {
+            json_decode((string) json_encode($value, depth: self::PARSED), depth: ContentStore::NESTING);
+
+            if (json_last_error() === JSON_ERROR_DEPTH) {
+                $messages[$name] = "The {$name} field nests deeper than can be stored.";
+            }
+        }
+
+        throw ValidationException::withMessages($messages ?: ['data' => 'The body nests deeper than can be read.']);
+    }
+
+    /*
+     | Each document in `$data` as the body sent it. TrimStrings strips every
+     | string of a JSON body, and a document's text nodes are strings: "Hello "
+     | before a bold "world" would be stored as "Helloworld". A content whose
+     | type names blocks is left as it was, its blocks' data being fields of
+     | their own.
+     */
+    private function documents(Request $request, string $type, array $data): array
+    {
+        $class = app(Mainstay::class)->registered()[$type] ?? null;
+        $sent = $class === null || ! $request->isJson() ? null : json_decode($request->getContent(), true)['data'] ?? null;
+
+        if (! is_array($sent)) {
+            return [];
+        }
+
+        $documents = [];
+
+        foreach (app(Mainstay::class)->fields($class) as $name => $field) {
+            $holdsBlocks = $field instanceof Content && $field->listing() !== null;
+
+            if ($field instanceof RichText && ! $holdsBlocks && array_key_exists($name, $data) && is_array($sent[$name] ?? null)) {
+                $documents[$name] = $sent[$name];
+            }
+        }
+
+        return $documents;
     }
 
     private function json(mixed $value): array

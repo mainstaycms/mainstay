@@ -217,7 +217,7 @@ parameters:
 			path: packages/cms/src/Database/ContentStore.php
 
 		-
-			message: '#^Method Mainstay\\Database\\ContentStore\:\:paginate\(\) should return Illuminate\\Pagination\\LengthAwarePaginator\<int, T of Mainstay\\Content\\Entry\> but returns Illuminate\\Pagination\\LengthAwarePaginator\<\(int\|string\), Mainstay\\Content\\ContentType\>\.$#'
+			message: '#^Method Mainstay\\Database\\ContentStore\:\:paginate\(\) should return Illuminate\\Pagination\\LengthAwarePaginator\<int, T of Mainstay\\Content\\Entry\> but returns Illuminate\\Pagination\\LengthAwarePaginator\<int, Mainstay\\Content\\ContentType\>\.$#'
 			identifier: return.type
 			count: 1
 			path: packages/cms/src/Database/ContentStore.php
