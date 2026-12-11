@@ -32,6 +32,7 @@ use Mainstay\Chat\ChatTools;
 use Mainstay\Chat\HandOver;
 use Mainstay\Chat\McpToolAdapter;
 use Mainstay\Chat\ProviderFailed;
+use Mainstay\Chat\StorableTool;
 use Mainstay\Facades\Mainstay;
 use Mainstay\Mainstay as Registry;
 use Mainstay\Mcp\McpPlugin;
@@ -256,6 +257,12 @@ class ChatTest extends DatabaseTestCase
         $this->assertSame(['text_delta'], array_values(array_intersect(['text_delta', 'error'], array_column($this->events($this->say('Go on', $conversation)), 'type'))));
     }
 
+    /* The provider's own blocks of a paused turn's first step, as stored. */
+    private function storedReplayBlocks(): array
+    {
+        return json_decode(DB::table('agent_conversation_messages')->where('role', 'assistant')->value('steps'), true)[0]['replay_blocks'];
+    }
+
     #[Test]
     #[DataProvider('quotesTooDeep')]
     public function a_call_too_deep_to_keep_is_refused_to_the_model_and_runs_nothing(int $quotes): void
@@ -296,6 +303,10 @@ class ChatTest extends DatabaseTestCase
         $this->assertSame(['toolu_2'], array_column($this->ofType($events, 'tool_approval_request')[0]['approvals'], 'id'));
         $this->assertStringStartsWith('Error: nothing was run or written.', $this->ofType($events, 'tool_result')[0]['result']);
         $this->assertStringNotContainsString("data: \n", $paused->streamedContent());
+        // The provider's parser leaves no arguments at all of the deepest.
+        $streamed = $this->ofType($events, 'tool_call')[0]['arguments'];
+        $this->assertSame($quotes < 600 ? StorableTool::TOO_DEEP : [], $streamed);
+        $this->assertSame($streamed, $this->storedReplayBlocks()[1]['input']);
 
         $this->events($this->decide($this->conversation($paused), ['toolu_2' => true]));
 
@@ -312,6 +323,8 @@ class ChatTest extends DatabaseTestCase
 
         $paused = $this->say('Create it');
         $this->assertCount(1, $this->ofType($this->events($paused), 'tool_approval_request'));
+        // The call is kept, but the provider's blocks wrap it too deep to be.
+        $this->assertSame([], $this->storedReplayBlocks());
         $this->events($this->decide($this->conversation($paused), ['toolu_1' => true]));
 
         $messages = $this->getJson(route('mainstay.plugins.chat.show', $this->conversation($paused)))->assertOk()->json('messages');
