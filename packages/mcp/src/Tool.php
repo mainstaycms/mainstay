@@ -43,7 +43,14 @@ abstract class Tool extends McpTool
             return Response::error($exception->getMessage());
         }
 
-        return $result === null ? Response::text('Done.') : Response::structured($result);
+        if ($result === null) {
+            return Response::text('Done.');
+        }
+
+        /* Response::structured() by hand: its text copy takes no depth. */
+        $text = json_encode($result, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE, Operations::ENCODING_DEPTH);
+
+        return Response::make(Response::text($text))->withStructuredContent($result);
     }
 
     /* A type's handle, from the ones the caller may read, of a shape:

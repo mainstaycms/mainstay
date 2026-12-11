@@ -6,6 +6,10 @@ use Laravel\Mcp\Server as McpServer;
 use Laravel\Mcp\Server\Attributes\Instructions;
 use Laravel\Mcp\Server\Attributes\Name;
 use Laravel\Mcp\Server\Attributes\Version;
+use Laravel\Mcp\Server\ServerContext;
+use Laravel\Mcp\Transport\JsonRpcRequest;
+use Laravel\Mcp\Transport\JsonRpcResponse;
+use Mainstay\Api\Operations;
 use Mainstay\Mainstay;
 
 /*
@@ -42,4 +46,17 @@ class Server extends McpServer
     ];
 
     protected array $tools = self::TOOLS;
+
+    /* A response encodes itself at json_encode()'s default depth, and sends
+       nothing at all past it. */
+    protected function send(JsonRpcResponse $response, ServerContext $context, ?JsonRpcRequest $request = null): void
+    {
+        parent::send(new class($response->content) extends JsonRpcResponse
+        {
+            public function toJson(int $options = 0): string
+            {
+                return json_encode($this->toArray(), $options | JSON_UNESCAPED_UNICODE, Operations::ENCODING_DEPTH) ?: '';
+            }
+        }, $context, $request);
+    }
 }

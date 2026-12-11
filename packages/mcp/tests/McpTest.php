@@ -130,6 +130,37 @@ class McpTest extends DatabaseTestCase
     }
 
     #[Test]
+    public function a_read_embedding_the_deepest_document_is_answered(): void
+    {
+        $node = ['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => 'deep']]];
+
+        /* The deepest each database takes. */
+        for ($level = DB::getDriverName() === 'mysql' ? 47 : 252; $level > 0; $level--) {
+            $node = ['type' => 'blockquote', 'content' => [$node]];
+        }
+
+        $deep = ['type' => 'doc', 'content' => [$node]];
+        $author = Mainstay::create(Essayist::class, ['title' => 'Ada', 'slug' => 'ada'], overrideAccess: true);
+        $essay = Mainstay::create(Essay::class, ['title' => 'Deep', 'slug' => 'deep', 'content' => $deep, 'author' => $author->id], overrideAccess: true);
+        Mainstay::update(Essayist::class, $author->id, ['essays' => [$essay->id]], overrideAccess: true);
+        $secret = $this->token(['*']);
+        /* Past ->json(), which decodes no deeper than 512. */
+        $decoded = fn (string $json) => json_decode($json, true, 100_000, JSON_THROW_ON_ERROR);
+
+        foreach ([
+            ['find-entries', ['type' => 'essayist', 'depth' => 3], 'data.0.essays.0.content'],
+            ['get-entry', ['type' => 'essayist', 'id' => $author->id], 'essays.0.content'],
+            ['get-entry', ['type' => 'essay', 'id' => $essay->id, 'depth' => 3], 'author.essays.0.content'],
+        ] as [$tool, $arguments, $path]) {
+            $result = $decoded($this->tool($tool, $arguments, $secret)->getContent())['result'];
+
+            $this->assertFalse($result['isError'], $result['content'][0]['text']);
+            $this->assertEquals($deep, data_get($result['structuredContent'], $path));
+            $this->assertEquals($deep, data_get($decoded($result['content'][0]['text']), $path));
+        }
+    }
+
+    #[Test]
     public function a_token_that_drafts_cannot_publish(): void
     {
         $secret = $this->token(['edit_essays'], held: ['edit_essays', 'publish_essays']);
