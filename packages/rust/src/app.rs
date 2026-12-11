@@ -10,6 +10,10 @@ use crate::routes;
 
 pub(crate) const API_PREFIX: &str = "/api/mainstay";
 
+/// The stack of every thread that serves: the deepest document taken is walked by recursion
+/// (`content::unique_json::DEEPEST_DOCUMENT`), which a thread's default 2 MiB does not hold.
+pub const THREAD_STACK_BYTES: usize = 16 * 1024 * 1024;
+
 laravel::db::migrations!(fn migrations = "database/migrations");
 
 pub fn configure() -> ApplicationBuilder {

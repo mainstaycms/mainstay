@@ -1,9 +1,9 @@
 # Mainstay for Rust
 
-Slices 1, 2b, 3, 4, 5, 6, 7, 8 and 9 of Mainstay as a native app on [Laravel for Rust](https://laravel.com/rust/docs): the
+Slices 1, 2b, 3, 4, 5, 6, 7, 8, 9 and 10 of Mainstay as a native app on [Laravel for Rust](https://laravel.com/rust/docs): the
 content API of `contract/` (types, entries, listing with filtering, sort and pagination, content locales,
 API tokens and permissions, creating, updating, translating and trashing entries, reading and writing globals,
-relation fields read to a `depth`, taxonomies, their terms and terms fields), stored in
+relation fields read to a `depth`, taxonomies, their terms and terms fields, rich text), stored in
 PostgreSQL, MySQL or SQLite. The contract is in `../../contract`; this app passes its black-box
 suite.
 
@@ -25,7 +25,8 @@ ContentType::new("blog_post", "Blog Post", "blog_posts").public().fields([
 ```
 
 A field is required and shared by every locale unless it says `.optional()` or `.localized()`.
-`title` is implicit, required and localized. The third argument is the noun of the type's
+`title` is implicit, required and localized, and so is `content`, optional localized rich text ("Rich
+text"). The third argument is the noun of the type's
 capabilities (`edit_blog_posts`). A type is private unless it says `.public()`; an `.internal()`
 field is shown only to a caller who may edit the type.
 
@@ -33,8 +34,8 @@ A create holds a value to `.max(n)` on a text (characters, 1 to 255, which it is
 `.min(n)`/`.max(n)` on a number, and stores `.default(value)` where the field is left out. An invalid
 declaration, a default the field does not take included, stops the app as it boots.
 
-A global, a type with one record such as a site's footer, is declared beside them, with no plural and no
-`title`; its capabilities are named by its handle:
+A global, a type with one record such as a site's footer, is declared beside them, with no plural, `title`
+or `content`; its capabilities are named by its handle:
 
 ```rust
 ContentType::global("banner", "Banner").public().fields([
@@ -90,6 +91,24 @@ term matches nothing. The rules are in `../../contract/content-model.md` ("Taxon
 - An update replaces the list inside its transaction, with the entry's row held, so racing updates
   keep one whole list.
 
+## Rich text
+
+`Field::rich_text("lede")` holds a ProseMirror document as JSON, and every entry type and taxonomy has
+one, `content`. A write takes only the nodes, marks, attributes, nesting and link hrefs of the closed
+schema in `../../contract/content-model.md` ("Rich text"), checked in `src/content/document.rs`;
+anything else is a 422 and nothing is stored. No HTML is made or answered, so whoever renders a document
+escapes it ("Rendering"). Neither `where` nor `sort` takes one. Of this app:
+
+- A document is stored as JSON in a text column (`LONGTEXT` on MySQL), not the database's JSON type:
+  PostgreSQL's `jsonb` refuses the NUL a text may hold, and MySQL's refuses more than 100 levels and
+  rewrites what it stores. Member order is kept; spacing and string escapes are not, and an `order` of
+  `-0` is stored as `0`.
+- Besides the 1 MiB body, only its depth is bounded: a document nesting more than 2048 arrays and
+  objects (1021 quotes, or about 510 lists, in each other) is a 422. PHP takes 252 quotes.
+- A document is read, answered and dropped by recursion, so the app's threads have a 16 MiB stack
+  (`RUST_MIN_STACK`, which it sets itself).
+- A document stored around the app, by a database edited by hand, is answered as stored.
+
 ## Access
 
 A caller without a token reads the public types. `Authorization: Bearer <secret>` reads every type,
@@ -109,8 +128,8 @@ does not expire: delete its row in `mainstay_tokens` to revoke it. Roles and acc
 
 `GET /entries/{type}?where={"status":"live","views":{">":10}}` lists the entries that meet every
 condition; the operators and what each value means are in `../../contract/content-model.md`
-("Where"). A key is `id`, `createdAt`, `updatedAt` or a field the caller may see, and a value has
-that key's JSON type. Anything else is a 422, as are a member named twice in one object,
+("Where"). A key is `id`, `createdAt`, `updatedAt` or a field the caller may see, rich text
+aside, and a value has that key's JSON type. Anything else is a 422, as are a member named twice in one object,
 `where[..]` and `where` given twice. The limits:
 
 - `where` is at most 16384 bytes once URL-decoded and trimmed, and holds at most 100 conditions (one

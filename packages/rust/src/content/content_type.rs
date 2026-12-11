@@ -51,7 +51,7 @@ pub enum Shape {
     Taxonomy,
 }
 
-/// A content type. The implicit `title` is not among its declared fields.
+/// A content type. The implicit `title` and `content` are not among its declared fields.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ContentType {
     pub handle: &'static str,
@@ -112,12 +112,14 @@ impl ContentType {
         self
     }
 
-    /// `title` first where the type has one, then the declared fields, which is the order of every
+    /// `title` and `content` first where the type has them, then the declared fields, which is the order of every
     /// payload.
     pub fn all_fields(&self) -> impl Iterator<Item = Field> {
-        (!self.is_global())
-            .then(Field::title)
+        let implicit = (!self.is_global()).then(|| [Field::title(), Field::content()]);
+
+        implicit
             .into_iter()
+            .flatten()
             .chain(self.declared_fields.iter().copied())
     }
 

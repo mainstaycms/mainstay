@@ -3,6 +3,7 @@ use std::sync::LazyLock;
 pub mod change;
 pub mod column;
 pub mod content_type;
+mod document;
 pub mod embed;
 pub mod field;
 pub mod filter;

@@ -4,6 +4,8 @@ use super::relation::Relation;
 
 pub const TITLE_FIELD_NAME: &str = "title";
 
+pub const CONTENT_FIELD_NAME: &str = "content";
+
 pub const TEXT_MAX_LENGTH: usize = 255;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -19,6 +21,8 @@ pub enum FieldKind {
     Relation(Relation),
     /// A list of one taxonomy's terms: a list relation to it, kept in rows of its own.
     Terms(Relation),
+    /// A ProseMirror document, stored as JSON (`document.rs`).
+    RichText,
 }
 
 /// One field of a content type. It is required and shared by every locale unless said otherwise.
@@ -114,6 +118,10 @@ impl Field {
         Self::new(name, FieldKind::Select(options))
     }
 
+    pub fn rich_text(name: &'static str) -> Self {
+        Self::new(name, FieldKind::RichText)
+    }
+
     /// One target of the entry types named.
     pub fn relation(name: &'static str, to: &'static [&'static str]) -> Self {
         Self::new(name, FieldKind::Relation(Relation { to, is_many: false }))
@@ -135,6 +143,11 @@ impl Field {
     /// The implicit first field of every type, translated per locale as PHP's is.
     pub fn title() -> Self {
         Self::text(TITLE_FIELD_NAME).localized()
+    }
+
+    /// The implicit second field of every entry type.
+    pub fn content() -> Self {
+        Self::rich_text(CONTENT_FIELD_NAME).optional().localized()
     }
 
     pub fn optional(self) -> Self {
@@ -294,6 +307,7 @@ impl FieldKind {
             Self::Select(_) => "select",
             Self::Relation(_) => "relation",
             Self::Terms(_) => "terms",
+            Self::RichText => "richText",
         }
     }
 
@@ -307,6 +321,12 @@ impl FieldKind {
             Self::Moment => json!({ "type": "string", "format": "date-time" }),
             Self::Select(options) => json!({ "type": "string", "enum": options }),
             Self::Relation(relation) | Self::Terms(relation) => relation_schema(relation),
+            // The root only: the nodes are the contract's to describe.
+            Self::RichText => json!({
+                "type": "object",
+                "properties": { "type": { "const": "doc" }, "content": { "type": "array" } },
+                "required": ["type", "content"],
+            }),
         }
     }
 }

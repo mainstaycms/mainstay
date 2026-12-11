@@ -132,9 +132,9 @@ fn check_values(values: &Map<String, Value>, content_type: &ContentType, is_loca
     }
 
     fields().try_for_each(|field| {
-        // A relation's references are held to the shape a write's are; whether their targets are
-        // seeded is the file's business, since they may name entries loaded later or each other.
-        if field.kind.relation().is_some() {
+        // References and documents are held to the shape a write's are; whether targets are seeded
+        // is the file's business, since they may name entries loaded later or each other.
+        if field.kind.relation().is_some() || field.kind == FieldKind::RichText {
             let written = values.get(field.name).map(to_raw_value).transpose();
             let written = written.map_err(|error| error.to_string())?;
 
@@ -184,7 +184,7 @@ pub fn column_value(values: &Map<String, Value>, field: Field) -> Result<Expr, S
         FieldKind::Relation(relation) if relation.is_single_id() => {
             expr(read(stored, Value::as_i64).ok_or_else(invalid)?)
         }
-        FieldKind::Relation(_) => expr(stored.map(Value::to_string)),
+        FieldKind::Relation(_) | FieldKind::RichText => expr(stored.map(Value::to_string)),
         FieldKind::Terms(_) => return Err(format!("{} is kept in rows, not a column", field.name)),
         FieldKind::Moment => expr(read(stored, |value| value.as_str()?.parse::<Timestamp>().ok()).ok_or_else(invalid)?),
     })

@@ -402,7 +402,7 @@ mod tests {
 
         assert_eq!(
             Value::Object(change.new_translation.expect("a translation")),
-            json!({ "title": "Hallo", "tag": "none" })
+            json!({ "title": "Hallo", "content": null, "tag": "none" })
         );
         assert!(change_of(r#"{"data":{"tag":"x"}}"#, Adding::Translation).is_err());
         assert!(change_of(r#"{"data":{"tag":"x"}}"#, Adding::Nothing).is_ok());

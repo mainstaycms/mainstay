@@ -1,5 +1,5 @@
 //! The content types this site serves. A real site replaces this file with its own, then runs
-//! `mainstay:sync`. These eighteen are the contract's fixtures (`contract/fixtures/seed.json`).
+//! `mainstay:sync`. These twenty are the contract's fixtures (`contract/fixtures/seed.json`).
 
 use crate::content::content_type::ContentType;
 use crate::content::field::Field;
@@ -115,5 +115,11 @@ pub fn declare() -> Vec<ContentType> {
         ContentType::new("card", "Card", "cards")
             .public()
             .fields([Field::terms("tags", "tag").optional(), Field::terms("labels", "label")]),
+        ContentType::new("essay", "Essay", "essays")
+            .public()
+            .fields([Field::rich_text("lede")]),
+        ContentType::global("notice", "Notice")
+            .public()
+            .fields([Field::rich_text("body").optional().localized()]),
     ]
 }

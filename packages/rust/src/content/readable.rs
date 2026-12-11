@@ -20,7 +20,7 @@ impl<'a> Readable<'a> {
         }
     }
 
-    /// `title` first, then the declared fields the caller may see, the order of every payload.
+    /// `title` and `content` first, then the declared fields the caller may see, the order of every payload.
     pub fn fields(self) -> impl Iterator<Item = Field> + use<'a> {
         self.content_type
             .all_fields()
@@ -79,7 +79,10 @@ mod tests {
         let description = Readable::new(&blog_post(), true).description();
 
         assert_eq!(description["input"]["title"], "BlogPost");
-        assert_eq!(description["input"]["required"], json!(["title", "slug", "budget"]));
+        assert_eq!(
+            description["input"]["required"],
+            json!(["title", "content", "slug", "budget"])
+        );
         assert_eq!(
             description["input"]["properties"]["slug"],
             json!({ "type": ["string", "null"], "maxLength": 255 })
@@ -90,7 +93,7 @@ mod tests {
     fn an_internal_field_is_left_out_unless_shown() {
         let description = Readable::new(&blog_post(), false).description();
 
-        assert_eq!(description["input"]["required"], json!(["title", "slug"]));
+        assert_eq!(description["input"]["required"], json!(["title", "content", "slug"]));
         assert_eq!(description["input"]["properties"].get("budget"), None);
     }
 }

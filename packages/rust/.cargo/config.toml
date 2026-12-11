@@ -2,3 +2,7 @@ include = [{ path = "config.local.toml", optional = true }]
 
 [build]
 build-dir = "{cargo-cache-home}/build/laravel-rust"
+
+# Test threads walk the deepest documents too; the app sets its own (`app::THREAD_STACK_BYTES`).
+[env]
+RUST_MIN_STACK = "16777216"

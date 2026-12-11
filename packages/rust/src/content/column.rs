@@ -23,10 +23,11 @@ impl ListingColumn {
             "updatedAt" => Some(Self::UpdatedAt),
             _ => readable
                 .fields()
-                // A relation's list, or a reference to several types, is kept as JSON, which is no
-                // column to compare. Terms are rows, which `where` asks about.
+                // A document, a relation's list and a reference to several types are kept as JSON,
+                // which is no column to compare. Terms are rows, which `where` asks about.
                 .find(|field| {
                     field.name == name
+                        && field.kind != FieldKind::RichText
                         && !matches!(field.kind, FieldKind::Relation(relation) if !relation.is_single_id())
                 })
                 .map(Self::Field),
@@ -75,7 +76,8 @@ impl ListingColumn {
             | FieldKind::Moment
             | FieldKind::Select(_)
             | FieldKind::Relation(_)
-            | FieldKind::Terms(_) => None,
+            | FieldKind::Terms(_)
+            | FieldKind::RichText => None,
         }
     }
 }

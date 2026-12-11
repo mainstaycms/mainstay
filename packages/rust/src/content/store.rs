@@ -15,6 +15,7 @@ use super::seed::column_value;
 use super::table::{OWNER_COLUMN, TRASHED_COLUMN, column_name};
 use super::targets;
 use super::terms;
+use super::unique_json;
 
 /// How often a write is run again where the database cancels it for a deadlock or a lock it could
 /// not wait for. SQLite takes one writer at a time and waits five seconds for its turn, which long
@@ -454,6 +455,10 @@ fn value(field: Field, row: &AnyRow) -> laravel::Result<Value> {
         FieldKind::Relation(relation) => match row.try_get::<Option<String>>(column)? {
             Some(stored) => serde_json::from_str(&stored)?,
             None if relation.is_many => json!([]),
+            None => Value::Null,
+        },
+        FieldKind::RichText => match row.try_get::<Option<String>>(column)? {
+            Some(stored) => unique_json::stored_document(&stored)?,
             None => Value::Null,
         },
         FieldKind::Terms(_) => return Err(laravel::Error::msg("a terms field has no column")),

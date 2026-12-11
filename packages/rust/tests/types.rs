@@ -18,7 +18,7 @@ async fn types_are_listed_in_declaration_order(app: Application) -> laravel::Res
     app.get(format!("{API}/types"))
         .await
         .assert_ok()
-        .assert_json_count_at("data", 13)
+        .assert_json_count_at("data", 15)
         .assert_json_path("data.0.handle", "article")
         .assert_json_path("data.1.handle", "blog_post")
         .assert_json_path("data.2.handle", "note")
@@ -32,7 +32,9 @@ async fn types_are_listed_in_declaration_order(app: Application) -> laravel::Res
         .assert_json_path("data.9.handle", "tag")
         .assert_json_path("data.9.shape", "taxonomy")
         .assert_json_path("data.11.handle", "guide")
-        .assert_json_path("data.12.handle", "card");
+        .assert_json_path("data.12.handle", "card")
+        .assert_json_path("data.13.handle", "essay")
+        .assert_json_path("data.14.handle", "notice");
 
     Ok(())
 }
@@ -53,11 +55,16 @@ async fn a_type_describes_its_fields_as_json_schema(app: Application) -> laravel
                 "title": "BlogPost",
                 "properties": {
                     "title": { "type": "string", "maxLength": 255 },
+                    "content": {
+                        "type": ["object", "null"],
+                        "properties": { "type": { "const": "doc" }, "content": { "type": "array" } },
+                        "required": ["type", "content"],
+                    },
                     "slug": { "type": "string", "maxLength": 255 },
                     "words": { "type": ["integer", "null"] },
                     "pinned": { "type": "boolean" },
                 },
-                "required": ["title", "slug", "words", "pinned"],
+                "required": ["title", "content", "slug", "words", "pinned"],
                 "additionalProperties": false,
             },
         }));

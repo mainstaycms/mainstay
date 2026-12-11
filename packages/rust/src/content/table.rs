@@ -60,7 +60,8 @@ impl Column {
         let kind = match field.kind {
             FieldKind::Terms(_) => return None,
             FieldKind::Text | FieldKind::Select(_) => ColumnKind::String,
-            FieldKind::Textarea => ColumnKind::Text,
+            // A document too: a database's JSON type refuses its NULs (PostgreSQL) or its depth (MySQL).
+            FieldKind::Textarea | FieldKind::RichText => ColumnKind::Text,
             FieldKind::Relation(relation) if relation.is_single_id() => ColumnKind::BigInteger,
             // A list, or a type and an id, as JSON.
             FieldKind::Relation(_) => ColumnKind::Text,
@@ -232,7 +233,10 @@ mod tests {
                 "deleted_at"
             ]
         );
-        assert_eq!(names(&locales), ["id", "parent_id", "locale", "title", "summary"]);
+        assert_eq!(
+            names(&locales),
+            ["id", "parent_id", "locale", "title", "content", "summary"]
+        );
         assert_eq!(locales.name, "post_locales");
     }
 }

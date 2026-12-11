@@ -6,6 +6,7 @@ use serde::Deserialize;
 use serde_json::value::{RawValue, to_raw_value};
 use serde_json::{Value, json};
 
+use super::document;
 use super::field::{Field, FieldKind};
 use super::temporal::{parse_day, parse_instant};
 
@@ -86,6 +87,16 @@ pub fn stored_value(field: Field, sent: Option<&RawValue>) -> Result<Value, Stri
         };
     }
 
+    // A document is taken as written: nothing in it is trimmed. A blank string in its place is not.
+    if field.kind == FieldKind::RichText {
+        return match written.get().as_bytes().first() {
+            Some(b'{') => document::read(written.get()),
+            Some(b'n') => no_value(field),
+            Some(b'"') if reread::<String>(written).is_ok_and(|text| trimmed(&text).is_empty()) => no_value(field),
+            _ => Err(wrong_type()),
+        };
+    }
+
     // A list or an object is refused unread, however deep it goes.
     if written.get().starts_with(['[', '{']) {
         return Err(wrong_type());
@@ -142,9 +153,12 @@ fn string_value(field: Field, kind: FieldKind, text: &str) -> Result<Value, Stri
                 .map(|second| second.to_string().into())
                 .ok_or_else(|| "the moment is past the last that can be stored".to_owned())
         }
-        FieldKind::Integer | FieldKind::Number | FieldKind::Boolean | FieldKind::Relation(_) | FieldKind::Terms(_) => {
-            Err(wrong_type())
-        }
+        FieldKind::Integer
+        | FieldKind::Number
+        | FieldKind::Boolean
+        | FieldKind::Relation(_)
+        | FieldKind::Terms(_)
+        | FieldKind::RichText => Err(wrong_type()),
     }
 }
 
