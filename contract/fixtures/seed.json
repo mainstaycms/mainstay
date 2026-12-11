@@ -659,6 +659,33 @@
           "of": "label"
         }
       ]
+    },
+    {
+      "handle": "essay",
+      "label": "Essay",
+      "plural": "essays",
+      "public": true,
+      "fields": [
+        {
+          "name": "lede",
+          "type": "richText",
+          "required": true
+        }
+      ]
+    },
+    {
+      "handle": "notice",
+      "label": "Notice",
+      "shape": "global",
+      "public": true,
+      "fields": [
+        {
+          "name": "body",
+          "type": "richText",
+          "required": false,
+          "localized": true
+        }
+      ]
     }
   ],
   "entries": {

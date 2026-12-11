@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { bearer, get, type Answer } from './client.ts'
 import { MOST_PER_PAGE, expectedPage, expectJson, expectListing, expectRefusal, expectUnauthenticated, listing, titleOrderOf } from './expect.ts'
-import { descriptionOf, entriesOf, isGlobal, locales, normalizedDescription, payloadOf, publicTypes, readTypes, secretOf, tokenSeeing, typeNamed, types, withoutIgnoredKeys, type Json, type Payload } from './seed.ts'
+import { descriptionOf, entriesOf, isGlobal, locales, normalizedDescription, payloadOf, publicTypes, readTypes, secretOf, tokenSeeing, typeNamed, types, type Json, type Payload } from './seed.ts'
 
 const handles = types.map(({ handle }) => handle)
 const privateHandles = handles.filter((handle) => !typeNamed(handle).public)
@@ -51,7 +51,7 @@ const expectPayload = (answer: Answer, handle: string, id: number, { locale = lo
   expectJson(answer, 200)
   expect(answer.wwwAuthenticate).toBeNull()
   const entry = entriesOf(handle, locale).find((candidate) => candidate.id === id)!
-  expect(withoutIgnoredKeys(answer.body as Json)).toEqual(payloadOf(handle, entry, locale, internal))
+  expect(answer.body as Json).toEqual(payloadOf(handle, entry, locale, internal))
 }
 
 it('has a seed with a private type and internal fields on a public and a private one', () => {
@@ -156,11 +156,11 @@ describe('a token', () => {
     const listed = await get('/types', as(key))
     expectJson(listed, 200)
     const expected = handles.map((handle) => normalizedDescription(descriptionOf(handle, sees(key, handle))))
-    expect(withoutIgnoredKeys((listed.body as { data: Payload[] }).data).map(normalizedDescription)).toEqual(expected)
+    expect((listed.body as { data: Payload[] }).data.map(normalizedDescription)).toEqual(expected)
     for (const [index, handle] of handles.entries()) {
       const answer = await get(`/types/${handle}`, as(key))
       expectJson(answer, 200)
-      expect(normalizedDescription(withoutIgnoredKeys(answer.body) as Payload)).toEqual(expected[index])
+      expect(normalizedDescription(answer.body as Payload)).toEqual(expected[index])
     }
   })
 

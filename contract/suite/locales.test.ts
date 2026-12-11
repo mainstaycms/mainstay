@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { get } from './client.ts'
 import { MOST_PER_PAGE, expectedPage, expectJson, expectListing, expectRefusal, expectSortedListing, listing, titleOrderOf } from './expect.ts'
-import { defaultLocale, entriesOf, locales, payloadOf, readTypes, withoutIgnoredKeys, type Json, type Payload } from './seed.ts'
+import { defaultLocale, entriesOf, locales, payloadOf, readTypes, type Json, type Payload } from './seed.ts'
 
 const handles = readTypes.filter((type) => type.public).map(({ handle }) => handle)
 const otherLocale = locales[1]!
@@ -81,7 +81,7 @@ describe('GET /entries/{type}/{id}?locale=', () => {
     const entry = entriesOf(handle, locale).find((candidate) => candidate.id === id)!
     const answer = await get(`/entries/${handle}/${id}?locale=${locale}`)
     expectJson(answer, 200)
-    expect(withoutIgnoredKeys(answer.body as Json)).toEqual(payloadOf(handle, entry, locale))
+    expect(answer.body as Json).toEqual(payloadOf(handle, entry, locale))
   })
 
   it.each(everyMissingTranslation)('refuses in %s the untranslated %s %i with 404', async (locale, handle, id) => {

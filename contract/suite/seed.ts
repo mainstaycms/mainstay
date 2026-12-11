@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 
-export type FieldType = 'text' | 'textarea' | 'integer' | 'number' | 'boolean' | 'date' | 'moment' | 'select' | 'relation' | 'terms'
+export type FieldType = 'text' | 'textarea' | 'integer' | 'number' | 'boolean' | 'date' | 'moment' | 'select' | 'relation' | 'terms' | 'richText'
 
 export interface FieldDeclaration {
   name: string
@@ -64,7 +64,7 @@ export const publicTypes = types.filter((type) => type.public)
 export const isGlobal = (type: TypeDeclaration): boolean => type.shape === 'global'
 
 /* The entry types the suite creates entries in. They grow with every run, so nothing reads them against the seed. */
-export const writtenHandles = ['sample', 'scrap', 'link', 'card', 'label']
+export const writtenHandles = ['sample', 'scrap', 'link', 'card', 'label', 'essay']
 export const readTypes = types.filter((type) => !isGlobal(type) && !writtenHandles.includes(type.handle))
 
 export const secretOf = (key: string): string => {
@@ -79,26 +79,20 @@ export const entriesOf = (handle: string, locale = defaultLocale): SeedEntry[] =
     translations[locale] ? [{ ...entry, fields: { ...fields, ...translations[locale] } }] : [],
   )
 
-const titleField: FieldDeclaration = { name: 'title', type: 'text', required: true }
+/* Every entry type, a taxonomy too, holds these two without declaring them; a global holds neither. */
+const implicitFields: FieldDeclaration[] = [
+  { name: 'title', type: 'text', required: true, localized: true },
+  { name: 'content', type: 'richText', required: false, localized: true },
+]
 
-/* An internal field is there only for a reader who may see the type's internals. A global has no title. */
+/* An internal field is there only for a reader who may see the type's internals. */
 export const fieldsOf = (type: TypeDeclaration, internal: boolean): FieldDeclaration[] =>
-  [...(isGlobal(type) ? [] : [titleField]), ...type.fields.filter((field) => internal || !field.internal)]
+  [...(isGlobal(type) ? [] : implicitFields), ...type.fields.filter((field) => internal || !field.internal)]
 
 export const typeNamed = (handle: string): TypeDeclaration => {
   const type = types.find((candidate) => candidate.handle === handle)
   if (!type) throw new Error(`seed.json declares no type ${handle}`)
   return type
-}
-
-/* Keys a reference app may carry beyond slice 1, named by MAINSTAY_IGNORE_KEYS. */
-const ignoredKeys = (process.env.MAINSTAY_IGNORE_KEYS ?? '').split(',').filter(Boolean)
-
-export const withoutIgnoredKeys = <T extends Json>(value: T): T => {
-  if (Array.isArray(value)) return value.map((item) => withoutIgnoredKeys(item)) as T
-  if (value === null || typeof value !== 'object') return value
-  const kept = Object.entries(value).filter(([key]) => !ignoredKeys.includes(key))
-  return Object.fromEntries(kept.map(([key, item]) => [key, withoutIgnoredKeys(item)])) as T
 }
 
 /* Who reads: the types it may read and the types whose internal fields it sees. */
@@ -161,6 +155,9 @@ const relationSchemaOf = (field: FieldDeclaration): Payload => {
   return isList(field) ? { type: 'array', items: one } : { ...one, type: [one.type as string, 'null'] }
 }
 
+/* The root of a document only: its nodes are not described. */
+const DOCUMENT_SCHEMA: Payload = { type: 'object', properties: { type: { const: 'doc' }, content: { type: 'array' } }, required: ['type', 'content'] }
+
 const jsonSchemaOf = (field: FieldDeclaration): Payload => {
   const { type, required, options, min, max } = field
   if (isPointer(field)) return relationSchemaOf(field)
@@ -173,6 +170,7 @@ const jsonSchemaOf = (field: FieldDeclaration): Payload => {
     date: { type: 'string', format: 'date' },
     moment: { type: 'string', format: 'date-time' },
     select: { type: 'string', enum: options ?? [] },
+    richText: DOCUMENT_SCHEMA,
   }
   const schema = { ...schemas[type as Exclude<FieldType, 'relation' | 'terms'>] }
   if (required) return schema
@@ -200,11 +198,10 @@ export const descriptionOf = (handle: string, internal = false): Payload => {
   }
 }
 
-/* The description with `input.required` sorted, since its order is not part of the contract,
-   and without the keys a reference app may carry beyond slice 1. */
+/* The description with `input.required` sorted, since its order is not part of the contract. */
 export const normalizedDescription = (description: Payload): Payload => {
   const input = description.input as Payload
-  const required = (input.required as string[]).filter((name) => !ignoredKeys.includes(name)).sort()
+  const required = [...(input.required as string[])].sort()
   return { ...description, input: { ...input, required } }
 }
 

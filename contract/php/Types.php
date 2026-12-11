@@ -5,6 +5,7 @@
 namespace Contract;
 
 use Carbon\CarbonImmutable;
+use Mainstay\Content\Document;
 use Mainstay\Content\Entry;
 use Mainstay\Content\GlobalSet;
 use Mainstay\Content\PublicRead;
@@ -14,6 +15,7 @@ use Mainstay\Fields\Date;
 use Mainstay\Fields\Internal;
 use Mainstay\Fields\Number;
 use Mainstay\Fields\Relation;
+use Mainstay\Fields\RichText;
 use Mainstay\Fields\Select;
 use Mainstay\Fields\Terms;
 use Mainstay\Fields\Text;
@@ -318,4 +320,20 @@ class Card extends Entry
 
     #[Terms(required: true, of: Label::class)]
     public array $labels;
+}
+
+/* The suite writes documents here: the implicit content, and a required rich text field shared by every locale. */
+#[PublicRead]
+class Essay extends Entry
+{
+    #[RichText(required: true)]
+    public Document $lede;
+}
+
+/* A global holds no content; this one holds a localized rich text field. The suite writes it, so the seed leaves it unwritten. */
+#[PublicRead]
+class Notice extends GlobalSet
+{
+    #[RichText(localized: true)]
+    public ?Document $body;
 }

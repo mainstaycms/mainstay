@@ -1,7 +1,7 @@
 import { expect } from 'vitest'
 import { bearer, get, post, type Answer } from './client.ts'
 import { expectJson } from './expect.ts'
-import { locales, secretOf, withoutIgnoredKeys, type Payload } from './seed.ts'
+import { locales, secretOf, type Payload } from './seed.ts'
 
 /* What the files that write share. Writes go to `sample`, `scrap`, `link`, `card` and `label` and to the globals
    `banner`, `vault` and `board`, none of which the seed fills, so nothing reads them against it. Test
@@ -49,14 +49,14 @@ export const jsonOf = (data: Record<string, unknown>) =>
 export const created = async (handle: string, data: Payload, { headers = admin, locale = locales[0]! } = {}): Promise<Payload> => {
   const answer = await post(`/entries/${handle}`, JSON.stringify({ data, locale }), headers)
   expectJson(answer, 201)
-  return withoutIgnoredKeys(answer.body) as Payload
+  return answer.body as Payload
 }
 
 /* Every locale's read of an entry, as a token that sees its internal fields reads it. */
 export const readings = async (handle: string, id: number) =>
   Promise.all(locales.map(async (locale) => {
     const answer = await get(`/entries/${handle}/${id}?locale=${locale}`, admin)
-    return { status: answer.status, body: withoutIgnoredKeys(answer.body) }
+    return { status: answer.status, body: answer.body }
   }))
 
 /* A refused write leaves the entry as it was in every locale, its stamps included. */

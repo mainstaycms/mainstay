@@ -252,8 +252,8 @@ jobs:
         run: git diff --exit-code -- packages/cms/dist packages/page-builder/dist packages/ai/dist packages/chat/dist packages/seo/dist
 
   # PHP is the reference the contract suite is written against, served by the
-  # fixture app in contract/php. Its payloads hold `content`, a rich-text field
-  # the contract does not have yet, which the suite is told to leave out.
+  # fixture app in contract/php. Its payloads are compared whole, `content`
+  # included.
   contract-php:
     name: PHP contract (${{ matrix.db }})
     runs-on: ubuntu-latest
@@ -326,7 +326,6 @@ jobs:
           pnpm exec vitest run --config contract/suite/vitest.config.ts
         env:
           MAINSTAY_BASE_URL: http://127.0.0.1:8080/api/mainstay
-          MAINSTAY_IGNORE_KEYS: content
           MAINSTAY_TOKEN_COMMAND: php contract/php/artisan.php mainstay:token
 
   # The Rust and Go apps are native and share no code with the PHP package, so

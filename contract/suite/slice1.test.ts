@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { get } from './client.ts'
 import { DEFAULT_PER_PAGE, MOST_PER_PAGE, expectedPage, expectJson, expectListing, expectRefusal, expectSortedListing, listing, titleOrderOf } from './expect.ts'
-import { defaultLocale, descriptionOf, entriesOf, normalizedDescription, payloadOf, publicTypes, withoutIgnoredKeys, type Json, type Payload } from './seed.ts'
+import { defaultLocale, descriptionOf, entriesOf, normalizedDescription, payloadOf, publicTypes, type Json, type Payload } from './seed.ts'
 
 describe('GET /', () => {
   it('names the app and its version', async () => {
@@ -21,13 +21,13 @@ describe('GET /types', () => {
     expectJson(answer, 200)
     const body = answer.body as { data: Payload[] }
     expect(Object.keys(body)).toEqual(['data'])
-    expect(withoutIgnoredKeys(body.data).map(normalizedDescription)).toEqual(publicTypes.map(({ handle }) => normalizedDescription(descriptionOf(handle))))
+    expect(body.data.map(normalizedDescription)).toEqual(publicTypes.map(({ handle }) => normalizedDescription(descriptionOf(handle))))
   })
 
   it.each(publicTypes.map(({ handle }) => handle))('describes %s at /types/{type}', async (handle) => {
     const answer = await get(`/types/${handle}`)
     expectJson(answer, 200)
-    expect(normalizedDescription(withoutIgnoredKeys(answer.body) as Payload)).toEqual(normalizedDescription(descriptionOf(handle)))
+    expect(normalizedDescription(answer.body as Payload)).toEqual(normalizedDescription(descriptionOf(handle)))
   })
 
   it('refuses an unknown type with 404', async () => {
@@ -202,12 +202,12 @@ describe('GET /entries/{type}/{id}', () => {
     const entry = entriesOf(handle).find((candidate) => candidate.id === id)!
     const answer = await get(`/entries/${handle}/${id}`)
     expectJson(answer, 200)
-    expect(withoutIgnoredKeys(answer.body as Json)).toEqual(payloadOf(handle, entry))
+    expect(answer.body as Json).toEqual(payloadOf(handle, entry))
   })
 
   it('serves the same payload a listing holds', async () => {
     const listed = (await listing('article', '?perPage=1')).body as { data: Payload[] }
-    expect(withoutIgnoredKeys((await get('/entries/article/101')).body)).toEqual(withoutIgnoredKeys(listed.data[0] as Json))
+    expect((await get('/entries/article/101')).body).toEqual(listed.data[0] as Json)
   })
 
   it.each([

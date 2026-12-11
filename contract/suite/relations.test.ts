@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { get, post, send, type Answer } from './client.ts'
 import { MOST_PER_PAGE, expectJson, expectListing, expectRefusal, expectedPage, listing } from './expect.ts'
-import { DEFAULT_DEPTH, entriesOf, locales, nobody, payloadOf, tokenSeeing, withoutIgnoredKeys, type Json, type Payload, type Reader } from './seed.ts'
+import { DEFAULT_DEPTH, entriesOf, locales, nobody, payloadOf, tokenSeeing, type Json, type Payload, type Reader } from './seed.ts'
 import { MINIMAL, admin, as, created, jsonOf, written } from './write.ts'
 
 const [defaultLocale, otherLocale] = locales as [string, string]
@@ -25,7 +25,7 @@ const seededReads = readers.flatMap(([name, headers, reader, most]) =>
 const read = async (path: string, headers: Record<string, string> = admin): Promise<Payload> => {
   const answer = await get(path, headers)
   expectJson(answer, 200)
-  return withoutIgnoredKeys(answer.body) as Payload
+  return answer.body as Payload
 }
 
 const sample = (title = 'Target', locale = defaultLocale) => created('sample', { ...MINIMAL, title }, { locale })
@@ -44,7 +44,7 @@ const patchLink = (id: number, data: Record<string, unknown>) =>
 const linked = async (data: Record<string, unknown>, headers = admin): Promise<Payload> => {
   const answer = await createLink(data, headers)
   expectJson(answer, 201)
-  return withoutIgnoredKeys(answer.body) as Payload
+  return answer.body as Payload
 }
 
 /* A 422 naming the fields at fault. A key may go on past the field's name into its value
@@ -249,7 +249,7 @@ describe('updating a relation', () => {
     const link = await linked({ lead: first.id, either: { type: 'sample', id: first.id }, many: [first.id, second.id] })
     const answer = await patchLink(link.id as number, { many: [third.id, first.id], either: null })
     expectJson(answer, 200)
-    expect(withoutIgnoredKeys(answer.body)).toEqual(await read(`/entries/link/${link.id}`))
+    expect(answer.body).toEqual(await read(`/entries/link/${link.id}`))
     expect(await read(`/entries/link/${link.id}?depth=0`)).toMatchObject({ lead: first.id, either: null, many: [third.id, first.id], mixed: [] })
     expectInvalidRelation(await patchLink(link.id as number, { lead: null }), ['lead'])
   })
@@ -345,7 +345,7 @@ describe('a global\'s relations', () => {
     const picks = [{ type: 'scrap', id: hidden.id }, { type: 'sample', id: first.id }]
     const answer = await put({ lead: first.id, picks })
     expectJson(answer, 200)
-    expect(withoutIgnoredKeys(answer.body)).toMatchObject({ lead: first, picks: [hidden, first] })
+    expect(answer.body).toMatchObject({ lead: first, picks: [hidden, first] })
     expect(await read('/globals/board', {})).toMatchObject({ lead: { id: first.id, title: 'First' }, picks: [picks[0], { id: first.id, title: 'First' }] })
     expect(await read('/globals/board?depth=0', {})).toMatchObject({ lead: first.id, picks })
 

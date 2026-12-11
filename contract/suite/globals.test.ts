@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest'
 import { bearer, get, send, type Answer } from './client.ts'
 import { expectJson, expectRefusal, expectUnauthenticated } from './expect.ts'
-import { locales, withoutIgnoredKeys, type Json, type Payload } from './seed.ts'
+import { locales, type Json, type Payload } from './seed.ts'
 import { MOMENT, admin, as, expectInvalid, expectUnprocessable, jsonOf, nextSecond, written } from './write.ts'
 
 /* The suite writes only `banner` (public) and `vault` (private), which the seed leaves unwritten. A
@@ -20,13 +20,13 @@ const read = (handle: string, locale?: string, headers: Record<string, string> =
 const readOf = async (handle: string, locale: string, headers: Record<string, string> = admin): Promise<Payload> => {
   const answer = await read(handle, locale, headers)
   expectJson(answer, 200)
-  return withoutIgnoredKeys(answer.body) as Payload
+  return answer.body as Payload
 }
 
 const readings = async (handle: string) =>
   Promise.all(locales.map(async (locale) => {
     const answer = await read(handle, locale)
-    return { status: answer.status, body: withoutIgnoredKeys(answer.body) }
+    return { status: answer.status, body: answer.body }
   }))
 
 /* A refused write leaves the global as it was in every locale, unwritten included, its stamps too. */
@@ -41,7 +41,7 @@ const leavesAlone = async (handle: string, request: () => Promise<Answer>): Prom
 const expectSaved = async (answer: Answer, before: Payload, fields: Payload, locale = defaultLocale): Promise<Payload> => {
   expectJson(answer, 200)
   expect(answer.wwwAuthenticate).toBeNull()
-  const body = withoutIgnoredKeys(answer.body) as Payload
+  const body = answer.body as Payload
   expect(body.updatedAt).toMatch(MOMENT)
   expect(body).toEqual({ ...before, locale, updatedAt: body.updatedAt, ...fields })
   expect(Date.parse(body.updatedAt as string)).toBeGreaterThanOrEqual(Date.parse(before.updatedAt as string))
@@ -96,7 +96,7 @@ describe('a global from nothing (needs a fresh seed)', () => {
   it('writes it first in the locale named, with defaults for what is left out, and in no other', async () => {
     const answer = await put('banner', { data: { heading: ' Hallo ', code: 'c', quantity: 2 }, locale: otherLocale })
     expectJson(answer, 200)
-    const body = withoutIgnoredKeys(answer.body) as Payload
+    const body = answer.body as Payload
     expect(Number.isInteger(body.id) && (body.id as number) > 0).toBe(true)
     expect(body.createdAt).toMatch(MOMENT)
     expect(body.updatedAt).toBe(body.createdAt)

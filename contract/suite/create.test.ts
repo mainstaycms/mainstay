@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { bearer, get, post, type Answer } from './client.ts'
 import { expectJson, expectRefusal, expectUnauthenticated } from './expect.ts'
-import { locales, withoutIgnoredKeys, writtenHandles, type Json, type Payload } from './seed.ts'
+import { locales, writtenHandles, type Json, type Payload } from './seed.ts'
 import { MINIMAL, MOMENT, admin, as, expectInvalid, expectUnprocessable, jsonOf, written } from './write.ts'
 
 const [defaultLocale, otherLocale] = locales as [string, string]
@@ -11,7 +11,7 @@ const create = (handle: string, body: Json | string, headers = admin, contentTyp
 
 /* What `sample` holds for every field a create leaves out, written out rather than derived from the
    declaration, so the rules of content-model.md are checked and not restated. */
-const LEFT_OUT = { caption: null, notes: null, motto: 'hello', rank: null, score: null, weight: 1.5, active: false, checked: null, day: null, at: null, size: 'm', tone: 'warm', secret: null, tier: 3 }
+const LEFT_OUT = { content: null, caption: null, notes: null, motto: 'hello', rank: null, score: null, weight: 1.5, active: false, checked: null, day: null, at: null, size: 'm', tone: 'warm', secret: null, tier: 3 }
 
 const CLOCK_SLACK_MS = 5 * 60 * 1000
 
@@ -34,14 +34,14 @@ const refused = async (request: () => Promise<Answer>): Promise<Answer> => {
 const expectCreated = async (answer: Answer, handle: string, fields: Payload, locale = defaultLocale): Promise<Payload> => {
   expectJson(answer, 201)
   expect(answer.wwwAuthenticate).toBeNull()
-  const body = withoutIgnoredKeys(answer.body) as Payload
+  const body = answer.body as Payload
   expect(Number.isInteger(body.id) && (body.id as number) > 0).toBe(true)
   expect(body.createdAt).toMatch(MOMENT)
   expect(Math.abs(Date.parse(body.createdAt as string) - Date.now())).toBeLessThan(CLOCK_SLACK_MS)
   expect(body).toEqual({ id: body.id, type: handle, locale, uri: null, createdAt: body.createdAt, updatedAt: body.createdAt, ...fields })
   const read = await get(`/entries/${handle}/${body.id}?locale=${locale}`, admin)
   expectJson(read, 200)
-  expect(withoutIgnoredKeys(read.body)).toEqual(body)
+  expect(read.body).toEqual(body)
   return body
 }
 
@@ -143,7 +143,7 @@ describe('the answer', () => {
   })
 
   it('creates in a private type', async () => {
-    const { id } = await expectCreated(await create('scrap', { data: { title: 'Scrap', text: 'Kept' } }), 'scrap', { title: 'Scrap', text: 'Kept' })
+    const { id } = await expectCreated(await create('scrap', { data: { title: 'Scrap', text: 'Kept' } }), 'scrap', { title: 'Scrap', content: null, text: 'Kept' })
     expectUnauthenticated(await get(`/entries/scrap/${id}`))
   })
 
@@ -152,7 +152,7 @@ describe('the answer', () => {
     const read = await get(`/entries/sample/${created.id}`)
     expectJson(read, 200)
     const { secret: _secret, tier: _tier, ...visible } = created
-    expect(withoutIgnoredKeys(read.body)).toEqual(visible)
+    expect(read.body).toEqual(visible)
   })
 
   it('ignores a key of the body beside data and locale', async () => {

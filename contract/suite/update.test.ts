@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { bearer, get, send, type Answer } from './client.ts'
 import { expectJson, expectRefusal, expectUnauthenticated } from './expect.ts'
-import { locales, withoutIgnoredKeys, type Json, type Payload } from './seed.ts'
+import { locales, type Json, type Payload } from './seed.ts'
 import { MINIMAL, MOMENT, admin, as, created, expectInvalid, expectUnprocessable, jsonOf, leavesAlone, nextSecond, totalOf, written } from './write.ts'
 
 const [defaultLocale, otherLocale] = locales as [string, string]
@@ -22,13 +22,13 @@ const sample = (data: Payload = FULL, options = {}) => created('sample', data, o
 const expectUpdated = async (answer: Answer, before: Payload, fields: Payload, locale = defaultLocale): Promise<Payload> => {
   expectJson(answer, 200)
   expect(answer.wwwAuthenticate).toBeNull()
-  const body = withoutIgnoredKeys(answer.body) as Payload
+  const body = answer.body as Payload
   expect(body.updatedAt).toMatch(MOMENT)
   expect(body).toEqual({ ...before, locale, updatedAt: body.updatedAt, ...fields })
   expect(Date.parse(body.updatedAt as string)).toBeGreaterThanOrEqual(Date.parse(before.updatedAt as string))
   const read = await get(`/entries/${before.type}/${before.id}?locale=${locale}`, admin)
   expectJson(read, 200)
-  expect(withoutIgnoredKeys(read.body)).toEqual(body)
+  expect(read.body).toEqual(body)
   return body
 }
 
@@ -39,7 +39,7 @@ const updated = async (before: Payload, data: Payload, fields: Payload, locale?:
 const readOf = async (id: number, locale: string): Promise<Payload> => {
   const answer = await get(`/entries/sample/${id}?locale=${locale}`, admin)
   expectJson(answer, 200)
-  return withoutIgnoredKeys(answer.body) as Payload
+  return answer.body as Payload
 }
 
 describe('what an update changes', () => {
@@ -83,7 +83,7 @@ describe('what an update changes', () => {
     const read = await get(`/entries/sample/${before.id}`)
     expectJson(read, 200)
     const { secret: _secret, tier: _tier, ...visible } = after
-    expect(withoutIgnoredKeys(read.body)).toEqual(visible)
+    expect(read.body).toEqual(visible)
   })
 
   it('writes a private type', async () => {

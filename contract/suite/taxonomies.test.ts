@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { get, post, send, type Answer } from './client.ts'
 import { MOST_PER_PAGE, expectJson, expectListing, expectRefusal, expectUnauthenticated, expectedPage, listing } from './expect.ts'
-import { entriesOf, locales, nobody, payloadOf, tokenSeeing, withoutIgnoredKeys, type Json, type Payload, type Reader } from './seed.ts'
+import { entriesOf, locales, nobody, payloadOf, tokenSeeing, type Json, type Payload, type Reader } from './seed.ts'
 import { admin, as, created, jsonOf, leavesAlone, totalOf, written } from './write.ts'
 
 const [defaultLocale, otherLocale] = locales as [string, string]
@@ -30,7 +30,7 @@ const seededReads = readers.flatMap(([name, headers, reader, most]) =>
 const read = async (path: string, headers: Record<string, string> = admin): Promise<Payload> => {
   const answer = await get(path, headers)
   expectJson(answer, 200)
-  return withoutIgnoredKeys(answer.body) as Payload
+  return answer.body as Payload
 }
 
 const where = (handle: string, condition: unknown, { headers = {} as Record<string, string>, locale = defaultLocale } = {}) =>
@@ -79,7 +79,7 @@ describe('declaring a taxonomy', () => {
   it('describes a taxonomy with the taxonomy shape and its fields, and a terms field as a list of ids', async () => {
     const tag = await read('/types/tag', {})
     expect(tag).toMatchObject({ handle: 'tag', shape: 'taxonomy', public: true })
-    expect(Object.keys((tag.input as Payload).properties as Payload)).toEqual(['title', 'slug'])
+    expect(Object.keys((tag.input as Payload).properties as Payload)).toEqual(['title', 'content', 'slug'])
     expect((await read('/types/topic')).shape).toBe('taxonomy')
     const terms = { type: 'array', items: { type: 'integer' } }
     expect(((await read('/types/card', {})).input as Payload).properties).toMatchObject({ tags: terms, labels: terms })
@@ -170,7 +170,7 @@ describe('who may write terms', () => {
     for (const key of ['admin_labels', 'admin_terms', 'editor', 'admin']) {
       const answer = await post('/entries/label', JSON.stringify({ data: { title: ` By ${key} ` }, locale: otherLocale }), as(key))
       expectJson(answer, 201)
-      const term = withoutIgnoredKeys(answer.body) as Payload
+      const term = answer.body as Payload
       expect(term).toMatchObject({ type: 'label', locale: otherLocale, uri: null, title: `By ${key}` })
       expect(await read(`/entries/label/${term.id}?locale=${otherLocale}`, {})).toEqual(term)
       expectRefusal(await get(`/entries/label/${term.id}`), 404)
@@ -199,7 +199,7 @@ describe('who may write terms', () => {
     const term = await created('label', { title: 'Shared' }, { headers: as('editor') })
     const answer = await patch('label', term.id as number, { title: 'Gedeeld' }, as('admin_labels'), otherLocale)
     expectJson(answer, 200)
-    expect(withoutIgnoredKeys(answer.body)).toMatchObject({ id: term.id, locale: otherLocale, title: 'Gedeeld' })
+    expect(answer.body).toMatchObject({ id: term.id, locale: otherLocale, title: 'Gedeeld' })
     expect(await read(`/entries/label/${term.id}`, {})).toMatchObject({ title: 'Shared' })
     await trash('label', term.id as number, as('admin_terms'))
     expectRefusal(await get(`/entries/label/${term.id}`), 404)
@@ -223,7 +223,7 @@ describe('writing a terms field', () => {
     const first = await label('First')
     const answer = await createCard({ tags: [BLUE, RED, GREEN], labels: [first.id] })
     expectJson(answer, 201)
-    const body = withoutIgnoredKeys(answer.body) as Payload
+    const body = answer.body as Payload
     expect(body.tags).toEqual([BLUE, RED, GREEN].map((id) => tagRead(id, defaultLocale, nobody)))
     expect(body.labels).toEqual([first])
     expect(await read(`/entries/card/${body.id}`, cardWriter)).toEqual(body)
@@ -253,7 +253,7 @@ describe('writing a terms field', () => {
     const first = await label()
     const answer = await post('/entries/card', `{"data":${jsonOf({ title: 'Card', tags: written(`[${RED}.0,${GREEN}e0]`), labels: [first.id] })}}`, cardWriter)
     expectJson(answer, 201)
-    expect(await stored((withoutIgnoredKeys(answer.body) as Payload).id as number)).toMatchObject({ tags: [RED, GREEN] })
+    expect(await stored((answer.body as Payload).id as number)).toMatchObject({ tags: [RED, GREEN] })
   })
 
   it.each([

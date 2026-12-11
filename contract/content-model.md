@@ -1,15 +1,16 @@
-# Content model, slices 1, 2b, 3, 4, 5, 6, 7, 8 and 9
+# Content model, slices 1, 2b, 3, 4, 5, 6, 7, 8, 9 and 10
 
 The language-neutral model of what every Mainstay app serves: entries with
 scalar fields only (slice 1), in more than one content locale (slice 2b, "Locales"), to nobody or to
 an API token (slice 3, "Access"), filtered by `where` (slice 4, "Where"), created over the API
 (slice 5, "Create"), updated, translated and trashed over it (slice 6, "Update", "Delete"),
 globals, read and written (slice 7, "Globals"), and relation fields between entries, read to a
-`depth` (slice 8, "Relations"), and taxonomies, their terms and the terms fields that hold them
-(slice 9, "Taxonomies"). Read
+`depth` (slice 8, "Relations"), taxonomies, their terms and the terms fields that hold them
+(slice 9, "Taxonomies"), and rich text fields and every entry's implicit `content` (slice 10, "Rich
+text"). Read
 off the PHP package (`packages/cms/src`); citations are `file:line` there.
 Out of scope and so unspecified: restoring and deleting for good, revisions, login, admin screens,
-drafts, media, blocks, rich text, paths, `/schema`, `/path`,
+drafts, media, blocks, paths, `/schema`, `/path`,
 MCP. An app may ignore a query parameter it does not know; the suite sends none.
 
 ## Routes
@@ -56,8 +57,9 @@ A type is declared by
     property default, `public float $weight = 1.5`, `Field.php:100-101`, `ContentStore.php:2160-2172`),
     and, for a localized field, what a translation added by an update stores ("Update").
 
-Every type also has an implicit field `title`, `text`, required and localized, which a declaration
-does not list (`Entry.php:30-31`). A type is an entry type, `shape` `"entry"`, unless it is declared a
+Every entry type also has two implicit fields, which a declaration does not list: `title`, `text`,
+required and localized (`Entry.php:30-31`), and `content`, `richText`, optional and localized
+(`Entry.php:42-43`, "Rich text", "The implicit content"). A type is an entry type, `shape` `"entry"`, unless it is declared a
 global, `"global"`, which differs as "Globals", "Declaring a global" says, or a taxonomy, `"taxonomy"`, an
 entry type whose entries are terms ("Taxonomies").
 
@@ -65,8 +67,8 @@ A field `name` is camelCase `[a-z][A-Za-z0-9]*`, in Rust and Go at most 63 chara
 snake_cased. Names are unique within a type and may not be
 reserved. Reserved (`ContentSchema.php:84-88`, `Schema.php:46-50`, `Payload.php:26-40`), compared after
 snake_casing the name: `id`, `type`, `locale`, `uri`, `created_at`, `updated_at`, `deleted_at`,
-`site_id`, `parent_id`, `owner_id`, `published_by`, `template`, `missing`; and `title` (implicit)
-and `content` (PHP's rich-text field, which slice 1 does not have, so no slice-1 type may claim it).
+`site_id`, `parent_id`, `owner_id`, `published_by`, `template`, `missing`; and `title` and `content`
+(implicit), on a global too.
 A handle may not begin `mainstay_` or end `_locales` or `_entries`, nor be one of `sites`, `uris`,
 `migrations`, `agent_conversations`, `agent_conversation_messages` (tables PHP or its plugins keep:
 `ContentSchema.php:90-92`, `SitePlugin.php:46`, `ChatPlugin.php:120`) or `media`, `login`, `logout`,
@@ -89,6 +91,7 @@ the listed names, so a type moves between apps.
 | `select` | one of the field's `options`, a string | `{"type":"string","enum":[...options]}` | `Select.php` |
 | `relation` | a reference or an embedded payload, one or a list; see "Relations" | see "Relations", "Declaring a relation" | `Relation.php` |
 | `terms` | a list of term ids or embedded terms; see "Taxonomies" | `{"type":"array","items":{"type":"integer"}}` | `Terms.php` |
+| `richText` | a document, a JSON object; see "Rich text" | `{"type":"object","properties":{"type":{"const":"doc"},"content":{"type":"array"}},"required":["type","content"]}` | `RichText.php` |
 
 Why this set: each is a single column holding a JSON scalar, needs nothing else to read (no
 rows of its own, no loaded neighbour, no stored tree), and orders totally, so every one can be
@@ -98,8 +101,9 @@ PHP type (`Number.php:77-83`), which a declaration in another language needs sai
 is the one exception: it points at other entries, which a read loads, and its lists and references to
 several types are kept as JSON, so it sorts on nothing and only a relation to one entry of one type is
 filtered on ("Relations"). `terms` (slice 9) is a list relation to one taxonomy kept in rows of its own,
-which `where` asks which entries hold a term and which sorts on nothing ("Taxonomies"). Left out:
-`richText`, `content` (documents), `image` (a media row), `blocks` (a stored tree). PHP's JSON-kept fields
+which `where` asks which entries hold a term and which sorts on nothing ("Taxonomies"). `richText`
+(slice 10) is a tree kept as JSON, neither filtered nor sorted on ("Rich text"). Left out: `image` (a
+media row), `blocks` (a stored tree). PHP's JSON-kept fields
 cannot be sorted either way (`ContentStore.php:1946-1948`).
 
 How long a textarea a create takes is under "Create". PHP's own column is a `TEXT`, at most 65535 bytes
@@ -125,8 +129,8 @@ optional field reads as `null` (`Field.php:404-407`; PHP's `trim`, so ASCII whit
 ```
 
 `routed` is false and `public` is the type's, the same for every caller (`Operations.php:166-182`). `input` is the JSON
-Schema of the payload's fields (`Mainstay.php:493-514`): `properties` has `title` and every
-declared field the caller may see (an internal one is in neither `properties` nor `required` for
+Schema of the payload's fields (`Mainstay.php:493-514`): `properties` has `title`, `content` (an entry
+type's, "Rich text") and every declared field the caller may see (an internal one is in neither `properties` nor `required` for
 anyone else), with the fragment above; an optional field's `type` becomes `[type, "null"]` and
 a `select`'s `enum` gains `null` (`Field.php:321-341`). `required` lists every property
 name, optional ones too, in any order, since JSON Schema asks for the key, not for a value
@@ -134,10 +138,11 @@ name, optional ones too, in any order, since JSON Schema asks for the key, not f
 
 ## The entry payload
 
-Keys, in this order, then the fields in declaration order with `title` first (`Payload.php:24-40`):
+Keys, in this order, then the fields in declaration order with `title` and `content` first
+(`Payload.php:24-40`):
 
 ```json
-{"id":101,"type":"article","locale":"en","uri":null,"createdAt":"2026-01-01T09:00:00Z","updatedAt":"2026-01-05T12:00:00Z","title":"Alpha","slug":"maple", ...}
+{"id":101,"type":"article","locale":"en","uri":null,"createdAt":"2026-01-01T09:00:00Z","updatedAt":"2026-01-05T12:00:00Z","title":"Alpha","content":null,"slug":"maple", ...}
 ```
 
 - `id`: integer, unique within a type, not across types.
@@ -148,8 +153,10 @@ Keys, in this order, then the fields in declaration order with `title` first (`P
 - Every field is present, null where optional and unset; none is ever left out, except an internal
   field from a caller who may not see it, whose key is absent (`ContentStore.php:2520`).
 
-JSON key order is not part of the contract. A key not listed here is a failure: the suite compares
-payloads whole.
+JSON key order is not part of the contract, with one exception: `input.properties` in a type
+description ("The type description") begins with `title`, then `content` where the type has one ("Rich
+text", "The implicit content"), before every declared field. A key not listed here is a failure: the
+suite compares payloads whole.
 
 ## Locales
 
@@ -235,7 +242,7 @@ is views descending then title ascending. Multi-key is supported and compared le
 - Refused with 422: a key that is not one of the above or that is an internal field the caller may
   not see ("Access"), in any case (`Title`), a key of another
   type, `uri`, `type`, `locale`, a lone `-` (`ContentStore.php:1936-1938`), a relation field
-  ("Relations", "Where and sort"), and a key named twice in
+  ("Relations", "Where and sort"), a rich text field, `content` included ("Rich text"), and a key named twice in
   any direction (`title,-title`) (`ContentStore.php:1691-1695`).
 
 ### Text order is the database's
@@ -281,7 +288,8 @@ listed only if it meets **every** condition of **every** key (AND). There is no 
 of one type, which `sort` does not take, as "Relations", "Where and sort" says, and a terms field, which
 `sort` does not take either and which takes only `=` and `in`, as "Taxonomies", "Where on terms" says. Anything else is a 422: a
 name no field has, another case (`Title`), snake case (`published_at`), another type's field,
-`type`, `locale`, `uri`, `content`, and an internal field the caller may not see ("Access").
+`type`, `locale`, `uri`, a rich text field, `content` included ("Rich text", "Where and sort"), and an
+internal field the caller may not see ("Access").
 
 **Conditions.** A condition is one of:
 
@@ -595,7 +603,7 @@ The entry's **owner** is the account of the token that created it (`ContentStore
 **Keys.** Exactly the names of the type's fields, `title` included, spelled as declared. Any other key
 is a 422 `{"message"}` with no `errors`: a name no field has, another case (`Title`), snake case
 (`created_at`), another type's field, `id`, `type`, `locale`, `uri`, `createdAt`, `updatedAt`,
-`content`, `template` (`ContentStore.php:2137-2139`). Keys are judged before values: with an unknown
+`template` (`ContentStore.php:2137-2139`). `content` is a field of every entry type ("Rich text"). Keys are judged before values: with an unknown
 key present, no value is reported.
 
 **Strings.** Every string in the body, `locale` and every string in `data`, is first stripped at both
@@ -604,7 +612,8 @@ other whitespace, and an empty string is then `null` (Laravel's `TrimStrings` an
 `ConvertEmptyStringsToNull`, which PHP applies to a JSON body as to a query). So `"  Hello\t"` is
 stored as `Hello`, `"a\u0000"` as `a`, `"   "` is null, and whitespace inside a string is kept. The
 suite strips space, tab, line feed, carriage return and NUL; which characters beyond PHP's `trim` go is
-unspecified (PHP's `Str::trim` also strips Unicode spaces such as U+00A0).
+unspecified (PHP's `Str::trim` also strips Unicode spaces such as U+00A0). A string inside a document is
+never stripped ("Rich text", "Writing a document").
 
 **Each field** (`ContentStore.php:2129-2286`, the field's `rules()`):
 
@@ -630,6 +639,7 @@ the field is a 422:
 | `select` | one of `options`, exactly (`S` is not `s`) |
 | `relation` | references to targets that are there, as "Relations", "Writing a relation" says, which also gives what left out, `null` and blank hold |
 | `terms` | a list of ids of terms that are there, each once, as "Taxonomies", "Writing a terms field" says, which also gives what left out, `null`, blank and `[]` hold. A write never creates a term |
+| `richText` | a document within the closed schema, stored and answered as written, as "Rich text", "Writing a document" says. No default |
 
 **The ends of time.** What an instant after `9999-12-30T22:00:00Z`, up to and including
 `9999-12-31T23:59:59Z`, is answered is unspecified, but never a 500: PHP and Go store it, while the
@@ -694,8 +704,8 @@ and "Who may delete".
 
 ### Left to later slices
 
-Drafts, and so a writer who may edit and not publish; rich text
-(`content`), media and blocks; paths, `template` and a routed type's `uri`; giving an entry to another
+Drafts, and so a writer who may edit and not publish; media and blocks (in `content` too, "Rich text",
+"Blocks in a document"); paths, `template` and a routed type's `uri`; giving an entry to another
 owner; PHP's `published_by` and revisions. None of them is specified for a create either.
 
 ## Update
@@ -897,7 +907,8 @@ As a type ("Declaring a type"), with `shape: "global"` and these differences (PH
 - No `plural`. A global's capabilities are named by its **handle**: `edit_<handle>` and
   `publish_<handle>`, with the all-globals forms `edit_globals` and `publish_globals`
   (`Capabilities.php:24`, `183`). It has no other verbs: no `edit_published`, `edit_others`, `delete`.
-- No implicit `title` and no `content`: its fields are exactly those declared. Field names follow the entry rules, reserved names included, `title` and
+- No implicit `title` and no `content`: its fields are exactly those declared, a rich text field among
+  them where declared ("Rich text"). Field names follow the entry rules, reserved names included, `title` and
   `template` too. (PHP lets a global name a field `title`, `template` or `missing`; see "PHP behaviour
   not copied".)
 - Handles share one namespace with entry types: no global and entry type have the same handle.
@@ -971,7 +982,7 @@ included; a `locale` that is not a string, or not a content locale once stripped
   field without a default, and adding a locale gives every such localized one.
 
 **Each field**, keys and values exactly as "Update", "The data": exactly the declared field names (any
-other key, `title`, `template`, `id`, a field of another global, is a 422 `{"message"}` with no `errors`,
+other key, `title`, `content`, `template`, `id`, a field of another global, is a 422 `{"message"}` with no `errors`,
 reported instead of value faults); left out keeps what is stored; `null` or blank is null where optional,
 even with a `default`, `false` for a required boolean, else a 422; a value is judged by every rule of
 "Create", "Each field" (the field's JSON type, `max`, `min`, the 32-bit range, dates and moments in two
@@ -1465,6 +1476,273 @@ Restoring a term and deleting it for good (PHP then deletes its rows in every en
 `ContentStore.php:873-881`), a term's page and `uri`, creating terms by name, terms in drafts and
 revisions, and hierarchies, which PHP does not have.
 
+## Rich text
+
+A **rich text** field holds a **document**: prose with headings, paragraphs, quotes, lists, code, links
+and emphasis, as one JSON tree (`Fields/RichText.php`, `Content/Document.php`). Every entry type, a
+taxonomy included, also holds one it does not declare, `content` ("The implicit content"). A document is
+**data**: an app takes it, checks it against the closed schema below, stores it and answers it as written.
+No app renders it, stores HTML for it or answers HTML. The schema is ProseMirror's JSON, the one the
+admin's editor declares (`packages/editor/src/schema.ts`).
+
+This is where stored cross-site scripting would get in, so the schema is closed: every node type, mark,
+member and attribute a document may hold is listed here, and anything else is refused with a 422 and
+never stored.
+
+### Declaring a rich text field
+
+A field of `type: "richText"` declares `name`, `required` and optionally `localized` and `internal`, as
+every field does ("Declaring a type"). It declares no `default`, `min` or `max` (PHP: a property typed
+`Document`, `RichText.php:24-29`, whose default can only be null).
+
+- `required: true`: never null in a payload; a write must give it a document.
+- `required: false`: null where none is stored (PHP: a nullable `?Document`).
+
+In the type description (`input`) its fragment is the root of a document only, not its nodes
+(`RichText.php:76-85`):
+
+```json
+{"type":"object","properties":{"type":{"const":"doc"},"content":{"type":"array"}},"required":["type","content"]}
+```
+
+with `type` widened to `["object","null"]` where the field is optional (`Field.php:321-341`). No
+`additionalProperties`; the nodes are this section's to describe.
+
+### The implicit content
+
+Every entry type and every taxonomy holds `content`: rich text, optional and localized, which a
+declaration does not list (`Entry.php:42-43`, `#[Content(localized: true)]`). It comes right after
+`title` in `input.properties`, an exception to key order not being part of the contract ("The entry
+payload"), and is null where nothing is stored, every seeded entry included. It is a rich text field in every way this section has: written by a create, an update and a
+translation added under the key `content`, read in every payload, described in `input`. No declared
+field may be named `content` ("Declaring a type"). A global has neither `title` nor `content`: `content`
+in a global's `PUT` is a key no field has, a 422 ("Globals", "Writing").
+
+In PHP a type that names blocks (`#[Blocks]`) lets its content hold site blocks besides text. None of
+this contract's types does until slice 14 ("Blocks in a document").
+
+### The document
+
+A document is a JSON object, its **root**, `{"type": "doc", "content": [...]}`. The root and every node
+in it is a JSON object with these members and **no other**:
+
+| Member | Holds | Where |
+| --- | --- | --- |
+| `type` | a string naming a node type below, exactly (`Paragraph` is not `paragraph`) | every node, required |
+| `attrs` | a JSON object of attributes the node type takes, each optional | optional |
+| `content` | a JSON array of child nodes; absent is none | optional |
+| `marks` | a JSON array of marks; absent is none | optional |
+| `text` | a JSON string, not empty | a `text` node only, and required there |
+
+A member that is present holds its JSON type: `null` is no object or list, so `"attrs": null`,
+`"content": null` and `"marks": null` are 422s, as is a list where an object goes and the reverse. How an
+empty one of the other shape (`"attrs": []`, `"content": {}`) is taken, and how an empty `attrs` is
+answered, are unspecified ("PHP behaviour not copied", 90).
+
+**Node types** (`Document.php:40-56`), each holding what the table says and nothing else:
+
+| `type` | Holds, in `content` | `attrs` |
+| --- | --- | --- |
+| `doc` | one or more block nodes | none |
+| `paragraph` | any number of inline nodes, none included | none |
+| `heading` | any number of inline nodes | `level` |
+| `blockquote` | one or more block nodes | none |
+| `code_block` | any number of `text` nodes, unmarked | none |
+| `bullet_list` | one or more `list_item` | none |
+| `ordered_list` | one or more `list_item` | `order` |
+| `list_item` | a `paragraph`, then any number of block nodes | none |
+| `horizontal_rule` | nothing | none |
+| `hard_break` | nothing | none |
+| `text` | nothing; its `text` | none |
+
+The **block nodes** are `paragraph`, `heading`, `blockquote`, `code_block`, `bullet_list`,
+`ordered_list` and `horizontal_rule`; the **inline nodes** `text` and `hard_break`. `doc` is the root
+and nowhere else; `list_item` is in a list and nowhere else. "Holds nothing" means `content` absent or
+`[]`.
+
+**Attributes**, each optional:
+
+- `level` on a heading: 1 to 6, a JSON number written as a whole number, without point or exponent.
+  Left out, it is 2.
+- `order` on an ordered list, the number its first item shows: a JSON number written as a whole number,
+  `-?[0-9]+`, within the signed 64-bit range (`0` and negatives too). Left out, it is 1.
+
+So `"level": 7`, `0`, `"2"`, `2.5`, `2.0`, `2e0` and `null`, and `"order": 1.5`, `1.0`, `"1"`, `true`,
+`null` and `9223372036854775808` are 422s. A level or order left out is not filled in: the document is
+answered without it, and a reader takes the default, as ProseMirror does.
+
+**Marks** (`Document.php:62`): a mark is a JSON object with `type` and optionally `attrs`, no other
+member.
+
+| Mark `type` | `attrs` |
+| --- | --- |
+| `link` | `href`, required: see "Links" |
+| `em`, `strong`, `code` | none |
+
+A mark goes only on an inline node whose parent holds inline nodes (a `paragraph` or a `heading`): never
+on the root, a block node, a `list_item`, or a `text` node in a `code_block` (`Document.php:270-316`).
+A node holds each mark type at most once (two links included). Marks may come in any order, which is
+kept.
+
+**Text** is a JSON string of at least one character, taken and answered **exactly as written**: it is not
+stripped, so `"Hello "` before a bold `"world"` keeps its space and a text node of whitespace alone
+(`" "`) is text; nothing in it is markup, so `<script>`, `&amp;` and quotes are characters; every
+character JSON holds is kept, NUL and the other control characters included.
+
+### Links
+
+An `href` is taken only when it is a JSON string that is not empty, holds no C0 control character
+(U+0000 to U+001F) and no U+007F anywhere, and either
+
+1. begins with `http:`, `https:`, `mailto:` or `tel:`, in any letter case; or
+2. holds no `:` and no `&` before its first `/`, `?` or `#`, or anywhere where it has none of the three.
+
+Everything else is a 422 (`Document::linkable`, `Document.php:170-184`). The href is judged as written: not
+stripped at its ends, no character reference decoded, no percent-escape decoded.
+
+Why: a browser finds an href's scheme in the text before its first `:`, once it has dropped tabs and
+line feeds anywhere and control characters and spaces at the start. The rule takes no scheme but the four,
+and no text before a colon that some reader could take for one. An `&` there could start a character
+reference, which an HTML renderer that writes the href without escaping `&` hands the browser decoded:
+`&#106;avascript:` and `javascript&#58;` are `javascript:` to it.
+
+| Refused | Why |
+| --- | --- |
+| `javascript:alert(1)`, `JAVASCRIPT:`, `JaVaScRiPt:` | a scheme not taken, in any case |
+| `data:text/html,...`, `vbscript:`, `file:`, `blob:`, `ftp:`, `x:y` | a scheme not taken |
+| ` javascript:`, `\u00a0javascript:`, `\ufeffjavascript:`, `javascript :` | text before a colon that is no scheme taken, a space, no-break space or byte order mark included |
+| `java\tscript:`, `java\nscript:`, `\u0000javascript:`, `\u007fjavascript:`, `/docs\n`, `mailto:a@x\r\nBcc:...` | a control character |
+| `javascript&#58;alert(1)`, `javascript&colon;`, `&#106;avascript:`, `&#x6A;avascript&#x3A;` | an `&` before the first `/`, `?` or `#` |
+| `a&b` | the same, harmless but refused with them |
+| `""`, a number, `true`, `null`, a list, an object | not a string, or empty |
+
+Taken: `https://example.test/a?b=c&d=e`, `HTTP://example.test`, `mailto:a@example.test?subject=Hi there`,
+`tel:+31 20 123 4567`, `/docs`, `docs/fields`, `fields#text`, `#top`, `#step:2`, `?page=2`, `?a=1&b=2`,
+`/search?q=a:b`, `../up`, a protocol-relative `//cdn.example.test/logo.svg` (another host, as `https:`
+may name), `javascript%3Aalert(1)` (no colon: a relative path), `https:javascript:alert(1)` (an `https:`
+URL), and `" "`.
+
+An href is a URL to put in an attribute, not markup made safe: `https://example.test/" onmouseover="x`
+begins `https:` and is taken. See "Rendering" below.
+
+There is no other URL in a document: no image, no embed, no `src` and no `style` until media and blocks
+come.
+
+### Writing a document
+
+A create, an update and a global's `PUT` write a rich text field, `content` included, under every rule of
+"Create", "The data" (keys, nothing half-written, the order of checks), and these:
+
+| Given | Optional | Required |
+| --- | --- | --- |
+| left out, where nothing is stored for it yet: a create; a translation or a global's locale added, for a localized field; a global's first write | null | a 422 |
+| left out, where something is stored: an update, a translation added for a shared field, a `PUT` | kept | kept |
+| `null`, or a string that is blank once stripped (`""`, `"  "`) | null | a 422 |
+| a document | checked, stored as written | checked, stored as written |
+| any other value | a 422 | a 422 |
+
+Any other value: a string that is not blank, a number, `true`, `false`, a list (`[]` and a list holding
+a document included), an object that is not a document (`{}`, `{"type":"paragraph",...}`,
+`{"type":"doc"}` with no `content`, `{"type":"Doc",...}`, `{"type":" doc ",...}`).
+
+"Create", "Strings" strips a string that is a field's whole value, so `"  "` given as the document is
+null. It never reaches inside a document: no string in one is stripped or made null.
+
+A document outside the schema is a value fault: the create's 422 with `errors` ("Create", "Errors"),
+naming the field. A key may also name a place inside the value after a `.` (`content.content.2`); which
+place is not part of the contract, and the suite compares the part before the first `.`. Among
+others (`RichTextTest.php`, and the suite's "the schema is closed"):
+
+- a node type or mark not listed (`image`, `table`, `script`, `html`, `underline`, `Paragraph`,
+  `Strong`), a node or mark with no `type`, a node or mark that is not an object;
+- a member not listed (`{"type":"paragraph","onclick":"..."}`, a member beside the root's `type` and
+  `content`, `text` on a node that is not text, `{"type":"strong","onclick":"..."}`);
+- an attribute the node or mark does not take (`align`, `style`, `lang`, a link's `target`, `title` or
+  `onclick`, any attribute of `text`, the root or `strong`), or a value an attribute does not take;
+- a member of the wrong JSON type, `null` included;
+- nesting the table does not allow: text or a hard break at the root, a paragraph or heading in a
+  paragraph, a list item outside a list or not starting with a paragraph, a list holding a paragraph,
+  a hard break or paragraph in a code block, anything in a horizontal rule, a hard break or text;
+- a `doc`, `blockquote`, `bullet_list`, `ordered_list` or `list_item` holding nothing;
+- a text node with no text, an empty one, or one whose `text` is not a string;
+- a mark where marks do not go, the same mark twice, a link with no `href` or one not taken.
+
+**The answer** to the write, and every read after it, holds the document **as written**: every node,
+member, attribute and mark, in the order given, nothing added (no default filled in), dropped, sorted or
+rewritten, text and hrefs unchanged. A large whole number in `order` keeps every digit. The one number
+that may be answered otherwise than written is an `order` of `-0`, which is 0: an app that parses numbers
+may answer it as `0`.
+
+**No limits** on a document's size or its number of nodes beyond the body's (the owner's decision: as
+PHP): every app takes a body of up to 1 MiB, whatever document it holds, and a listing of a type holding
+such documents is never a 500. Every app takes a document nesting up to **100 levels** deep as MySQL's
+`JSON_DEPTH` counts them (a scalar, `{}` or `[]` is 1; an object or list one more than the deepest thing
+it holds): 47 quotes in each other around a paragraph of text. That is what PHP holds on MySQL, whose
+JSON column refuses deeper. Deeper is unspecified, but never a 500 (PHP on MySQL: a 422 naming the
+field, "PHP behaviour not copied"; on PostgreSQL and SQLite PHP takes a document up to the body's own limit, 252 quotes, and
+refuses a body nesting past 512 with a 422 naming the field). PHP writes a document of 1.9 MB, 18 000 paragraphs, in
+1.3 s.
+
+### The empty document
+
+A document holds at least one block node, so `{"type":"doc","content":[]}` is a 422. The document with
+no text, as the editor opens one (`Document::empty()`, `Document.php:79-82`), is one paragraph holding
+nothing:
+
+```json
+{"type":"doc","content":[{"type":"paragraph"}]}
+```
+
+It is a document like any other: a required field takes it, and it is stored and answered as written.
+**An app never turns a document into null, nor null into a document**: no text where a field is optional
+is null, and a write says which it means.
+
+### Reading
+
+A rich text field reads in every payload as it is stored: its document, or null. `depth` changes
+nothing in it: a document points at no entry until blocks do. A localized one, `content` among them,
+holds a document per locale, and a translation added without it holds null; a shared one holds the same
+document in every locale.
+
+### Where and sort
+
+No rich text field is a `where` key or a `sort` key, `content` included (`ContentStore.php:1946-1950`:
+"kept as JSON, which is not filtered or sorted on"). Any condition on one, `null` and `!=` included, is a
+422, to nobody as to a token, and so is a sort by one in either direction. There is no full-text search.
+
+### Rendering
+
+An app answers documents as data and escapes nothing in them, so a reader that turns one into HTML
+must, as PHP's own renderer does (`Document.php:325-354`, `416`):
+
+- escape every text node's text for where it writes it (in HTML text at least `&`, `<` and `>`);
+- write an href only as an attribute value in double quotes, escaping at least `&`, `"`, `<` and `>`,
+  or set it through a DOM attribute;
+- draw only the node types and marks listed here, and nothing for any other: a document stored around
+  an app (a seed, a database edited by hand) is answered as stored.
+
+The link rule keeps every answered href a web, mail or phone address or a reference within the site; it
+does not make an href safe to write into HTML unescaped.
+
+### Blocks in a document
+
+Until slice 14 no type of this contract names blocks, and `block` is no node type: a `block` node
+anywhere in a document, `content` or a rich text field, at the root's top level or deeper, is a 422 like
+any node type not listed. (PHP: `Document.php:253`, a block is held only where the type names blocks.)
+Slice 14 says what a type naming blocks takes in its content, and how its blocks' data is read and
+written.
+
+### The fixture rich text
+
+`fixtures/seed.json` declares, after the earlier types:
+
+- `essay` (public), which the suite writes as it does `sample`: `lede`, rich text, required and shared,
+  beside the implicit `content`. No entries in the seed.
+- `notice` (public global): `body`, rich text, optional and localized. Not written in the seed; the
+  suite writes it, so **its first tests need it unwritten**, as `banner`'s do.
+
+Every seeded entry's `content` is null: the seed holds no document.
+
 ## Refusals
 
 Every refusal is `{"message": "<text>"}` and nothing else, `Content-Type: application/json`
@@ -1502,6 +1780,7 @@ non-empty.
 | 422 | a relation written with a reference of the wrong shape, twice in a list, or to a target that is not there; `where` or `sort` on a relation it does not take ("Relations") |
 | 403 | a create, update or delete of a term by a token whose account, through it, lacks `manage` of the taxonomy ("Taxonomies") |
 | 422 | a terms field written with anything but a list of ids, an id twice, or a term that is not there or of another taxonomy; a required one left empty; `where` on a terms field with an operator but `=` and `in` or a value that is no term id; `sort` by a terms field ("Taxonomies") |
+| 422 | a rich text field, `content` included, written with anything but a document of the closed schema (a node type, mark, member or attribute not listed, nesting not allowed, a link whose href is not taken, a `block` node), or a required one left out, null or blank; `where` or `sort` on one ("Rich text") |
 
 One fault at a time: where a request has several (an unknown type and `perPage=0`), which status
 wins is unspecified. PHP's own order is parse `where` as JSON and whole numbers, then the `perPage` cap, then `page`,
@@ -1513,9 +1792,7 @@ in their own order, under "Create", "Update", "Delete" and "Globals"; a term's, 
 
 ## PHP behaviour not copied
 
-1. `content` in every PHP payload and type description (`Entry.php:42-43`): PHP's entry carries a
-   rich-text `content` field. Slice 1 has none, so an app must not emit it. The suite's
-   `MAINSTAY_IGNORE_KEYS=content` strips it so the PHP app can be the reference.
+1. (Slice 10 specifies `content`; see "Rich text", "The implicit content". The suite no longer strips it.)
 2. `required` on a PHP `Boolean` is "must be true on write" (`Boolean.php:46-54`, rule `accepted`),
    separately from the property's nullability. Here `required` is never null on a read, and `false`
    where a create leaves it out ("Create"); every required boolean of the fixture is PHP's plain
@@ -1625,9 +1902,9 @@ in their own order, under "Create", "Update", "Delete" and "Globals"; a term's, 
 49. A body past PHP's `post_max_size` (8 MiB by default) is dropped by PHP before Laravel runs; the
     built-in server then answers 200 with an HTML warning (`display_errors`), writing nothing. Up to
     that size PHP takes any body. The Rust and Go apps answer 413 past 1 MiB.
-50. `template` (null, or a view the type renders with, `ContentStore.php:2197-2201`) and `content`
-    (PHP's rich-text document) are written by a create. The contract refuses both as unknown keys;
-    they belong to the paths and rich-text slices.
+50. `template` (null, or a view the type renders with, `ContentStore.php:2197-2201`) is written by a
+    create. The contract refuses it as an unknown key; it belongs to the paths slice. (`content` is a
+    field since slice 10.)
 51. A create's `locale` is judged before the caller is authorized: nobody sending `"locale":"de"` is
     answered 422, not 401. Unspecified, as under "Create", "Order of checks".
 52. Writing a required internal field with no default needs a caller who sees it, or PHP answers 403
@@ -1720,3 +1997,40 @@ in their own order, under "Create", "Update", "Delete" and "Globals"; a term's, 
 86. The admin creates a term from a name typed into an entry's tag input, matching an existing term by
     the slug its name makes in any locale (`Http/Form.php:190-250`). Not in the JSON API; not part of the
     contract.
+87. Laravel's `TrimStrings` and `ConvertEmptyStringsToNull` reach every string of a JSON body, so every
+    string inside a document written over the API was stripped: `"Hello "` before a bold `"world"` was
+    stored as `Hello`, `world`, a text node of whitespace alone was refused as having no text, code lost
+    its indentation, and a root `" doc "` was read as `doc`. A bug (the admin posts its document as one
+    JSON string, which is stripped only at its ends). **Fixed in PHP** for this slice:
+    `ApiController::documents()` takes each rich text field's document from the body as sent
+    (`Http/ApiController.php:154-188`), for creates, updates, global writes and drafts. Not for the
+    content of a type naming blocks, whose blocks' data are fields of their own: slice 14's to decide.
+88. A member a node or mark does not take was stored and answered (`{"type":"paragraph","onclick":"..."}`,
+    a member beside the root's, `text` on a paragraph, `{"type":"strong","style":"..."}`), and `null` for
+    `attrs`, `content` or `marks` was read as left out and stored as null. **Fixed in PHP**
+    (`Document.php`: `MEMBERS`, `member()`), so the schema is closed and the suite tests it.
+89. `Document::linkable` looked for a scheme only before the first `/`, `?` or `#`, so a character reference
+    got a `javascript:` link through: `&#106;avascript:alert(1)` (its `#` read as a fragment's) and
+    `javascript&#58;alert(1)`, `javascript&colon;alert(1)` (no colon at all). Each is `javascript:` to an HTML
+    renderer that writes an href without escaping `&`; PHP's own renderer escapes it, but the API served
+    the href to every other reader. **Fixed in PHP**: an `&` before the first `/`, `?` or `#` is refused
+    unless the href begins with one of the four schemes (`Document.php:170-184`). The editor's own check
+    (`packages/editor/src/schema.ts:17-21`) is unchanged and still takes such an href, which a save then
+    refuses with a 422.
+90. A JSON object and a list are one PHP array: an empty `attrs` is answered `[]`, `"attrs":[]`,
+    `"content":{}` and `"marks":{}` are taken, and an object keyed `0`, `1`, ... where a list goes
+    (`"content":{"0":{...}}`) is taken and answered as the list. The contract: `attrs` is an object, `content`
+    and `marks` are lists, a non-empty one of the other shape is a 422 (untested); how an empty one of
+    either shape is taken and answered is unspecified.
+91. On MySQL a document nesting more than 100 levels (`JSON_DEPTH`) was a **500** ("The JSON document
+    exceeds the maximum depth"). **Fixed in PHP**: it is a 422 naming the field (`ContentStore.php`,
+    `validate()`). PHP takes it on PostgreSQL and SQLite. The contract takes up to 100 and leaves deeper
+    unspecified, never a 500; untested past 100.
+92. On MySQL a listing of a type one of whose entries holds a document larger than the server's
+    `sort_buffer_size` (256 KiB by default) was a **500** ("Out of sort memory"): MySQL 8 sorts the
+    listing's whole rows, JSON columns included. **Fixed in PHP**: on MySQL a listing sorts the ids
+    alone and reads their rows after (`ContentStore.php`, `sortable()`).
+93. A document is checked as a whole and the first fault named in the message, with its place
+    (`content.0.content.1`); `errors` holds the field's name alone. Allowed ("Writing a document").
+94. An href holding `"`, `<`, `>`, spaces or a backtick is taken where its scheme is (`https://x/" onmouseover="..."`).
+    Kept: an href is a URL to escape into an attribute, not markup made safe ("Rendering").

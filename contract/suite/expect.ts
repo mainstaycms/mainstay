@@ -1,6 +1,6 @@
 import { expect } from 'vitest'
 import { get, type Answer } from './client.ts'
-import { DEFAULT_DEPTH, defaultLocale, pageOf, payloadOf, sortedEntries, withoutIgnoredKeys, type Payload, type Reader, type SeedEntry } from './seed.ts'
+import { DEFAULT_DEPTH, defaultLocale, pageOf, payloadOf, sortedEntries, type Payload, type Reader, type SeedEntry } from './seed.ts'
 
 export const DEFAULT_PER_PAGE = 15
 export const MOST_PER_PAGE = 100
@@ -40,7 +40,7 @@ export const expectUnauthenticated = (answer: Answer) => {
 export const expectListing = (answer: Answer, expected: ReturnType<typeof expectedPage>) => {
   expectJson(answer, 200)
   expect(Object.keys(answer.body as Payload).sort()).toEqual(['data', 'meta'])
-  expect(withoutIgnoredKeys(answer.body)).toEqual(expected)
+  expect(answer.body).toEqual(expected)
 }
 
 /* The order the database under test gives titles, which every other sort by title must agree with. */

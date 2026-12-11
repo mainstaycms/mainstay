@@ -8,7 +8,8 @@ every app passes the same black-box suite over HTTP.
 - `content-model.md`: the content model so far (entries with scalar fields, locales, tokens and
   who may read what, `where` filtering, creating, updating, translating and trashing entries and who
   may, reading and writing globals, relation fields and `depth`, taxonomies, their terms and terms
-  fields), with the PHP source of each rule and the PHP behaviour not copied.
+  fields, rich text fields and every entry's implicit `content`), with the PHP source of each rule and
+  the PHP behaviour not copied.
 - `fixtures/seed.json`: the types, entries, roles, accounts and tokens every app serves for the suite.
 - `suite/`: the black-box suite (vitest, TypeScript, no dependency beyond the repo's vitest).
 - `php/`: the PHP reference app: the fixture types, the seed loader, a server and its `artisan`.
@@ -27,16 +28,13 @@ MAINSTAY_BASE_URL=http://127.0.0.1:8080/api/mainstay pnpm exec vitest run --conf
 `MAINSTAY_BASE_URL` is the API root, prefix included, with no trailing slash needed. The suite has
 its own config and is not picked up by `pnpm test`.
 
-The suite **writes entries**: it creates them in `sample`, `scrap`, `link`, `card` and the taxonomy
-`label`, and updates, translates and trashes only the ones it created, so what it reads of the other types is the seed's. Its files run one
+The suite **writes entries**: it creates them in `sample`, `scrap`, `link`, `card`, `essay` and the
+taxonomy `label`, and updates, translates and trashes only the ones it created, so what it reads of the other types is the seed's. Its files run one
 after another, since more than one writes and counts what is there. Load the seed with the app's own seed command
 before each run, as CI does. The suite does not assume the two types empty, but it also **writes the
 globals** `banner` and `vault`, which the seed leaves unwritten and the first tests of `globals.test.ts`
-need unwritten, and the global `board`, likewise. A global cannot be taken back to unwritten, so a
+need unwritten, and the globals `board` and `notice`, likewise. A global cannot be taken back to unwritten, so a
 second run without reseeding fails those tests alone.
-
-`MAINSTAY_IGNORE_KEYS` (comma-separated, default none) names keys the suite strips from payloads
-and type descriptions before comparing. The PHP reference sets `content`.
 
 `MAINSTAY_TOKEN_COMMAND` (default none) is the app's `mainstay:token` as a command line split on
 spaces, run from the repository root against the same database as the app under test, for PHP
@@ -55,7 +53,7 @@ php -S 127.0.0.1:8080 contract/php/server.php
 and, in another shell:
 
 ```
-MAINSTAY_IGNORE_KEYS=content MAINSTAY_BASE_URL=http://127.0.0.1:8080/api/mainstay pnpm exec vitest run --config contract/suite/vitest.config.ts
+MAINSTAY_BASE_URL=http://127.0.0.1:8080/api/mainstay pnpm exec vitest run --config contract/suite/vitest.config.ts
 ```
 
 The database is SQLite in `contract/php/database.sqlite`. For a server, give both PHP commands
@@ -67,7 +65,8 @@ The database is SQLite in `contract/php/database.sqlite`. For a server, give bot
 - Serve the API of `content-model.md` under a prefix, to nobody and to bearer tokens: reading,
   creating, updating and trashing entries, reading and writing globals, relations read to a `depth`,
   and terms: a taxonomy's served as entries, written with `manage`, and terms fields written,
-  read and filtered on.
+  read and filtered on; rich text documents, `content` included, checked against the closed schema,
+  stored and answered as written.
 - Provide `mainstay:token` as `content-model.md` says.
 - Declare the types of `fixtures/seed.json` in its own code, and create their tables with its
   `mainstay:sync`.
@@ -84,11 +83,12 @@ The database is SQLite in `contract/php/database.sqlite`. For a server, give bot
   entry ("Relations", "The fixture relations"). A taxonomy has `shape: "taxonomy"` and a plural; a field of
   `type: "terms"` declares `of` (the taxonomy's handle), and a seeded entry's terms field holds term ids by
   fixture id, in order, which the seed command stores after every entry is loaded ("Taxonomies", "The
-  fixture taxonomies"). `sample`, `scrap`, `link`, `card` and `label` have no entries, and the
-  globals `banner`, `vault` and `board` are not written: the
+  fixture taxonomies"). A field of `type: "richText"` holds a document ("Rich text"). `sample`, `scrap`,
+  `link`, `card`, `essay` and `label` have no entries, and the
+  globals `banner`, `vault`, `board` and `notice` are not written: the
   suite writes to them, and there is no way to seed a global. An entry is
   written in exactly the locales `translations` names. `title` is implicit on an entry type, localized and in every
-  translation; a field absent where it belongs is null (a relation list `[]`). Ids and stamps are stored as given, not
+  translation, and so is `content`, rich text, which no seeded entry holds (null); a field absent where it belongs is null (a relation list `[]`). Ids and stamps are stored as given, not
   generated.
 - Access in the file: `roles` (`name`, `capabilities`; `administrator` and `editor` are PHP's own,
   repeated there), `users` (`email`, `name`, `role` by name, `grants`, `denials`; no password, since
