@@ -28,11 +28,17 @@ const (
 	// Terms holds a list of one taxonomy's terms: a list relation to it that
 	// where asks which entries hold a term.
 	Terms FieldType = "terms"
+	// RichText holds a Document, kept as JSON and neither filtered nor sorted on.
+	RichText FieldType = "richText"
 )
 
-const TitleField = "title"
+// The implicit fields of an entry type.
+const (
+	TitleField   = "title"
+	ContentField = "content"
+)
 
-var fieldTypes = []FieldType{Text, Textarea, Integer, Number, Boolean, Date, Moment, Select, Relation, Terms}
+var fieldTypes = []FieldType{Text, Textarea, Integer, Number, Boolean, Date, Moment, Select, Relation, Terms, RichText}
 
 type Field struct {
 	Name     string    `json:"name"`
@@ -137,7 +143,7 @@ var (
 	}
 	reservedNames = []string{
 		"id", "type", "locale", "uri", "created_at", "updated_at", "deleted_at", "site_id",
-		"parent_id", "owner_id", "published_by", "template", "missing", "title", "content",
+		"parent_id", "owner_id", "published_by", "template", "missing", TitleField, ContentField,
 	}
 )
 
@@ -173,14 +179,19 @@ func (t Type) IsTaxonomy() bool {
 	return t.Shape == Taxonomy
 }
 
-// AllFields is the declared fields, behind the implicit required title of an
-// entry type.
+// AllFields is the declared fields, behind the implicit required title and
+// optional content of an entry type.
 func (t Type) AllFields() []Field {
 	if t.IsGlobal() {
 		return t.Fields
 	}
 
-	return append([]Field{{Name: TitleField, Type: Text, Required: true, Localized: true}}, t.Fields...)
+	implicit := []Field{
+		{Name: TitleField, Type: Text, Required: true, Localized: true},
+		{Name: ContentField, Type: RichText, Localized: true},
+	}
+
+	return append(implicit, t.Fields...)
 }
 
 func (t Type) Field(name string) (Field, bool) {

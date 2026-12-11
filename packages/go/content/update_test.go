@@ -27,7 +27,7 @@ func TestAnUpdateAddingATranslationFillsWhatItLeavesOutAsACreateDoes(t *testing.
 	if want := map[string]any{"title": "Een"}; !reflect.DeepEqual(update.Localized, want) {
 		t.Errorf("localized %v, want %v", update.Localized, want)
 	}
-	if want := map[string]any{"title": "Een", "motto": "hello"}; !reflect.DeepEqual(update.Translation, want) {
+	if want := map[string]any{"title": "Een", "content": nil, "motto": "hello"}; !reflect.DeepEqual(update.Translation, want) {
 		t.Errorf("translation %v, want %v", update.Translation, want)
 	}
 }

@@ -6,6 +6,7 @@ This is Mainstay's Go app: a headless content API on Laravel for Go. Its admin i
 
 - `bootstrap/app.go` — Application options (`bootstrap.Options()`): API routes and prefix, database drivers, commands, services.
 - `content/` — The content model (type declaration, validation, listing, filtering, sort, creation, updates, payloads); no I/O. A create, an update and a global's write read their body and values through the same `readRequest` and `Field.created`.
+- Rich text: `content/richtext.go` is the closed schema, the only check between a body and a stored document. The bytes checked are the bytes stored, as text: never re-encode a document or move it to a database JSON column.
 - `site/` — This site's content types, as Go structs: entry types with `content.MustDeclare`, taxonomies with `content.MustDeclareTaxonomy`, globals (one record each, such as a footer) with `content.MustDeclareGlobal`, in one list and one handle namespace. A real site replaces them.
 - `access/` — Who may read, create, update and delete what (by an entry's owner), who may write a global or a term, how deep a caller may read, and what a token may hold; the only place that decides it, no I/O.
 - `actions/` — Content and token reads and writes, and the schema sync. Every read of entries skips the trashed; a write takes the entry's row first and writes only the columns it names. A global's write (`globals.go`) takes its one record's row first in the same way.

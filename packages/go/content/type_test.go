@@ -85,8 +85,8 @@ func TestDescribeMakesOptionalFieldsNullable(t *testing.T) {
 	if len(enum) != 2 || enum[1] != nil {
 		t.Errorf("enum %v, want the option and null", enum)
 	}
-	if len(description.Input.Required) != 2 {
-		t.Errorf("required %v, want title and mood", description.Input.Required)
+	if len(description.Input.Required) != 3 {
+		t.Errorf("required %v, want title, content and mood", description.Input.Required)
 	}
 }
 

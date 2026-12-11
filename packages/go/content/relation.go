@@ -188,6 +188,9 @@ func Refs(value any) []Ref {
 // ColumnValue is the value as its column holds it: a relation to one entry of one
 // type is the target's id, and any other relation is JSON.
 func (f Field) ColumnValue(value any) any {
+	if document, isDocument := value.(Document); isDocument {
+		return string(document)
+	}
 	if !f.HoldsRefs() || value == nil {
 		return value
 	}
@@ -207,6 +210,8 @@ func (f Field) ColumnValue(value any) any {
 // nothing, null included, is empty rather than null.
 func (f Field) FromColumn(column any) (any, error) {
 	switch {
+	case f.Type == RichText && column != nil:
+		return Document(column.(string)), nil
 	case !f.HoldsRefs():
 		return column, nil
 	case column == nil && f.IsList():

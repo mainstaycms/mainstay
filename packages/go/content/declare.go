@@ -25,11 +25,12 @@ type Options struct {
 // int and int64 integer, float64 number, bool boolean, date.Date date,
 // time.Time moment, Ref a relation to one entry and []Ref one to a list, whose
 // to:"a,b" tag names the target types, and []Ref tagged of:"a" holds the terms
-// of that taxonomy. The tag cms:"textarea" makes a string unbounded,
+// of that taxonomy, and Document rich text. The tag cms:"textarea" makes a string unbounded,
 // cms:"localized" keeps a value per locale, cms:"internal" shows it only to who
 // may edit the type, and options:"a,b" makes a string a select. The tags max:"8"
 // on text, min:"1" and max:"10" on a number, and default:"..." say what a create
-// holds a value to. An entry type has a title besides, so a struct declares none.
+// holds a value to. An entry type has a title and content besides, so a struct
+// declares neither.
 //
 // It panics on a declaration no app could store, as the program is wrong.
 func MustDeclare[T any](options Options) Type {
@@ -171,6 +172,8 @@ func fieldTypeOf(where string, valueType reflect.Type) FieldType {
 		return Moment
 	case reflect.TypeFor[Ref]():
 		return Relation
+	case reflect.TypeFor[Document]():
+		return RichText
 	}
 
 	panic(fmt.Sprintf("%s is a %s, which no field type holds", where, valueType))

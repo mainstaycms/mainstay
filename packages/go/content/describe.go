@@ -1,6 +1,11 @@
 package content
 
-import "strings"
+import (
+	"bytes"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"strings"
+)
 
 // Description is a type as GET /types serves it.
 type Description struct {
@@ -18,6 +23,35 @@ type Input struct {
 	Properties           map[string]map[string]any `json:"properties"`
 	Required             []string                  `json:"required"`
 	AdditionalProperties bool                      `json:"additionalProperties"`
+}
+
+// MarshalJSONTo writes the properties in the order of the fields, which a map
+// does not keep and Required does.
+func (i Input) MarshalJSONTo(encoder *jsontext.Encoder) error {
+	var properties bytes.Buffer
+	ordered := jsontext.NewEncoder(&properties)
+	if err := ordered.WriteToken(jsontext.BeginObject); err != nil {
+		return err
+	}
+	for _, name := range i.Required {
+		if err := ordered.WriteToken(jsontext.String(name)); err != nil {
+			return err
+		}
+		if err := json.MarshalEncode(ordered, i.Properties[name]); err != nil {
+			return err
+		}
+	}
+	if err := ordered.WriteToken(jsontext.EndObject); err != nil {
+		return err
+	}
+
+	type plain Input
+
+	return json.MarshalEncode(encoder, struct {
+		plain
+		// Shadows the map.
+		Properties jsontext.Value `json:"properties"`
+	}{plain(i), properties.Bytes()})
 }
 
 func (t Type) Describe() Description {
@@ -65,6 +99,10 @@ func (f Field) jsonSchema() map[string]any {
 		schema["type"], schema["format"] = "string", "date-time"
 	case Select:
 		schema["type"], schema["enum"] = "string", f.Options
+	case RichText:
+		// The root only: the contract describes the nodes.
+		schema["type"], schema["required"] = "object", []string{"type", "content"}
+		schema["properties"] = map[string]any{"type": map[string]any{"const": "doc"}, "content": map[string]any{"type": "array"}}
 	}
 
 	if f.Type == Integer || f.Type == Number {

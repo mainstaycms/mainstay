@@ -181,13 +181,13 @@ func TestAnEntryHasEveryFieldNullWhereUnset(t *testing.T) {
 	client.GetJSON(apiRoot + "/entries/article/102").AssertOK().AssertExactJSON(map[string]any{
 		"id": 102, "type": "article", "locale": "en", "uri": nil,
 		"createdAt": "2026-01-01T09:00:00Z", "updatedAt": "2026-01-06T12:00:00Z",
-		"title": "mïke", "views": 9, "rating": nil, "status": "draft",
+		"title": "mïke", "content": nil, "views": 9, "rating": nil, "status": "draft",
 		"done": nil, "day": nil, "at": nil, "body": nil,
 	})
 	client.GetJSON(apiRoot + "/entries/article/101").AssertOK().AssertExactJSON(map[string]any{
 		"id": 101, "type": "article", "locale": "en", "uri": nil,
 		"createdAt": "2026-01-01T09:00:00Z", "updatedAt": "2026-01-05T12:00:00Z",
-		"title": "zed", "views": 5, "rating": 2.5, "status": "live",
+		"title": "zed", "content": nil, "views": 5, "rating": 2.5, "status": "live",
 		"done": true, "day": "2026-03-02", "at": "2026-02-01T08:30:00Z", "body": "one\ntwo",
 	})
 }
@@ -255,7 +255,7 @@ func TestALocaleReadsOnlyWhatIsWrittenInItWithoutFallback(t *testing.T) {
 	client.GetJSON(apiRoot + "/entries/article/101?locale=nl").AssertOK().AssertExactJSON(map[string]any{
 		"id": 101, "type": "article", "locale": "nl", "uri": nil,
 		"createdAt": "2026-01-01T09:00:00Z", "updatedAt": "2026-01-05T12:00:00Z",
-		"title": "aap", "views": 5, "rating": 2.5, "status": "live",
+		"title": "aap", "content": nil, "views": 5, "rating": 2.5, "status": "live",
 		"done": true, "day": nil, "at": "2026-02-01T08:30:00Z", "body": nil,
 	})
 	client.GetJSON(apiRoot + "/entries/article/102?locale=nl").AssertStatus(404)

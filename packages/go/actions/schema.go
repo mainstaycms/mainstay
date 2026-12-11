@@ -171,12 +171,15 @@ func tablesOf(declared content.Type) []table {
 }
 
 // columnKind is the field type whose column holds the field: a relation to one
-// entry of one type is an id, and any other, or a terms field, a JSON text.
+// entry of one type is an id, and any other, a terms field or rich text, a JSON
+// text. Rich text is not a JSON column: PostgreSQL's jsonb and MySQL's JSON
+// reorder members and rewrite numbers, and each refuses a NUL or a depth that a
+// document may hold.
 func columnKind(field content.Field) content.FieldType {
 	switch {
 	case field.IsSingleID():
 		return content.Integer
-	case field.HoldsRefs():
+	case field.HoldsRefs() || field.Type == content.RichText:
 		return content.Textarea
 	}
 

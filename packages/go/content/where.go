@@ -142,7 +142,7 @@ func (p *whereParser) members(read func(name string) error) error {
 
 func (p *whereParser) key(name string) error {
 	field, declared := p.declared.Field(name)
-	if !p.declared.isKey(name) || declared && field.Type == Relation && !field.IsSingleID() {
+	if !p.declared.isKey(name) || declared && (field.Type == RichText || field.Type == Relation && !field.IsSingleID()) {
 		return fmt.Errorf("cannot filter by %q", name)
 	}
 	key := whereKey{Order: p.declared.order(SortKey{Name: name}), field: field, stamp: !declared}

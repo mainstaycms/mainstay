@@ -1,9 +1,9 @@
 # Mainstay, Go
 
-Slices 1 to 9 of Mainstay as a native app on [Laravel for Go](https://laravel.com/go/docs): the content
+Slices 1 to 10 of Mainstay as a native app on [Laravel for Go](https://laravel.com/go/docs): the content
 API of `contract/api.openapi.yaml` (entries with scalar fields, locales, API tokens, `where`
 filtering, creating, updating, translating and trashing entries, reading and writing globals, relations between entries and
-`depth`, taxonomies and terms fields), mounted at `/api/mainstay`. It passes the black-box suite in `contract/suite`.
+`depth`, taxonomies and terms fields, rich text), mounted at `/api/mainstay`. It passes the black-box suite in `contract/suite`.
 
 ## Run it
 
@@ -24,7 +24,7 @@ databases; on SQLite they run in memory.
 
 The contract suite, from the repository root. It creates, updates and trashes entries in `sample`, `scrap`, `link`, `card` and
 `label` and writes
-globals the seed leaves unwritten, so seed again before each run:
+globals the seed leaves unwritten (`essay` and `notice` included), so seed again before each run:
 
 ```
 MAINSTAY_BASE_URL=http://127.0.0.1:8080/api/mainstay pnpm exec vitest run --config contract/suite/vitest.config.ts
@@ -159,6 +159,21 @@ and an update may give it back. `where` takes `=` and `in` on a terms field and 
 is not trashed, whether or not it is written in the locale listed; a sort does not take it. Those listings read every
 entry's list, as no index serves them. `contract/content-model.md` ("Taxonomies") has the rules.
 
+## Rich text
+
+A `content.Document` field (a `*content.Document` where optional) holds a ProseMirror document, and every entry
+type and taxonomy has an implicit one, `content`, optional and localized. `contract/content-model.md` ("Rich
+text") has the schema. It is closed, as this is where stored script would get in: `content/richtext.go` is its
+one check, and anything it does not name is a 422. Documents are data: nothing here renders them, and a reader
+that does must escape the text and the hrefs.
+
+What is checked is what is stored: the bytes of the document as the body held them, in an unbounded text column,
+since the databases' JSON types reorder members, rewrite numbers or refuse a NUL or a depth. The framework's
+encoder compacts an answer and may write a string's escapes its own way; members keep their order and numbers
+their digits. A body with a name twice anywhere is refused whole. A document nesting more than 4500 nodes is a
+422, as the encoder could not write it back; below that only the body's 1 MiB limits one, and a listing of such
+documents is as large as they are together. Rich text is no `where` or `sort` key.
+
 ## Locales
 
 The content locales are `site.Locales` in `site/types.go`, the default first: `en` and `nl`.
@@ -187,10 +202,10 @@ type BlogPost struct {
 The struct's name gives the handle (`blog_post`) and label (`Blog Post`); the `json` tag names
 the field. `string` is text, `int`/`int64` integer, `float64` number, `bool` boolean,
 `date.Date` date, `time.Time` moment, `content.Ref` and `[]content.Ref` relations ("Relations"), the latter tagged
-`of:"tag"` terms ("Taxonomies"; an optional
-list, `*[]content.Ref`, is `[]` where nothing is chosen). A pointer is optional. `cms:"textarea"` is unbounded text,
+`of:"tag"` terms ("Taxonomies"; an optional list, `*[]content.Ref`, is `[]` where nothing is
+chosen), `content.Document` rich text ("Rich text"). A pointer is optional. `cms:"textarea"` is unbounded text,
 `options:"a,b"` a select, `cms:"localized"` a value per locale. An entry type's `title` is implicit,
-required and localized. `cms:"internal"` shows a field only to who may edit the type. `Plural` names the
+required and localized, and so is its `content` field, optional ("Rich text"). `cms:"internal"` shows a field only to who may edit the type. `Plural` names the
 type's capabilities (`edit_<plural>`), and a type is private unless `Public` is set. `max` on a
 text is the most characters it holds (at most 255, the column's size), `min` and `max` bound an
 integer or number, and `default` is stored where a create leaves the field out. An integer takes
@@ -209,7 +224,7 @@ missing, and does not compare ones that exist.
 `mainstay:sync` creates the tables and columns the declarations lack. It never drops anything:
 a type or field no longer declared keeps its table or column. Before changing anything it compares
 every existing column's type and nullability, and the locales table's unique index and foreign
-key, and fails naming each difference. A list, a terms field, a relation to several types and a textarea share a column type, so it
+key, and fails naming each difference. A list, a terms field, a relation to several types, rich text and a textarea share a column type, so it
 does not see one declared as another, which reads then fail on. It also refuses a required field added to a table that has
 rows, and a field whose `localized` changed. PostgreSQL and SQLite apply a sync in one
 transaction; on MySQL a statement that fails leaves the earlier ones applied, and a half-made table may then need repair by hand.

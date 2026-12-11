@@ -67,6 +67,8 @@ func (f Field) decode(raw json.RawMessage) (any, error) {
 	}
 
 	switch f.Type {
+	case RichText:
+		return f.document(jsontext.Value(raw))
 	case Text, Textarea:
 		return f.decodeText(raw)
 	case Select:

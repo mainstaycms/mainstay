@@ -63,7 +63,7 @@ func TestACreateAnswersWhatItStoredAtTheTimeOfTheWrite(t *testing.T) {
 	want := map[string]any{
 		"id": payload["id"], "type": "sample", "locale": "nl", "uri": nil,
 		"createdAt": "2027-03-04T05:06:07Z", "updatedAt": "2027-03-04T05:06:07Z",
-		"title": "Hello", "code": nil, "count": nil, "score": nil, "weight": 1.5, "active": false,
+		"title": "Hello", "content": nil, "code": nil, "count": nil, "score": nil, "weight": 1.5, "active": false,
 		"day": nil, "at": nil, "notes": nil,
 	}
 	id := strconv.Itoa(int(payload["id"].(float64)))

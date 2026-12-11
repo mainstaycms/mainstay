@@ -75,7 +75,7 @@ func TestAnUpdateWritesOnlyTheFieldsItGives(t *testing.T) {
 	patch(client, entry["id"], `{"data":{"count":2,"notes":null}}`).AssertOK().AssertExactJSON(map[string]any{
 		"id": entry["id"], "type": "sample", "locale": "en", "uri": nil,
 		"createdAt": "2027-03-04T05:06:07Z", "updatedAt": "2027-03-04T05:07:08Z",
-		"title": "One", "code": "c", "count": 2, "score": nil, "weight": 1.5, "active": false,
+		"title": "One", "content": nil, "code": "c", "count": 2, "score": nil, "weight": 1.5, "active": false,
 		"day": nil, "at": nil, "notes": nil,
 	})
 }

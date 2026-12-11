@@ -86,7 +86,7 @@ func (t Type) parseSort(raw string) ([]SortKey, error) {
 		}
 
 		key := SortKey{Name: strings.TrimPrefix(part, "-"), Descending: strings.HasPrefix(part, "-")}
-		if field, declared := t.Field(key.Name); !t.isKey(key.Name) || declared && field.HoldsRefs() {
+		if field, declared := t.Field(key.Name); !t.isKey(key.Name) || declared && (field.HoldsRefs() || field.Type == RichText) {
 			return nil, fmt.Errorf("cannot sort by %q", key.Name)
 		}
 		if named[key.Name] {

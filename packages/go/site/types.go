@@ -33,6 +33,8 @@ var Types = content.NewTypes(
 	content.MustDeclareTaxonomy[Label](content.Options{Plural: "labels", Public: true}),
 	content.MustDeclare[Guide](content.Options{Plural: "guides", Public: true}),
 	content.MustDeclare[Card](content.Options{Plural: "cards", Public: true}),
+	content.MustDeclare[Essay](content.Options{Plural: "essays", Public: true}),
+	content.MustDeclareGlobal[Notice](content.Options{Public: true}),
 )
 
 type Article struct {
@@ -166,4 +168,13 @@ type Guide struct {
 type Card struct {
 	Tags   *[]content.Ref `json:"tags" of:"tag"`
 	Labels []content.Ref  `json:"labels" of:"label"`
+}
+
+// Essay and Notice are written by the contract suite: the seed leaves them empty.
+type Essay struct {
+	Lede content.Document `json:"lede"`
+}
+
+type Notice struct {
+	Body *content.Document `json:"body" cms:"localized"`
 }
