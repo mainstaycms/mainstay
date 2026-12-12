@@ -337,3 +337,17 @@ class Notice extends GlobalSet
     #[RichText(localized: true)]
     public ?Document $body;
 }
+
+/* Drafts, slice 11: the global the suite drafts and publishes, so `banner`'s first tests still find it unwritten. */
+#[PublicRead]
+class Ticker extends GlobalSet
+{
+    #[Text(required: true, localized: true)]
+    public string $headline;
+
+    #[Text]
+    public ?string $code;
+
+    #[Internal, Text]
+    public ?string $secret;
+}

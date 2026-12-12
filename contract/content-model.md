@@ -1,4 +1,4 @@
-# Content model, slices 1, 2b, 3, 4, 5, 6, 7, 8, 9 and 10
+# Content model, slices 1, 2b, 3, 4, 5, 6, 7, 8, 9, 10 and 11
 
 The language-neutral model of what every Mainstay app serves: entries with
 scalar fields only (slice 1), in more than one content locale (slice 2b, "Locales"), to nobody or to
@@ -6,17 +6,17 @@ an API token (slice 3, "Access"), filtered by `where` (slice 4, "Where"), create
 (slice 5, "Create"), updated, translated and trashed over it (slice 6, "Update", "Delete"),
 globals, read and written (slice 7, "Globals"), and relation fields between entries, read to a
 `depth` (slice 8, "Relations"), taxonomies, their terms and the terms fields that hold them
-(slice 9, "Taxonomies"), and rich text fields and every entry's implicit `content` (slice 10, "Rich
-text"). Read
+(slice 9, "Taxonomies"), rich text fields and every entry's implicit `content` (slice 10, "Rich
+text"), and drafts, saved, read, published and discarded (slice 11, "Drafts"). Read
 off the PHP package (`packages/cms/src`); citations are `file:line` there.
 Out of scope and so unspecified: restoring and deleting for good, revisions, login, admin screens,
-drafts, media, blocks, paths, `/schema`, `/path`,
+media, blocks, paths, `/schema`, `/path`,
 MCP. An app may ignore a query parameter it does not know; the suite sends none.
 
 ## Routes
 
 All under the API prefix (`api/mainstay` in PHP, `MAINSTAY_API_PREFIX`, `config/mainstay.php`).
-Every response is JSON with `Content-Type: application/json`, except a delete's `204`, which has no
+Every response is JSON with `Content-Type: application/json`, except a `204`, which has no
 body. Requests send `Accept: application/json`.
 
 | Route | Answer |
@@ -31,6 +31,14 @@ body. Requests send `Accept: application/json`.
 | `DELETE /entries/{type}/{id}` | `204` and no body, the one answer that is not JSON; see "Delete" |
 | `GET /globals/{type}` | the global's payload in one locale, not wrapped; see "Globals" |
 | `PUT /globals/{type}` | `200`, the payload of the global written, not wrapped; see "Globals" |
+| `POST /drafts` | `200`, a draft saved, or `204` and no body; see "Drafts" |
+| `GET /drafts/{id}`, `GET /drafts?type=&entry=` | a draft, not wrapped; see "Drafts" |
+| `POST /drafts/{id}/publish` | `200`, the payload of what the draft put live, not wrapped; see "Drafts" |
+| `DELETE /drafts/{id}` | `204` and no body; see "Drafts" |
+
+Every route but the draft routes reads and writes **what is live**: no read, listing, `where`, `sort`,
+total or embedded entry answers anything of a draft, and an entry not published yet is in none of them
+("Drafts", "What else sees a draft: nothing").
 
 ## Declaring a type
 
@@ -426,8 +434,9 @@ ordering operator, list, value), then `sort`.
 
 ## Access
 
-Who may read, below; who may create, update and delete, under "Create", "Update" and "Delete". Who
-may publish a draft is not specified.
+Who may read, below; who may create, update and delete, under "Create", "Update" and "Delete"; who may
+save, read, publish and discard a draft, under "Drafts", "Who may". No draft route is a read: nobody is
+refused every one, and a token needs the capabilities a write would.
 
 ### Who the caller is
 
@@ -547,7 +556,8 @@ since), and rules 1 to 3 then take the smaller.
 
 ## Create
 
-`POST /entries/{type}` writes a new entry in one locale, live at once, and answers it
+`POST /entries/{type}` writes a new entry in one locale, live at once, and answers it; an entry that is
+not to be live yet starts as a draft instead ("Drafts")
 (`routes/api.php:26`, `ApiController.php:67-70`, `Operations.php:95-98`, `ContentStore.php:212-226`).
 
 ```
@@ -704,7 +714,7 @@ and "Who may delete".
 
 ### Left to later slices
 
-Drafts, and so a writer who may edit and not publish; media and blocks (in `content` too, "Rich text",
+Media and blocks (in `content` too, "Rich text",
 "Blocks in a document"); paths, `template` and a routed type's `uri`; giving an entry to another
 owner; PHP's `published_by` and revisions. None of them is specified for a create either.
 
@@ -788,8 +798,9 @@ through the token, must hold each of `edit`, `edit_published` and `publish` of t
 `edit_others` too where the entry is not its account's own (`Policies/EntryPolicy.php:43-56`, `81-85`;
 asked by `ContentStore.php:259`). Each verb is judged apart by rules 1 to 3 under "What each caller
 reads", with `own` = `<verb>_<plural>` and `every` = `<verb>_entries`. Otherwise 403 `{"message"}`, with
-no `WWW-Authenticate`. `edit_published` is asked because every entry this API holds is live; there are
-no drafts here. A term needs `manage` of its taxonomy instead, whoever created it ("Taxonomies", "Who
+no `WWW-Authenticate`. `edit_published` is asked because every entry this route reaches is live; an entry
+not published yet is a draft, which this route does not reach ("Drafts"). An update writes live and
+leaves the entry's draft as it is, which then reads over the new values. A term needs `manage` of its taxonomy instead, whoever created it ("Taxonomies", "Who
 may write terms").
 
 **Ownership.** An entry is the account's own when that account created it ("Create", "Who may
@@ -858,7 +869,8 @@ What every app guarantees, as PHP does (`ContentStore.php:243-278`, `1252-1274`,
   every locale; no listing holds it, `total` and `lastPage` do not count it and no `where` finds it; a
   second `DELETE` is a 404, and so is a `PATCH`, which adds no translation either. Its id is never given
   to another entry of the type. Restoring it and deleting it for good belong to a later slice; nothing in
-  this API shows a trashed entry. (PHP keeps the row and sets `deleted_at` and `updated_at`.) What
+  this API shows a trashed entry. (PHP keeps the row and sets `deleted_at` and `updated_at`.) Its draft,
+  if it has one, stays stored and every draft route answers 404 for it ("Drafts", "Reading"). What
   points at it is left as it is ("Relations", "Trashing a target"; for a term, "Taxonomies", "Trashing a
   term").
 - A refused delete changes nothing.
@@ -1028,6 +1040,15 @@ Where `locale` is bad and the caller is refused at 3, which is answered is unspe
 reads the locale before it authorizes). A bad `locale` is a locale named, so step 5 does not apply to it.
 Among the 422s of 6, which is reported first is unspecified, except that an unknown key is reported
 instead of value faults.
+
+### Drafts of a global
+
+A global has one draft, saved with `POST /drafts` and `type` its handle and no `entry`, read with
+`GET /drafts?type=<handle>`, and published or discarded by the draft's id, as "Drafts" says. Saving needs
+`edit` of the global and publishing only `publish`, as "Who may write" judges them; a `PUT` writes live and
+leaves the draft as it is. The first save of a global never written names its locale, as its first `PUT`
+does, and publishing it is the global's first write; until then `GET /globals/{type}` is the 404 of a
+global not written.
 
 ### No list, no trash, no entries
 
@@ -1258,7 +1279,7 @@ in the rows it writes back). The loader takes shared relations only.
 
 ### Left to later slices
 
-Relations inside blocks and rich text, media, drafts holding relations, restoring a target or deleting
+Relations inside blocks and rich text, media, restoring a target or deleting
 it for good, and `/schema`'s payload description (`payloadSchema`). Terms are under "Taxonomies".
 
 ## Taxonomies
@@ -1473,7 +1494,7 @@ once every type is loaded).
 ### Left to later slices
 
 Restoring a term and deleting it for good (PHP then deletes its rows in every entry's list,
-`ContentStore.php:873-881`), a term's page and `uri`, creating terms by name, terms in drafts and
+`ContentStore.php:873-881`), a term's page and `uri`, creating terms by name, terms in
 revisions, and hierarchies, which PHP does not have.
 
 ## Rich text
@@ -1743,6 +1764,315 @@ written.
 
 Every seeded entry's `content` is null: the seed holds no document.
 
+## Drafts
+
+A **draft** holds changes to an entry or a global that are not live yet: saved, read back and changed
+again by those who may write it, then **published**, which writes it live, or **discarded**
+(`routes/api.php:34-38`, `ApiController.php:99-129`, `Operations.php:130-159`, `Database/Drafts.php`,
+`ContentStore.php:392-701`, `1002-1215`). Everything else in this contract reads and writes what is live:
+a draft changes nothing any other route answers until it is published.
+
+```
+POST /api/mainstay/drafts
+Authorization: Bearer mst_...
+Content-Type: application/json
+
+{"type":"sample","entry":7,"data":{"caption":"Bientôt"},"locale":"nl"}
+```
+
+| Route | Answer |
+| --- | --- |
+| `POST /drafts` | `200`, the draft saved ("The draft payload"); or `204` and no body where the save leaves it changing nothing |
+| `GET /drafts/{id}?locale=` | `200`, the draft by its own id, read in one locale |
+| `GET /drafts?type=&entry=&locale=` | `200`, the draft of entry `entry` of `type`, or of the global `type` with no `entry` |
+| `POST /drafts/{id}/publish` | `200`, the entry or global as now live, its payload as a write's answer ("Publishing") |
+| `DELETE /drafts/{id}` | `204` and no body: the draft is gone, nothing live changed |
+
+`{id}` is a draft's id, `[0-9]+`; another shape is no route (404, the router's message), as an entry's is.
+Every other method on these paths is a 405. No route lists drafts.
+
+**Admin-only** in PHP and not part of this contract: listing the drafts of a type
+(`Drafts::all()`, the admin's entry list), previewing changes not saved (`Mainstay::preview()`), giving a
+new entry's draft to another account (`Drafts::assign()`, `routes/admin.php:97`), the revisions a publish
+files and restoring one (`routes/admin.php:91`, `108`), and restoring from the trash. A publish files a
+revision and names its publisher (`published_by`), neither of which the API shows.
+
+### What a draft is of
+
+- **An entry that is live**: one draft per entry, holding its changes in every locale at once. A save
+  naming the entry merges into that draft, starting it where there is none.
+- **A global**: one draft, as there is one record; it may be started before the global is first written.
+- **An entry not published yet**: a draft alone, with no entry, no entry id and no address until it is
+  published (PHP: "a never-published entry exists only as a draft"). A type holds any number of them,
+  each named by its draft id only. It is no entry of the entry routes: not listed, not counted, not found
+  by `where`, never embedded, no id to read it by.
+- **A term** has none: a taxonomy's terms are written live only ("Taxonomies").
+
+A draft holds **only what differs from what is live**, in the locale each localized value belongs to.
+It is read as what is live now with the draft over it, so a field changed live since the draft was saved
+reads, and publishes, as now live where the draft does not hold it. A draft may add a locale the entry or
+global is not written in.
+
+### Saving
+
+`POST /drafts` with a JSON body: `type`, the handle; `data`, the fields; and optionally `entry` (an
+entry's id), `draft` (a draft's own id) and `locale`.
+
+- **The body** is an update's ("Update", "The body") in every rule, size and strings included (stripped
+  at both ends, blank as null; a document's strings never), with `type`, `entry` and `draft` beside
+  `data` and `locale`. `type` comes from the body: a body that is not read as JSON (another content
+  type, none, not JSON, not an object) names no type, which is the 404 of a handle no type has, and so
+  does a body with no `type`. `type` given as anything but a string is a 422. `entry` and `draft` are
+  JSON numbers whose value as written is whole (`7`, `7.0`, `7e0`), as a relation's id is judged;
+  anything else (`"7"`, `true`, `1.5`, a list, an object) is a 422. `null` or blank is not given. A whole
+  number past the signed 64-bit range is an id nothing has (404). Only the
+  body counts: `type`, `entry`, `draft`, `data` or `locale` in the query string of a save is unspecified.
+- **A lone surrogate and a member named twice:** a body sent as `application/json` that is a JSON object
+  but holds a lone surrogate escape (`"\ud800"`) anywhere, or names one of its own members twice, is a
+  422 before `type` is read, to nobody too. `data` naming a field twice is a 422 in its turn (step 8
+  below), and a name twice deeper inside a field's value is that field's fault. Inside a member the save
+  ignores, it is unspecified. (A lone surrogate in a body that is no JSON object names no type: 404.)
+- **Which draft:**
+  - `entry` on an entry type: the draft of that entry, which must be there ("Update", "Which entry":
+    else a 404; nobody on a private type 401). Created at the first save.
+  - `draft`: that draft, which must be there and of `type` (else a 404; nobody on a private type 401),
+    of a live entry, an entry not published yet or a global.
+  - neither, on a global: its draft. Neither, on an entry type: a **new** draft of an entry not published
+    yet, every time; later saves to it name it by `draft`.
+  - both: a 422. `entry` on a global: a 422. A taxonomy as `type`: a 422.
+- **The locale written** is an update's ("Update", "The locale written"): none (absent, `null`, blank) is
+  the default locale, which the entry or global must be written in, or the draft must already add, or the
+  save is a 404 writing nothing; a content locale it is not written in is **added** by the draft. A new
+  entry's draft takes any content locale, none being the default.
+- **What is kept.** Each key given is compared with what is live in the locale written: a value that
+  differs is put in the draft, over what it held; a value equal to what is live is taken **out** of the
+  draft. A locale the draft adds stays in it with no field. A draft left with no field and no locale
+  added is deleted, and the save answers **204** with no body. A new entry's draft keeps every key given.
+  Keys not given keep what the draft holds.
+- **An added locale written live since**, by a `PATCH` or a global's `PUT`, is no longer added: where the
+  draft holds no field in it, it is not in `locales` and a publish writes nothing in it. The draft stays
+  until it is published, discarded or a save leaves it changing nothing.
+- **What is checked**, at every save, as an update checks it ("Update", "The data"): keys exactly the
+  type's field names (any other key a 422 `{"message"}` with no `errors`, reported instead of value
+  faults); every value of the field's JSON type and within its constraints (`max`, `min`, the 32-bit
+  range, dates and moments in two forms, options in exact case, no NUL); relation targets and terms there
+  unless the live field already holds them ("Relations", "Writing a relation"; "Taxonomies", "Writing a
+  terms field"); documents within the closed schema ("Rich text"). A fault is the create's 422 with
+  `errors` keyed by exactly the fields at fault, and nothing is saved.
+- **What is not checked: required.** A draft may be incomplete: any field may be left out, `null` or
+  blank, a required one too, and a new entry's draft needs no field at all. `required` is checked at
+  publish. A required boolean held empty is not refused there: it publishes as `false`.
+
+### The draft payload
+
+```json
+{"id":3,"entryId":7,"entry":{"id":7,"type":"sample","locale":"nl", ...},"fields":["rank"],"locales":{"nl":["caption"]},"updatedAt":"2026-12-11T09:12:07Z"}
+```
+
+- `id`: the draft's own id, a positive integer, unique among every type's drafts. Nothing else about it
+  is specified.
+- `entryId`: the id of the entry it changes; `null` for an entry not published yet and for a global.
+- `entry`: what publishing it would make live, in the locale read: the payload `GET /entries/{type}/{id}`
+  (or `GET /globals/{type}`) answers at depth 1, as a reader who sees the type's internal fields, with each
+  field the draft holds over it, below.
+- `fields`: the names of the shared fields the draft holds; `locales`: an object keyed by every locale the
+  draft holds something in or adds, each the names of the localized fields it holds there (`[]` where it
+  only adds the locale). `{}` where it holds none. Order is not part of the contract.
+- `updatedAt`: the time of the last save, by the server's clock, to the second.
+
+**`entry`**, by what the draft is of:
+
+- **A live entry or global, in a locale it is written in**: its payload as read now, `id`, `uri`,
+  `createdAt` and `updatedAt` the live ones (a save changes no stamp of the entry), each field the draft
+  holds in that locale replaced by the draft's value. A relation or terms field the draft holds is read at
+  depth 1, as "Relations", "Reading: depth" says, for this reader.
+- **A locale the draft adds** to a live entry or global: the shared fields as above; of the localized
+  ones, only those the draft holds in that locale. The others are **absent**, not null, `title` and
+  `content` included: nothing is stored for them yet.
+- **An entry not published yet**, or a global never written: no `id`; `uri` (an entry's) `null`;
+  `createdAt` and `updatedAt` `null`; `type` and `locale`; and **only the fields the draft holds**, shared
+  and of the locale read, every other key absent. A default is not filled in.
+- A field the draft holds empty (`null` or blank) where the field is required reads unspecified: absent,
+  `null` or the field's empty value (PHP: `""` for text, `0` for a number, `false` for a boolean, absent
+  for the others).
+
+### Reading
+
+`GET /drafts/{id}?locale=` and `GET /drafts?type=<handle>&entry=<id>&locale=`. `locale` as on `/entries`
+("Locales"). `type`, `entry` and `locale` are read from the query string, stripped at both ends; `entry` is a whole number
+(`-?[0-9]+`), anything else a 422; it is required for an entry type (else a 422) and refused for a global
+(a 422); a taxonomy is a 422 and a handle no type has a 404. `depth` is not taken: a draft is read at
+depth 1 (sending one is unspecified; the suite sends none).
+
+A 404:
+
+- a draft id that is not there: never saved, published, discarded, or emptied by a save (`GET /drafts/{id}`);
+- an entry that has no draft, or is not there or is trashed (`GET /drafts?...`);
+- a draft whose entry is **trashed**: it stays stored and every draft route answers 404 for it,
+  `GET /drafts/{id}`, a save to it, its publish and its discard, until the entry is restored (admin-only);
+- a locale the draft has nothing in: neither one the entry or global is written in, nor one the draft
+  adds. A new entry's draft is read only in the locales it adds.
+
+### Publishing
+
+`POST /drafts/{id}/publish`. No body and no query parameter is read.
+
+- **Each locale the draft holds is written** as an update writes it ("Update"), the shared fields with
+  the first: a locale the entry or global is written in is updated with the fields the draft holds there;
+  a locale the draft adds is added, each localized field it does not hold taking what a create gives it (its
+  `default`, `false` for a required boolean, null where optional, else a 422 naming it); a draft holding
+  shared fields only writes them in the first content locale the entry is written in. **An entry not
+  published yet is created** in the first locale it holds, in content locale order, then translated into
+  each other, as a create and updates would; a **global never written** is written as its first `PUT`.
+- **Only the fields the draft holds are written.** A field changed live since the save and not held by
+  the draft keeps its live value; one changed in both is the draft's. Values are judged at publish by
+  every rule of "Create", "Each field" and "Update", "The data", **`required` included**: a required field
+  that is no boolean and that the draft holds empty, or a locale added without its `title`, is the create's
+  422 with `errors`. A required **boolean** the draft holds `null` or blank is published `false`, as "Create",
+  "Each field" and "Update" turn `null` into `false`; it is never the reason for a refusal. A
+  relation reference or term the live field already holds is not checked again; any other must be there
+  at publish, so one trashed since the save is a 422 naming the field.
+- **The answer** is `200` (a created entry too), the payload as the write's answer: the entry or global as
+  `GET` reads it in the **first locale written** (the first the draft holds, in content locale order; for
+  shared fields only, the first the entry is written in), at depth 1, with internal fields only where the
+  publisher sees them ("Access"). `updatedAt` is the time of the publish, for the whole entry or global,
+  every publish setting it, even one whose values equal what is live by then; `createdAt` stays, and is the
+  same moment for an entry or global the publish creates. A created entry gets a new `id` and is **owned
+  by the account that started the draft**, whoever publishes it ("Update", "Ownership").
+- Terms fields are replaced whole by the list the draft holds; relations hold what the draft holds; rich
+  text is the document as saved; localized values go to the locale they were saved in; nothing the draft
+  does not hold changes.
+- **The draft is gone** once published: every draft route answers 404 for its id, and the next save
+  naming the entry starts another.
+- **Nothing is half-written.** A publish refused with any status writes nothing live, in no locale, and
+  keeps the draft as it was.
+- **A refusal repeats nothing the draft holds.** No value of the draft, the id of a relation or term target
+  included, appears anywhere in the body of a refused publish, `message` or `errors`: a caller who may
+  publish may not be one who may read the draft. `errors` is keyed by field.
+
+### Discarding
+
+`DELETE /drafts/{id}`: `204`, no body. The draft is gone (every draft route answers 404 for its id) and
+nothing live changes. No body and no query parameter is read.
+
+### Who may
+
+Nobody: **401** with `WWW-Authenticate: Bearer` on every draft route, a public type's draft included,
+wherever a draft is there to be refused. A token: its account, through the token, must hold each
+capability below, each judged by rules 1 to 3 of "What each caller reads" with `own` = `<verb>_<plural>`
+and `every` = `<verb>_entries` (of a global `<verb>_<handle>` and `<verb>_globals`); otherwise **403**
+`{"message"}`, without `WWW-Authenticate`.
+
+| Step | Draft of a live entry | Draft of an entry not published yet | Draft of a global |
+| --- | --- | --- | --- |
+| save (`POST /drafts`), read (`GET`), discard (`DELETE`) | `edit`, `edit_published`, and `edit_others` unless the entry is the account's own | `edit` for the first save; after it `edit`, and `edit_others` unless the account started the draft | `edit` |
+| publish | `publish`, and `edit_others` unless the entry is the account's own | `publish`, and `edit_others` unless the account started the draft | `publish` |
+
+- A draft of a live entry is the **entry's**, whoever saved it: whose it is is asked of the entry's owner
+  ("Update", "Ownership"), and every account that may draft the entry saves into, reads, discards and
+  publishes the same draft. A new entry's draft is the account's that started it, and every token of that
+  account shares it. An entry without an owner, a seeded one, is someone else's to every account.
+- `publish` without `edit` publishes and does not read: such a token is refused the draft's `GET` and gets
+  the published payload without internal fields. A draft holding an **internal field** is published only
+  by a caller who sees that type's internal fields (`edit`): anyone else is refused **403**, nothing written,
+  whatever the value (`ContentStore.php:640-643`).
+- `delete` is not asked, by a discard or anything here; `create` and `publish` are not asked by a save.
+  A writer who may `edit` and not `publish` works through drafts: it saves and reads its own, and someone
+  who may publish puts them live.
+- **Whatever a draft holds reaches no caller who may not save it**: the draft routes answer it only to a
+  caller holding the save capabilities above, publish answers only what is live by then, and every other
+  route answers what is live alone (below). Every caller who may read a draft sees the type's internal
+  fields, since saving needs `edit`.
+
+Where a draft is **not there**, the answer is the 404, to every caller nobody included: a draft id never
+saved or gone. So whether a draft id is taken is not hidden (ids are counted, as entries' are); what a
+draft holds is. Where a draft is there and the caller may not reach it, the answer is the 401 or 403 above,
+whether or not it holds anything in the locale asked. `GET /drafts?type=&entry=` asks the caller before it
+looks for the draft: a caller who may not reach it is refused whether or not the entry has one.
+
+### Order of checks
+
+`POST /drafts`:
+
+1. A bearer token that is not stored: 401.
+2. A body past 1 MiB: 413, from the Rust and Go apps, before anything reads it: to nobody too, whatever it
+   names or holds.
+3. A JSON object holding a lone surrogate or naming a member of its own twice: 422.
+4. The type: none given, a body not read as JSON, a handle no type has: 404, to nobody too. Then the shape
+   of what names the draft, 422, before anything is looked for: `type` not a string, a taxonomy, `entry` or
+   `draft` not a whole number, both given, `entry` on a global.
+5. The entry or draft named is not there ("Which draft" above): 404; nobody on a private type 401.
+6. Nobody: 401. A token without the capabilities: 403. Before any further look at the body.
+7. No locale named, and the entry or global not written in the default locale nor the draft adding it:
+   404. The body names a locale as under "Update", "Order of checks", step 4.
+8. `data`, `locale`, the keys, then every value: 422.
+
+`GET /drafts/{id}`, `POST /drafts/{id}/publish`, `DELETE /drafts/{id}`: 1. a token not stored, 401; 2.
+the draft not there, 404 to everyone; 3. its entry trashed, 404 (nobody on a private type 401); 4.
+nobody 401, a token without the capabilities 403; 5. reading: a bad `locale`, 422, then nothing in the
+locale, 404; publishing: the values, 422. `GET /drafts?type=&entry=`: 401 for a token not stored; the type
+(404); a taxonomy, `entry` missing on an entry type, given for a global or not a whole number (422); the
+entry not there (404, nobody on a private type 401); nobody 401, a token without the capabilities 403; a bad
+`locale` (422); no draft, or nothing in the locale, 404.
+
+So a fault in the shape of `type`, `entry` or `draft` is answered before a missing entry or draft, and a
+bad `locale` only once the caller may reach what it asks for. PHP judges `entry`, `draft`, a taxonomy and
+`locale` first, and so answers a bad `locale` to nobody too; the suite does not test that case. Among the
+422s of one step, which is reported first is unspecified, except that an unknown key is reported instead of
+value faults.
+
+### What else sees a draft: nothing
+
+Until it is published, a draft changes nothing any other route of this contract answers, to any caller,
+nobody and the token that saved it included: `GET /entries/{type}/{id}` and listings read the live entry;
+`where` and `sort` compare live values and `total` counts live entries; an entry embedding another at any
+depth embeds it as live; a terms `where` finds entries by the live list; `GET /globals/{type}` reads the
+live global, a 404 until its first publish. An entry not published yet is in none of them. An update
+(`PATCH`) or a global's `PUT` writes live, leaves the draft as it is, and the draft then reads over the new
+live values. A delete trashes the entry and leaves its draft stored and unreachable.
+
+### Concurrent saves and publishes
+
+What every app guarantees, as PHP does (`ContentStore.php:458-520`, `634-656`: the draft row read with a
+lock; the unique index on `(site, type, entry)`):
+
+- Saves racing on one draft (by `entry`, by `draft`, a global's, the first save of an entry's included) make
+  **one** draft, every save answered 200, and keep every key each gave, the last written where two gave the
+  same key.
+- Publishes racing on one draft: exactly one is answered 200 and writes it; the others are 404. An entry
+  not published yet is created **once**.
+- A save naming the draft by `draft`, racing its publish: answered 200 with its change merged before the
+  publish, which then writes it live; or 404, the draft being gone. A save naming the entry may also start
+  a new draft after the publish.
+- A discard racing a publish: the draft is gone after both; the publish answered 200 wrote it live, one
+  answered 404 wrote nothing.
+- A publish racing a delete of its entry is answered as if it came before the delete (200) or after it
+  (404); it never brings a trashed entry back.
+- None of this is ever a 500, on any database.
+
+### No limits
+
+None on a draft's size, its fields or the number of drafts, beyond the body's 1 MiB per save (the owner's
+decision: as PHP).
+
+### The fixture drafts
+
+The suite saves, publishes and discards drafts of `sample`, `link`, `card` and `essay` entries it
+creates, and of the seeded `memo` and `article` entries only as callers who are refused. `fixtures/seed.json`
+adds:
+
+- `ticker` (public global): `headline` (text, required, localized), `code` (text, optional) and `secret`
+  (text, internal). Not written in the seed, and **its first tests need it without a draft and unwritten**:
+  the suite drafts and publishes it.
+- Tokens of `writer@example.test` (role `sample_writer`): `writer_drafter` (`edit_samples`,
+  `edit_published_samples`: drafts, never publishes) and `writer_publish_only` (`publish_samples`:
+  publishes, never reads a draft).
+- Tokens of `admin@example.test`: `admin_ticker_edit` (`edit_ticker`) and `admin_ticker_publish`
+  (`publish_ticker`).
+
+With the earlier `writer`, `writer_edit_only`, `admin_samples` (no `*_others`) and `admin` they cover
+every row of "Who may".
+
 ## Refusals
 
 Every refusal is `{"message": "<text>"}` and nothing else, `Content-Type: application/json`
@@ -1780,6 +2110,12 @@ non-empty.
 | 422 | a relation written with a reference of the wrong shape, twice in a list, or to a target that is not there; `where` or `sort` on a relation it does not take ("Relations") |
 | 403 | a create, update or delete of a term by a token whose account, through it, lacks `manage` of the taxonomy ("Taxonomies") |
 | 422 | a terms field written with anything but a list of ids, an id twice, or a term that is not there or of another taxonomy; a required one left empty; `where` on a terms field with an operator but `=` and `in` or a value that is no term id; `sort` by a terms field ("Taxonomies") |
+| 401 | every draft route by nobody, wherever a draft or entry is there to be refused ("Drafts", "Who may") |
+| 403 | a draft saved, read or discarded by a token whose account, through it, lacks `edit` (and `edit_published` and `edit_others` where the draft's entry asks them), or published lacking `publish` (and `edit_others`), or published by a caller who does not see an internal field the draft holds ("Drafts") |
+| 404 | a draft id that is not there or whose entry is trashed, to every caller; an entry with no draft; a draft read in a locale it has nothing in; `POST /drafts` whose body names no type or a handle no type has, or an entry or draft that is not there ("Drafts") |
+| 405 | any other method on `/drafts`, `/drafts/{id}` and `/drafts/{id}/publish` |
+| 413 | a draft's save whose body is past 1 MiB, from the Rust and Go apps |
+| 422 | a draft saved with a `type` that is not a string or is a taxonomy, an `entry` or `draft` that is not a whole number, both, or `entry` on a global, a bad `locale`, keys or values as an update's; read with a bad `entry` or `locale`, without `entry` on an entry type or with one on a global; published where a value, `required` included, is not taken ("Drafts") |
 | 422 | a rich text field, `content` included, written with anything but a document of the closed schema (a node type, mark, member or attribute not listed, nesting not allowed, a link whose href is not taken, a `block` node), or a required one left out, null or blank; `where` or `sort` on one ("Rich text") |
 
 One fault at a time: where a request has several (an unknown type and `perPage=0`), which status
@@ -1787,8 +2123,9 @@ wins is unspecified. PHP's own order is parse `where` as JSON and whole numbers,
 then the type lookup, then `perPage` below 1, the locale, `where` and sorting, then the entry
 (`Operations.php:65-73`, `ContentStore.php:142-153`).
 
-There is no 403 on any read route ("Access"). A create, an update, a delete and a global's write check
-in their own order, under "Create", "Update", "Delete" and "Globals"; a term's, as an entry's.
+There is no 403 on any read route ("Access"); the draft routes are no reads. A create, an update, a
+delete, a global's write and the draft routes check in their own order, under "Create", "Update",
+"Delete", "Globals" and "Drafts"; a term's, as an entry's.
 
 ## PHP behaviour not copied
 
@@ -2034,3 +2371,37 @@ in their own order, under "Create", "Update", "Delete" and "Globals"; a term's, 
     (`content.0.content.1`); `errors` holds the field's name alone. Allowed ("Writing a document").
 94. An href holding `"`, `<`, `>`, spaces or a backtick is taken where its scheme is (`https://x/" onmouseover="..."`).
     Kept: an href is a URL to escape into an attribute, not markup made safe ("Rendering").
+95. `type` given as a list or an object in a draft's save is a **500** (`ApiController.php:113`, an array
+    cast to a string); a number or a boolean is read as the handle it casts to (`5`, `1`) and is a 404.
+    The contract refuses every `type` that is not a string (422); untested.
+96. `locale` given as a list or an object in a draft's save is a **500** (`Operations.php:144`, a `?string`
+    parameter), as in a create (47). The contract refuses it (422); untested.
+97. `entry` and `draft` are read with `FILTER_VALIDATE_INT` (`ApiController.php:241-250`): `"7"`, `" 7"` and
+    `true` (as 1) are taken. The contract takes JSON numbers only (422); untested.
+98. A draft id past the signed 64-bit range (`/drafts/9223372036854775808`) is a **500** on every draft
+    route, as an entry's is on a write (56). The contract answers 404; untested.
+99. A required `integer` or `number` a draft held empty (`null` or blank) was kept as `0` and
+    **published as `0`** where its `min` allowed: `{"weight":null}` saved to a `sample` draft published
+    `weight` 0, which an update refuses with a 422. A bug, fixed in the package with this slice: a draft
+    holds a required field left empty as empty, and publish refuses it (422 naming the field).
+100. A draft's save takes the leniency of 39 and 62 (`"5"` on an integer, `1` on a boolean, `2026-3-5` on a
+    date), `template` (50), and `"data":[]` read as `{}` (58), which starts an empty draft of a new entry.
+    Not tested.
+101. A draft's save reads `type`, `entry`, `draft`, `locale` and `data` from the query string or a form body
+    where the JSON body has none (Laravel's `input()`, as 60). Unspecified; the suite sends none.
+102. The 403 names the capability missing (`This needs edit_samples.`), so a token that may not reach a
+    draft learns its type from the wording; wording is not part of the contract.
+103. A document a draft holds is kept with every object's members sorted by name
+    (`ContentStore.php:1408-1420`, `canonical()`), so a draft's read and the publish answer it with
+    `{"content":[...],"type":"doc"}` member order. Member order is not part of the contract; nodes and
+    marks keep their order.
+104. A draft's save with a lone surrogate is a 404 (the body is not read), and a member named twice is
+    taken as its last. The contract answers 422 ("Drafts", "Saving"); untested by the suite.
+105. An added locale with no field that is written live since is still listed in `locales`, with `[]`, until
+    the next save. The contract drops it; untested by the suite.
+106. A publish refused for a relation or term trashed since the save named its id in PHP ("names
+    sample 26, which is not there"), which a caller who may publish and not read the draft saw. A leak,
+    fixed in the package with this slice: a refused publish over the API names the fields only.
+107. A save naming the entry, racing the publish of its draft, compares its values with what was live before
+    the publish and may start a new draft holding values equal to what the publish just wrote live.
+    Allowed ("Drafts", "Concurrent saves and publishes"); the next save or publish settles it.

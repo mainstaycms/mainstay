@@ -686,6 +686,31 @@
           "localized": true
         }
       ]
+    },
+    {
+      "handle": "ticker",
+      "label": "Ticker",
+      "shape": "global",
+      "public": true,
+      "fields": [
+        {
+          "name": "headline",
+          "type": "text",
+          "required": true,
+          "localized": true
+        },
+        {
+          "name": "code",
+          "type": "text",
+          "required": false
+        },
+        {
+          "name": "secret",
+          "type": "text",
+          "required": false,
+          "internal": true
+        }
+      ]
     }
   ],
   "entries": {
@@ -2173,6 +2198,39 @@
         "delete_others_cards"
       ],
       "secret": "mst_FakeTestTokenAdminCards0000000000000000000000000"
+    },
+    {
+      "key": "writer_drafter",
+      "user": "writer@example.test",
+      "capabilities": [
+        "edit_samples",
+        "edit_published_samples"
+      ],
+      "secret": "mst_FakeTestTokenWriterDrafter0000000000000000000000"
+    },
+    {
+      "key": "writer_publish_only",
+      "user": "writer@example.test",
+      "capabilities": [
+        "publish_samples"
+      ],
+      "secret": "mst_FakeTestTokenWriterPublishOnly000000000000000000"
+    },
+    {
+      "key": "admin_ticker_edit",
+      "user": "admin@example.test",
+      "capabilities": [
+        "edit_ticker"
+      ],
+      "secret": "mst_FakeTestTokenAdminTickerEdit00000000000000000000"
+    },
+    {
+      "key": "admin_ticker_publish",
+      "user": "admin@example.test",
+      "capabilities": [
+        "publish_ticker"
+      ],
+      "secret": "mst_FakeTestTokenAdminTickerPublish00000000000000000"
     }
   ]
 }
