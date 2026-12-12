@@ -58,6 +58,12 @@ func (t Type) parseWrite(body []byte, locales Locales, writtenIn []string, creat
 		return Update{}, err
 	}
 
+	return t.write(request, writtenIn, creating)
+}
+
+// write is what a request writes to an entry or global written in the locales
+// writtenIn, each value taken as a create takes it.
+func (t Type) write(request request, writtenIn []string, creating bool) (Update, error) {
 	update := Update{Locale: request.locale, Shared: map[string]any{}, Localized: map[string]any{}}
 	adding := !slices.Contains(writtenIn, request.locale)
 	if adding {

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"go.laravel.com/db"
 	"go.laravel.com/laraveltest"
 
 	"mainstay/actions"
@@ -337,4 +338,16 @@ func TestAMalformedPathIsRefusedBeforeRouting(t *testing.T) {
 		client.Get(apiRoot + path).AssertStatus(400).AssertExactJSON(map[string]string{"message": "Malformed URL."})
 	}
 	client.Get("/%ff").AssertStatus(400)
+}
+
+func TestASeedDeletesEveryDraft(t *testing.T) {
+	client := seededClient(t)
+	client.WithHeader("Authorization", "Bearer "+adminSecret).
+		PostBody(apiRoot+"/drafts", "application/json", []byte(`{"type":"note","data":{"title":"left behind"}}`)).AssertOK()
+
+	seeded(t, client)
+
+	if count, err := db.Table("mainstay_drafts").Count(client.Context()); err != nil || count != 0 {
+		t.Fatalf("%d drafts after a seed: %v", count, err)
+	}
 }

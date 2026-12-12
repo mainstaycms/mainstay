@@ -1,10 +1,11 @@
 package content
 
 import (
+	"bytes"
 	"encoding/json/jsontext"
-	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"slices"
 )
@@ -20,19 +21,19 @@ type request struct {
 // readRequest is the one reading of a write's body: its faults are about the
 // body, its locale or its keys, and never about a value.
 func (t Type) readRequest(body []byte, locales Locales) (request, error) {
-	raw, err := decodeRequest(body)
+	members, err := bodyMembers(body)
 	if err != nil {
 		return request{}, err
 	}
-	if raw.Data.Kind() != jsontext.KindBeginObject {
+	if members["data"].Kind() != jsontext.KindBeginObject {
 		return request{}, errors.New("data must be an object of fields")
 	}
-	var data map[string]jsontext.Value
-	if err := json.Unmarshal(raw.Data, &data); err != nil {
+	data, err := bodyMembers(members["data"])
+	if err != nil {
 		return request{}, fmt.Errorf("reading data: %w", err)
 	}
 
-	locale, err := locales.fromBody(raw.Locale)
+	locale, err := locales.fromBody(members["locale"])
 	if err != nil {
 		return request{}, err
 	}
@@ -45,35 +46,53 @@ func (t Type) readRequest(body []byte, locales Locales) (request, error) {
 	return request{locale: locale, data: data}, nil
 }
 
-type rawRequest struct {
-	Data   jsontext.Value `json:"data"`
-	Locale jsontext.Value `json:"locale"`
-}
-
-func decodeRequest(body []byte) (rawRequest, error) {
-	// The decoder refuses invalid UTF-8, a lone surrogate and a repeated name.
-	var raw rawRequest
-	if err := json.Unmarshal(body, &raw); err != nil {
-		return rawRequest{}, errors.New("the body must be a JSON object, with no name twice")
+// bodyMembers is the members of a JSON object, each as written. A lone surrogate
+// anywhere and a name the object itself holds twice are errors; what is inside a
+// member is for whoever reads it.
+func bodyMembers(body []byte) (map[string]jsontext.Value, error) {
+	notObject := errors.New("the body must be a JSON object, with no name twice")
+	decoder := jsontext.NewDecoder(bytes.NewReader(body), jsontext.AllowDuplicateNames(true))
+	if open, err := decoder.ReadToken(); err != nil || open.Kind() != jsontext.KindBeginObject {
+		return nil, notObject
+	}
+	members := map[string]jsontext.Value{}
+	for decoder.PeekKind() != jsontext.KindEndObject {
+		token, err := decoder.ReadToken()
+		if err != nil {
+			return nil, notObject
+		}
+		name := token.String()
+		value, err := decoder.ReadValue()
+		if _, twice := members[name]; err != nil || twice {
+			return nil, notObject
+		}
+		members[name] = value.Clone()
+	}
+	if _, err := decoder.ReadToken(); err != nil {
+		return nil, notObject
+	}
+	if _, err := decoder.ReadToken(); !errors.Is(err, io.EOF) {
+		return nil, notObject
 	}
 
-	return raw, nil
+	return members, nil
 }
 
 // NamesLocale says whether a write's body names a locale to write in. A body that
 // cannot be read as a JSON object names none, and is refused in its turn.
 func NamesLocale(body []byte) bool {
-	raw, err := decodeRequest(body)
+	members, err := bodyMembers(body)
 	if err != nil {
 		return false
 	}
-	switch raw.Locale.Kind() {
+	locale := members["locale"]
+	switch locale.Kind() {
 	case jsontext.KindInvalid, jsontext.KindNull:
 		return false
 	case jsontext.KindString:
-		name, err := unquote(raw.Locale)
+		name, err := unquote(locale)
 
-		return err != nil || trimmed(name) != ""
+		return err != nil || Trimmed(name) != ""
 	}
 
 	return true

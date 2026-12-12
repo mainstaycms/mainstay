@@ -1,9 +1,9 @@
 # Mainstay, Go
 
-Slices 1 to 10 of Mainstay as a native app on [Laravel for Go](https://laravel.com/go/docs): the content
+Slices 1 to 11 of Mainstay as a native app on [Laravel for Go](https://laravel.com/go/docs): the content
 API of `contract/api.openapi.yaml` (entries with scalar fields, locales, API tokens, `where`
 filtering, creating, updating, translating and trashing entries, reading and writing globals, relations between entries and
-`depth`, taxonomies and terms fields, rich text), mounted at `/api/mainstay`. It passes the black-box suite in `contract/suite`.
+`depth`, taxonomies and terms fields, rich text, drafts and publishing), mounted at `/api/mainstay`. It passes the black-box suite in `contract/suite`.
 
 ## Run it
 
@@ -24,7 +24,8 @@ databases; on SQLite they run in memory.
 
 The contract suite, from the repository root. It creates, updates and trashes entries in `sample`, `scrap`, `link`, `card` and
 `label` and writes
-globals the seed leaves unwritten (`essay` and `notice` included), so seed again before each run:
+globals the seed leaves unwritten (`essay`, `notice` and `ticker` included), and saves, publishes and
+discards drafts, so seed again before each run:
 
 ```
 MAINSTAY_BASE_URL=http://127.0.0.1:8080/api/mainstay pnpm exec vitest run --config contract/suite/vitest.config.ts
@@ -174,6 +175,29 @@ their digits. A body with a name twice anywhere is refused whole. A document nes
 422, as the encoder could not write it back; below that only the body's 1 MiB limits one, and a listing of such
 documents is as large as they are together. Rich text is no `where` or `sort` key.
 
+## Drafts
+
+A draft holds changes to an entry or a global that are not live yet, saved with `POST /drafts`, read with
+`GET /drafts/{id}` or `GET /drafts?type=&entry=`, put live by `POST /drafts/{id}/publish` and dropped by
+`DELETE /drafts/{id}`. `contract/content-model.md` ("Drafts") has the rules. No other route reads drafts:
+they are rows of `mainstay_drafts` alone, which no content query joins.
+
+Saving, reading and discarding need what `access.Caller.AuthorizeDraft` asks (`edit`, and `edit_published`
+and `edit_others` as the draft's entry asks), publishing `publish` and `edit_others`. A publisher who does
+not see an internal field the draft holds is refused, and a refused publish names the fields at fault, never
+a target the draft names.
+
+A draft keeps each value as the JSON text it was saved with, so a number keeps its digits and a document its
+bytes; a value equal to what is live is not kept. A required field left empty is kept empty, a boolean too;
+publish refuses it, but for a boolean, which it writes as `false`. Publish judges the values by the same code as an update (`content.Type.write`).
+
+One draft per entry and per global is a unique index on `(type, entry_id)`, 0 being the global and null an
+entry not published yet. Every write of a draft takes its row first, then the entry's or the global's, so
+saves merge one after another, publishes write once and the rest find nothing, and nothing deadlocks against
+`PATCH`, `DELETE` or `PUT`, which never take a draft. An id is never given twice. A trashed entry's draft
+stays stored and every draft route answers 404 for it. Nothing limits a draft's size or the number of
+drafts but the 1 MiB body of each save.
+
 ## Locales
 
 The content locales are `site.Locales` in `site/types.go`, the default first: `en` and `nl`.
@@ -218,7 +242,8 @@ A table per type, as in PHP: `<handle>` with `id`, a column per shared field, `c
 `parent_id`) and a column per localized field. Columns are the field names in snake_case. A global's table has
 a unique `site_id` in place of `owner_id` and `deleted_at`. There are no migrations.
 
-`mainstay:sync` also creates `mainstay_roles`, `mainstay_users` and `mainstay_tokens` where they are
+`mainstay:sync` also creates `mainstay_roles`, `mainstay_users`, `mainstay_tokens` and `mainstay_drafts`
+where they are
 missing, and does not compare ones that exist.
 
 `mainstay:sync` creates the tables and columns the declarations lack. It never drops anything:
@@ -229,7 +254,8 @@ does not see one declared as another, which reads then fail on. It also refuses 
 rows, and a field whose `localized` changed. PostgreSQL and SQLite apply a sync in one
 transaction; on MySQL a statement that fails leaves the earlier ones applied, and a half-made table may then need repair by hand.
 
-`mainstay:seed` loads the entries, roles, accounts and tokens of a seed file, replacing those there, and refuses a file whose
+`mainstay:seed` loads the entries, roles, accounts and tokens of a seed file, replacing those there and
+deleting every draft, and refuses a file whose
 locale or type list is not the declared one. On PostgreSQL it also moves each id sequence past the
 seeded ids.
 

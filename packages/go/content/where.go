@@ -97,7 +97,7 @@ var errNotJSON = errors.New("where is not valid JSON, or names a key twice")
 // encoding/json would quietly repair or drop: invalid UTF-8, a lone surrogate
 // and a repeated name.
 func (t Type) parseWhere(raw string) ([]Condition, error) {
-	raw = trimmed(raw)
+	raw = Trimmed(raw)
 	if raw == "" {
 		return nil, nil
 	}

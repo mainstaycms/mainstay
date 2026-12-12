@@ -79,19 +79,30 @@ func WriteGlobal(ctx context.Context, declared content.Type, update content.Upda
 			return content.Entry{}, err
 		}
 
-		// The clock was read before the row was held, which a writer that waited for
-		// it may have stamped since: the stamp never goes back.
-		shared := givenColumns(declared, update.Shared)
-		shared["updated_at"] = later(now, record.UpdatedAt)
-		if _, err := globalRecord(declared).Update(ctx, shared); err != nil {
-			return content.Entry{}, fmt.Errorf("updating the %s record: %w", declared.Handle, err)
-		}
-		if err := writeTranslation(ctx, declared, record.ID, update); err != nil {
-			return content.Entry{}, fmt.Errorf("writing the %s global in %s: %w", declared.Handle, update.Locale, err)
+		if err := writeGlobalRecord(ctx, declared, record, now, update); err != nil {
+			return content.Entry{}, err
 		}
 
 		return FindGlobal(ctx, declared, update.Locale)
 	})
+}
+
+// writeGlobalRecord writes what the updates name to the record held, the shared
+// fields being the first's. The clock was read before the row was held, which a
+// writer that waited for it may have stamped since: the stamp never goes back.
+func writeGlobalRecord(ctx context.Context, declared content.Type, record heldRecord, now time.Time, updates ...content.Update) error {
+	shared := givenColumns(declared, updates[0].Shared)
+	shared["updated_at"] = later(now, record.UpdatedAt)
+	if _, err := globalRecord(declared).Update(ctx, shared); err != nil {
+		return fmt.Errorf("updating the %s record: %w", declared.Handle, err)
+	}
+	for _, update := range updates {
+		if err := writeTranslation(ctx, declared, record.ID, update); err != nil {
+			return fmt.Errorf("writing the %s global in %s: %w", declared.Handle, update.Locale, err)
+		}
+	}
+
+	return nil
 }
 
 func globalRecord(declared content.Type) *db.Query {

@@ -100,6 +100,33 @@ func (c Caller) AuthorizeDelete(declared content.Type, owner *int64) error {
 	return c.require(declared, verbs...)
 }
 
+// AuthorizeDraft asks what saving, reading and discarding a draft need: edit,
+// edit_published where the draft is of a live entry, and edit_others where the
+// entry, or the draft of a new one, is another account's. A global's draft needs
+// edit alone.
+func (c Caller) AuthorizeDraft(declared content.Type, ofLiveEntry bool, owner *int64) error {
+	verbs := []string{content.Edit}
+	if ofLiveEntry {
+		verbs = append(verbs, content.EditPublished)
+	}
+	if !declared.IsGlobal() && !c.owns(owner) {
+		verbs = append(verbs, content.EditOthers)
+	}
+
+	return c.require(declared, verbs...)
+}
+
+// AuthorizePublish asks for publish, and edit_others where the draft's entry, or
+// the draft of a new one, is another account's.
+func (c Caller) AuthorizePublish(declared content.Type, owner *int64) error {
+	verbs := []string{content.Publish}
+	if !declared.IsGlobal() && !c.owns(owner) {
+		verbs = append(verbs, content.EditOthers)
+	}
+
+	return c.require(declared, verbs...)
+}
+
 // AccountID is the account the caller's token belongs to, and false for nobody.
 func (c Caller) AccountID() (int64, bool) {
 	return c.account.ID, c.hasToken

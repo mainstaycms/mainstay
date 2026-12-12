@@ -149,7 +149,7 @@ func (f Field) reference(raw jsontext.Value) (Ref, error) {
 		return Ref{}, errors.New("takes an object of type and id")
 	}
 	handle, err := unquote(members["type"])
-	handle = trimmed(handle)
+	handle = Trimmed(handle)
 	if err != nil || !slices.Contains(to, handle) {
 		return Ref{}, fmt.Errorf("takes a type that is one of %s", strings.Join(to, ", "))
 	}

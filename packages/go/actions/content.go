@@ -20,7 +20,7 @@ import (
 )
 
 // LoadSeed replaces every entry of the declared types, and every role, account
-// and token, with the seed's, ids and stamps of entries as given, in one
+// and token, deletes every draft, with the seed's, ids and stamps of entries as given, in one
 // transaction.
 func LoadSeed(ctx context.Context, types content.Types, seed content.Seed) error {
 	return db.Transaction(ctx, func(ctx context.Context) error {
@@ -28,6 +28,10 @@ func LoadSeed(ctx context.Context, types content.Types, seed content.Seed) error
 			if err := replaceEntries(ctx, declared, seed.Entries[declared.Handle]); err != nil {
 				return fmt.Errorf("seeding %s: %w", declared.Handle, err)
 			}
+		}
+		// A draft left behind would lie over whichever entry the seed gives its id.
+		if _, err := db.Table(draftsTable).Delete(ctx); err != nil {
+			return fmt.Errorf("deleting drafts: %w", err)
 		}
 		if err := replaceAccess(ctx, seed); err != nil {
 			return fmt.Errorf("seeding access: %w", err)
@@ -204,32 +208,54 @@ func EntryNotWrittenIn(declared content.Type, id int64, locale string) error {
 // entry does not hold yet and that is not there is content.FieldErrors.
 func UpdateEntry(ctx context.Context, declared content.Type, id int64, update content.Update) (content.Entry, error) {
 	return db.TransactionValueWithAttempts(ctx, writeAttempts, func(ctx context.Context) (content.Entry, error) {
-		touched, err := notTrashed(declared, id).Update(ctx, db.Values{"updated_at": writeTime(ctx)})
-		if err != nil {
-			return content.Entry{}, fmt.Errorf("updating a %s: %w", declared.Handle, err)
-		}
-		if touched == 0 {
-			return content.Entry{}, notFound(declared, id)
+		if err := takeEntry(ctx, declared, id); err != nil {
+			return content.Entry{}, err
 		}
 		// What the entry holds is read with its row held, so no other writer
 		// changes it before this one commits.
 		if err := checkTargets(ctx, declared, update.Given(), storedRefs(ctx, declared, id, update.Locale)); err != nil {
 			return content.Entry{}, err
 		}
-		// The stamp is read again with the row held: a writer that waited for it
-		// would otherwise commit after one whose clock was read later, and the
-		// entry's updatedAt would go back.
-		shared := givenColumns(declared, update.Shared)
-		shared["updated_at"] = writeTime(ctx)
-		if _, err := notTrashed(declared, id).Update(ctx, shared); err != nil {
-			return content.Entry{}, fmt.Errorf("updating the fields of a %s: %w", declared.Handle, err)
-		}
-		if err := writeTranslation(ctx, declared, id, update); err != nil {
-			return content.Entry{}, fmt.Errorf("updating a %s in %s: %w", declared.Handle, update.Locale, err)
+		if err := writeEntry(ctx, declared, id, update); err != nil {
+			return content.Entry{}, err
 		}
 
 		return FindEntry(ctx, declared, update.Locale, id)
 	})
+}
+
+// takeEntry takes the entry's row, and answers 404 where it is not there or is
+// trashed.
+func takeEntry(ctx context.Context, declared content.Type, id int64) error {
+	touched, err := notTrashed(declared, id).Update(ctx, db.Values{"updated_at": writeTime(ctx)})
+	if err != nil {
+		return fmt.Errorf("taking a %s: %w", declared.Handle, err)
+	}
+	if touched == 0 {
+		return notFound(declared, id)
+	}
+
+	return nil
+}
+
+// writeEntry writes what the updates name to an entry whose row is held, the
+// shared fields being the first's.
+func writeEntry(ctx context.Context, declared content.Type, id int64, updates ...content.Update) error {
+	// The stamp is read with the row held: a writer that waited for it would
+	// otherwise commit after one whose clock was read later, and the entry's
+	// updatedAt would go back.
+	shared := givenColumns(declared, updates[0].Shared)
+	shared["updated_at"] = writeTime(ctx)
+	if _, err := notTrashed(declared, id).Update(ctx, shared); err != nil {
+		return fmt.Errorf("updating the fields of a %s: %w", declared.Handle, err)
+	}
+	for _, update := range updates {
+		if err := writeTranslation(ctx, declared, id, update); err != nil {
+			return fmt.Errorf("updating a %s in %s: %w", declared.Handle, update.Locale, err)
+		}
+	}
+
+	return nil
 }
 
 func notTrashed(declared content.Type, id int64) *db.Query {

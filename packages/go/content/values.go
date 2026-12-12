@@ -173,8 +173,8 @@ func decodeString(raw json.RawMessage) (string, error) {
 	return text, nil
 }
 
-// trimmed strips whitespace and NUL from both ends, as the contract strips input.
-func trimmed(text string) string {
+// Trimmed strips whitespace and NUL from both ends, as the contract strips input.
+func Trimmed(text string) string {
 	return strings.TrimFunc(text, func(character rune) bool { return unicode.IsSpace(character) || character == 0 })
 }
 

@@ -35,6 +35,7 @@ var Types = content.NewTypes(
 	content.MustDeclare[Card](content.Options{Plural: "cards", Public: true}),
 	content.MustDeclare[Essay](content.Options{Plural: "essays", Public: true}),
 	content.MustDeclareGlobal[Notice](content.Options{Public: true}),
+	content.MustDeclareGlobal[Ticker](content.Options{Public: true}),
 )
 
 type Article struct {
@@ -177,4 +178,11 @@ type Essay struct {
 
 type Notice struct {
 	Body *content.Document `json:"body" cms:"localized"`
+}
+
+// Ticker is the global the contract suite drafts and publishes.
+type Ticker struct {
+	Headline string  `json:"headline" cms:"localized"`
+	Code     *string `json:"code"`
+	Secret   *string `json:"secret" cms:"internal"`
 }

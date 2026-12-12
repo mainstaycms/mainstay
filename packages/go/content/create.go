@@ -57,7 +57,7 @@ func (l Locales) fromBody(raw jsontext.Value) (string, error) {
 			return "", err
 		}
 
-		return l.Resolve(trimmed(name))
+		return l.Resolve(Trimmed(name))
 	}
 
 	return "", errors.New("locale must be a string")
@@ -94,7 +94,7 @@ func (f Field) created(raw jsontext.Value) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		text = trimmed(text)
+		text = Trimmed(text)
 		if text == "" {
 			return f.unset()
 		}

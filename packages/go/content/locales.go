@@ -25,7 +25,7 @@ func NewLocales(fallback string, others ...string) Locales {
 // nothing else reaches the database. A blank value is the default locale, and
 // the ends are stripped as a body's are, NUL included.
 func (l Locales) Resolve(raw string) (string, error) {
-	locale := trimmed(raw)
+	locale := Trimmed(raw)
 	if locale == "" {
 		return l[0], nil
 	}

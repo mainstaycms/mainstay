@@ -10,6 +10,8 @@ import (
 	"mainstay/content"
 
 	"mainstay/handlers/about"
+	"mainstay/handlers/drafts"
+	"mainstay/handlers/drafts/publications"
 	"mainstay/handlers/entries"
 	"mainstay/handlers/globals"
 	"mainstay/handlers/types"
@@ -45,6 +47,19 @@ func API(route *routing.Router, cfg *config.Config) {
 	// No body is read, so a malformed one cannot be answered ahead of the 404 and
 	// the 403.
 	route.Delete("/entries/{type}/{id}", entries.Destroy).Where("id", routing.Number).
+		Middleware(middleware.LeaveBodyUnread{})
+
+	route.Get("/drafts", drafts.Index)
+	route.Get("/drafts/{id}", drafts.Show).Where("id", routing.Number)
+
+	route.Post("/drafts", drafts.Store).
+		Middleware(middleware.LeaveBodyUnread{}).
+		Limits(web.Limits{Body: content.MaxBodyBytes, Uploads: content.MaxBodyBytes})
+
+	route.Post("/drafts/{id}/publish", publications.Store).Where("id", routing.Number).
+		Middleware(middleware.LeaveBodyUnread{})
+
+	route.Delete("/drafts/{id}", drafts.Destroy).Where("id", routing.Number).
 		Middleware(middleware.LeaveBodyUnread{})
 
 	// A path no route has is a 404 whatever the body: the router would parse a
