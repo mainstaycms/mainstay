@@ -450,7 +450,13 @@ class ContentStore
             $view = ! $global && $name === 'template';
             $field = $view ? null : $fields[$name];
             $source = $field?->localized ? $translations->get($locale) : $row;
-            $value = $view ? (blank($data[$name]) ? null : $data[$name]) : $this->kept($field, $values[$name] ?? null);
+            /* A required field left empty is held empty, for publish to
+               refuse: the 0 or false it serializes to would pass. */
+            $value = match (true) {
+                $view => blank($data[$name]) ? null : $data[$name],
+                $field->isRequired() && ! is_array($values[$name] ?? null) && blank($values[$name] ?? null) => null,
+                default => $this->kept($field, $values[$name] ?? null),
+            };
             $differs = $source === null || ($view ? $source->template : $this->normal($field, $source->{Str::snake($name)} ?? null)) !== $value;
 
             $changes[] = [$field?->localized ? $locale : null, $name, $value, $differs];

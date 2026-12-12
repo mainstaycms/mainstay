@@ -3,6 +3,7 @@
 namespace Mainstay\Api;
 
 use Illuminate\Database\RecordNotFoundException;
+use Illuminate\Validation\ValidationException;
 use Mainstay\Auth\Gate;
 use Mainstay\Content\Entry;
 use Mainstay\Content\GlobalSet;
@@ -148,9 +149,15 @@ final class Operations
         return $saved === null ? null : $this->payload->draft($saved);
     }
 
+    /* Whoever may publish a draft may not be one who may read it, so a refusal
+       names the fields at fault and nothing the draft holds. */
     public function publish(int $id): array
     {
-        return $this->payload->of($this->mainstay->drafts()->publish($id));
+        try {
+            return $this->payload->of($this->mainstay->drafts()->publish($id));
+        } catch (ValidationException $refused) {
+            throw ValidationException::withMessages(array_map(fn () => 'This field cannot be published as the draft holds it.', $refused->errors()));
+        }
     }
 
     public function discard(int $id): void

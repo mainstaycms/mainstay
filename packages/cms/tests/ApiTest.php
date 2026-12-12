@@ -564,6 +564,32 @@ class ApiTest extends DatabaseTestCase
         $this->postJson(self::API.'/drafts', ['type' => 'essay', 'entry' => $live->json('id'), 'data' => ['title' => 'Soon']], self::bearer($secret))->assertNoContent();
     }
 
+    /* Whoever may publish a draft may not be one who may read it. */
+    #[Test]
+    public function a_publish_refused_names_the_fields_and_nothing_the_draft_holds(): void
+    {
+        $secret = $this->token(['*']);
+        $this->essay(['slug' => 'held-path']);
+        $person = Mainstay::create(Person::class, ['title' => 'Grace', 'slug' => 'grace'], overrideAccess: true);
+
+        $draft = $this->postJson(self::API.'/drafts', ['type' => 'essay', 'data' => ['title' => 'Again', 'slug' => 'held-path', 'picks' => [['type' => 'person', 'id' => $person->id]]]], self::bearer($secret))->assertOk()->json('id');
+        Mainstay::delete(Person::class, $person->id, overrideAccess: true);
+
+        $refused = fn () => $this->postJson(self::API."/drafts/{$draft}/publish", [], self::bearer($secret))->assertUnprocessable();
+        $harmless = ['This field cannot be published as the draft holds it.'];
+
+        $trashed = $refused();
+        $this->assertSame(['picks.0' => $harmless], $trashed->json('errors'));
+        $this->assertStringNotContainsString("person {$person->id}", $trashed->getContent(), 'Not the trashed target\'s id.');
+
+        $this->postJson(self::API.'/drafts', ['draft' => $draft, 'type' => 'essay', 'data' => ['picks' => []]], self::bearer($secret))->assertOk();
+
+        $taken = $refused();
+        $this->assertSame(['slug' => $harmless], $taken->json('errors'));
+        $this->assertStringNotContainsString('held-path', $taken->getContent(), 'Not the path the draft holds.');
+        $this->assertSame(1, DB::table('essay')->count());
+    }
+
     #[Test]
     public function a_listing_takes_where_and_sort_from_the_query_string(): void
     {

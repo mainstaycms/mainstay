@@ -17,6 +17,7 @@ use Mainstay\Auth\Role;
 use Mainstay\Auth\User;
 use Mainstay\Content\Media;
 use Mainstay\Facades\Mainstay;
+use Mainstay\Tests\Fixtures\Blanks;
 use Mainstay\Tests\Fixtures\Drafted\About;
 use Mainstay\Tests\Fixtures\Drafted\Bulletin;
 use Mainstay\Tests\Fixtures\Drafted\Leaflet;
@@ -485,6 +486,28 @@ class DraftTest extends DatabaseTestCase
 
         $this->assertSame(['picks.0'], array_keys($this->refusal(fn () => Mainstay::drafts()->publish($draft->id, overrideAccess: true))), 'A target trashed since the draft named it.');
         $this->assertSame([1, 1], [DB::table('bulletin')->count(), DB::table('mainstay_drafts')->count()]);
+    }
+
+    /* The 0 an empty number serializes to would pass `required`. */
+    #[Test]
+    public function a_required_number_left_empty_is_refused_at_publish_and_never_published_as_0(): void
+    {
+        $this->declare(Blanks::class);
+        $this->artisan('mainstay:sync')->assertSuccessful();
+
+        $filled = ['title' => 'Blank', 'keptText' => 'Text', 'keptProse' => 'Prose', 'keptFlag' => false, 'keptChoice' => 'a', 'neverToday' => '2026-10-07'];
+        $draft = Mainstay::drafts()->save(Blanks::class, [...$filled, 'keptNumber' => null], overrideAccess: true);
+
+        $this->assertSame(['keptNumber'], array_keys($this->refusal(fn () => Mainstay::drafts()->publish($draft->id, overrideAccess: true))));
+
+        Mainstay::drafts()->save(Blanks::class, ['keptNumber' => ''], draft: $draft->id, overrideAccess: true);
+
+        $this->assertSame(['keptNumber'], array_keys($this->refusal(fn () => Mainstay::drafts()->publish($draft->id, overrideAccess: true))), 'An empty box as a form posts it.');
+        $this->assertSame(0, DB::table(Blanks::handle())->count());
+
+        Mainstay::drafts()->save(Blanks::class, ['keptNumber' => 0], draft: $draft->id, overrideAccess: true);
+
+        $this->assertSame(0, Mainstay::drafts()->publish($draft->id, overrideAccess: true)->keptNumber, 'A 0 given is published.');
     }
 
     #[Test]
