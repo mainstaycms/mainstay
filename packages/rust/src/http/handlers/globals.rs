@@ -68,7 +68,7 @@ pub async fn update(
         (false, true) => Adding::Nothing,
     };
     let change = submission.change_for(global_type, adding)?;
-    let record = global::write(readable, locale, &change).await?;
+    let (record, _) = global::write(readable, locale, &change).await?;
 
     let payload = embed::payload(global_type, record, locale, DEFAULT_DEPTH, |target| {
         caller.readable(target)

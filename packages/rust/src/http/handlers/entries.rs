@@ -192,7 +192,7 @@ async fn find_owner(content_type: &ContentType, id: EntryId) -> laravel::Result<
 /// The `{id}` of a path. Anything but plain digits is no route, so it is a `404` before the caller
 /// is looked at; digits too large for any entry are `None`, a missing entry like any other.
 #[derive(Debug, PartialEq, Eq)]
-pub struct EntryId(Option<i64>);
+pub struct EntryId(pub Option<i64>);
 
 impl<'de> Deserialize<'de> for EntryId {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {

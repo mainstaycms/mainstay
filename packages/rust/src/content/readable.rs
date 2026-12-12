@@ -20,6 +20,11 @@ impl<'a> Readable<'a> {
         }
     }
 
+    /// Whether the caller sees every field, the internal ones included.
+    pub fn shows_internal(self) -> bool {
+        self.shows_internal
+    }
+
     /// `title` and `content` first, then the declared fields the caller may see, the order of every payload.
     pub fn fields(self) -> impl Iterator<Item = Field> + use<'a> {
         self.content_type

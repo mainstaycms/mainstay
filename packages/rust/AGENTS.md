@@ -12,9 +12,9 @@ This is the Mainstay content API as a Laravel for Rust application. It has no fr
 - `src/http/handlers/` — Request handlers organized by resource.
 - `src/http/middleware/` — Global middleware.
 - `src/http/json_body.rs` — The bounded JSON body of a write. A handler that writes takes the raw body, so the caller is judged first.
-- `src/content/` — The content model: types (entry types, taxonomies and globals), fields, their tables, schema sync, listing and `where` rules, what a create or an update takes, the store, `global.rs` (the one record of a global), relations (`relation.rs` the shape of a reference, `targets.rs` what a write holds new ones to, `embed.rs` what a read follows), `terms.rs` (the rows behind a terms field), `document.rs` (the closed schema of a rich text document) and the seed.
+- `src/content/` — The content model: types (entry types, taxonomies and globals), fields, their tables, schema sync, listing and `where` rules, what a create or an update takes, the store, `global.rs` (the one record of a global), `draft/` (drafts: the row, `save.rs`, `view.rs`, `publish.rs`), `draft/` (drafts: the row, `save.rs`, `view.rs`, `publish.rs`), relations (`relation.rs` the shape of a reference, `targets.rs` what a write holds new ones to, `embed.rs` what a read follows), `terms.rs` (the rows behind a terms field), `document.rs` (the closed schema of a rich text document) and the seed.
 - `src/config/` — Application configuration structs.
-- `database/migrations/` — Migrations for fixed tables (roles, accounts, tokens); content tables come from `mainstay:sync`.
+- `database/migrations/` — Migrations for fixed tables (roles, accounts, tokens, drafts); content tables come from `mainstay:sync`.
 - `database/seeders/` — The seeder that loads the contract's seed file.
 - `tests/` — Feature and direct component tests (`#[laravel::test]`). `*_committed.rs` run writes over several connections at once on a database of their own (`tests/committed/`), one test to a file.
 
@@ -45,6 +45,7 @@ This is the Mainstay content API as a Laravel for Rust application. It has no fr
 - A terms field is a list relation (`FieldKind::relation`) with rows for storage: reading, target checks and embedding are the relation's, and `content/terms.rs` alone touches `<taxonomy>_entries`. Its rows are replaced inside the entry's write, with the row held. Trashing a term writes nothing.
 - A taxonomy is an entry type to every route; only `access/capability.rs` differs, where whatever is asked of a term is `manage`.
 - A rich text document is untrusted markup-to-be: `content/document.rs` lists everything a write may hold, and a new node, mark or attribute is added only as the contract adds it. It is stored as the serialization of the value that was checked, in a text column, and is never trimmed, filtered or sorted on.
+- Only the draft routes read `mainstay_drafts`: a held value must never reach another route, an error message or a caller who may not save the draft. A save, publish and discard open with a write to the draft's row (an upsert makes an entry's or global's one draft in the same statement). A publish then holds the entry or global before its first plain read, reads the draft with `lock_for_update` (which opens no MySQL snapshot), and writes through `store::create`, `store::update` and `global::write` inside its own transaction.
 - Values reach SQL as bound parameters only, through the `db` builder.
 
 ## Skills

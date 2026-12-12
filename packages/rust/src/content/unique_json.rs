@@ -17,19 +17,27 @@ pub fn parse(text: &str) -> serde_json::Result<Value> {
     serde_json::from_str::<Unique>(text).map(|unique| unique.0)
 }
 
+/// The arrays and objects a draft wraps a document in: its own, `locales` and one locale's.
+const DRAFT_WRAPPERS: usize = 3;
+
+/// A draft as stored, which holds documents of the depth taken.
+pub fn stored_draft<'a, T: Deserialize<'a>>(text: &'a str) -> serde_json::Result<T> {
+    deep(text, DEEPEST_DOCUMENT + DRAFT_WRAPPERS)
+}
+
 /// As [`parse`], for a document, which may nest [`DEEPEST_DOCUMENT`] deep.
 pub fn parse_document(text: &str) -> serde_json::Result<Value> {
-    deep::<Unique>(text).map(|unique| unique.0)
+    deep::<Unique>(text, DEEPEST_DOCUMENT).map(|unique| unique.0)
 }
 
 /// A document as stored: held to the same depth, and nothing else asked of it.
 pub fn stored_document(text: &str) -> serde_json::Result<Value> {
-    deep(text)
+    deep(text, DEEPEST_DOCUMENT)
 }
 
-fn deep<'a, T: Deserialize<'a>>(text: &'a str) -> serde_json::Result<T> {
+fn deep<'a, T: Deserialize<'a>>(text: &'a str, most: usize) -> serde_json::Result<T> {
     // Counted before parsing, as nothing else stops the parser from overflowing the stack.
-    if nests_deeper_than(text, DEEPEST_DOCUMENT) {
+    if nests_deeper_than(text, most) {
         return Err(serde_json::Error::custom("nests too deep"));
     }
 

@@ -1,9 +1,9 @@
 # Mainstay for Rust
 
-Slices 1, 2b, 3, 4, 5, 6, 7, 8, 9 and 10 of Mainstay as a native app on [Laravel for Rust](https://laravel.com/rust/docs): the
+Slices 1, 2b, 3, 4, 5, 6, 7, 8, 9, 10 and 11 of Mainstay as a native app on [Laravel for Rust](https://laravel.com/rust/docs): the
 content API of `contract/` (types, entries, listing with filtering, sort and pagination, content locales,
 API tokens and permissions, creating, updating, translating and trashing entries, reading and writing globals,
-relation fields read to a `depth`, taxonomies, their terms and terms fields, rich text), stored in
+relation fields read to a `depth`, taxonomies, their terms and terms fields, rich text, drafts and publishing), stored in
 PostgreSQL, MySQL or SQLite. The contract is in `../../contract`; this app passes its black-box
 suite.
 
@@ -197,6 +197,26 @@ counts. The rules are in `../../contract/content-model.md` ("Globals"). Of this 
 - `POST`, `PATCH` and `DELETE /globals/{type}` are a `405`; `/entries/{global}` and `/globals/{entry type}`
   are a `404`.
 
+## Drafts
+
+`POST /drafts` with `{"type":"sample","entry":7,"data":{...},"locale":"nl"}` saves changes that are not live
+yet, `GET /drafts/{id}` and `GET /drafts?type=&entry=` read them, `POST /drafts/{id}/publish` writes them
+live and `DELETE /drafts/{id}` discards them. Saving, reading and discarding take `edit` (a live entry's,
+`edit_published` too), publishing takes `publish`, and another account's entry or draft `edit_others`
+besides. No other route reads a draft. The rules are in `../../contract/content-model.md` ("Drafts"). Of
+this app:
+
+- A draft is one row of `mainstay_drafts`, which `laravel migrate` creates (run it after an upgrade; the
+  draft routes fail without it). Its values are one JSON text column, so they are kept to the digit, NUL
+  and depth that an update keeps. Unique on the type and entry: one draft for a live entry, one for a
+  global (entry 0), any number for entries not published yet.
+- A save, a publish and a discard of one draft take turns on its row; a publish then holds the entry's or
+  global's row, as any write does, and writes every locale and deletes the draft in one transaction.
+- A required field a draft holds empty is refused at publish; a required boolean publishes as `false`.
+- A save's body past 1 MiB is a `413` before anything but the token is judged, since the body names the
+  type.
+- A draft is not limited in size or number; only each save's body is bounded.
+
 ## Locales
 
 The content locales are `en`, the default, and `nl`; `MAINSTAY_LOCALES=en,nl` changes them, the
@@ -233,7 +253,7 @@ what it already did, and a half-made table may then need repair by hand.
 
 ```
 cp .env.example .env            # DATABASE_URL, APP_ENV=local
-laravel migrate                 # roles, accounts and tokens
+laravel migrate                 # roles, accounts, tokens and drafts
 laravel mainstay:sync           # content tables; or: cargo run -- mainstay:sync
 laravel db:seed                 # the contract's fixtures, for development only
 laravel serve --port 8080       # API under /api/mainstay
@@ -257,7 +277,7 @@ statement and wait for it up to the busy timeout, and are run again after that; 
 block writes, and a write that still waits past the timeout under very many writers is a `500` that wrote
 nothing.
 
-`db:seed` replaces every entry, role, account and token with those of `MAINSTAY_SEED_FILE` (default
+`db:seed` removes every draft and replaces every entry, role, account and token with those of `MAINSTAY_SEED_FILE` (default
 `../../contract/fixtures/seed.json`). That file's token secrets are public, so never seed a real
 site with it. The seeder refuses a file whose type list is not the one declared or that writes an entry in a locale
 that is not configured.

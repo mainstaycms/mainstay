@@ -4,6 +4,7 @@ use laravel::axum::http::request::Parts;
 
 use super::token::{self, Grant};
 use crate::content::content_type::ContentType;
+use crate::content::draft::DraftOf;
 use crate::content::owner::Owner;
 use crate::content::readable::Readable;
 use crate::content::refusal::Refusal;
@@ -56,6 +57,33 @@ impl Caller {
         }
 
         Ok(Readable::new(content_type, true))
+    }
+
+    /// The type as the one who saves, reads or discards this draft of it reads it, internal fields
+    /// and all, since that takes `edit`: a `401` for nobody and a `403` for a token that may not.
+    pub fn save_draft<'a>(&self, content_type: &'a ContentType, of: DraftOf) -> laravel::Result<Creator<'a>> {
+        let grant = self.signed_in()?;
+
+        if !grant.may_save_draft(content_type, of) {
+            return Err(Refusal::forbidden("this token may not edit this draft").into());
+        }
+
+        Ok(Creator {
+            readable: Readable::new(content_type, true),
+            account_id: grant.account_id,
+        })
+    }
+
+    /// The type as the one who publishes this draft reads it, which shows internal fields only to
+    /// one who may edit too: a `401` for nobody and a `403` for a token that may not publish.
+    pub fn publish_draft<'a>(&self, content_type: &'a ContentType, of: DraftOf) -> laravel::Result<Readable<'a>> {
+        let grant = self.signed_in()?;
+
+        if !grant.may_publish_draft(content_type, of) {
+            return Err(Refusal::forbidden("this token may not publish this draft").into());
+        }
+
+        Ok(Readable::new(content_type, grant.may_edit(content_type)))
     }
 
     /// The global as its writer reads it, internal fields and all, since writing takes the `edit`

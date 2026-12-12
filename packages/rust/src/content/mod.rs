@@ -4,6 +4,7 @@ pub mod change;
 pub mod column;
 pub mod content_type;
 mod document;
+pub mod draft;
 pub mod embed;
 pub mod field;
 pub mod filter;
@@ -24,7 +25,7 @@ mod targets;
 pub mod temporal;
 pub mod terms;
 mod unique_json;
-mod value;
+pub mod value;
 
 use content_type::ContentType;
 use refusal::Refusal;

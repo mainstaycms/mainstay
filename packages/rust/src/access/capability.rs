@@ -69,6 +69,25 @@ impl Account {
         GLOBAL_VERBS.iter().all(|verb| self.may(verb, limit, global))
     }
 
+    /// Saving, reading and discarding a draft take `edit`; a live entry's, `edit_published` too.
+    /// Another account's takes `edit_others`.
+    pub fn may_save_draft(
+        &self,
+        limit: &[String],
+        content_type: &ContentType,
+        is_of_live_entry: bool,
+        is_own: bool,
+    ) -> bool {
+        self.may(EDIT, limit, content_type)
+            && (!is_of_live_entry || self.may(EDIT_PUBLISHED, limit, content_type))
+            && (is_own || self.may(EDIT_OTHERS, limit, content_type))
+    }
+
+    /// Publishing takes `publish` and no `edit`, so it is a right of its own.
+    pub fn may_publish_draft(&self, limit: &[String], content_type: &ContentType, is_own: bool) -> bool {
+        self.may(PUBLISH, limit, content_type) && (is_own || self.may(EDIT_OTHERS, limit, content_type))
+    }
+
     fn may(&self, verb: &str, limit: &[String], content_type: &ContentType) -> bool {
         // A term takes `manage` for whatever is asked of an entry, so no entry capability writes
         // or shows one, and whose it is never matters.

@@ -6,6 +6,7 @@ use sha2::{Digest, Sha384};
 use super::capability::{self, Account, EVERYTHING};
 use super::{ROLES_TABLE, TOKENS_TABLE, USERS_TABLE};
 use crate::content::content_type::ContentType;
+use crate::content::draft::DraftOf;
 use crate::content::owner::Owner;
 
 const SECRET_PREFIX: &str = "mst_";
@@ -30,6 +31,26 @@ impl Grant {
 
     pub fn may_write_global(&self, global: &ContentType) -> bool {
         self.account.may_write_global(&self.limit, global)
+    }
+
+    /// Whether it may save, read and discard the draft.
+    pub fn may_save_draft(&self, content_type: &ContentType, of: DraftOf) -> bool {
+        let is_of_live_entry = matches!(of, DraftOf::Entry(_));
+
+        self.account
+            .may_save_draft(&self.limit, content_type, is_of_live_entry, self.owns(of))
+    }
+
+    pub fn may_publish_draft(&self, content_type: &ContentType, of: DraftOf) -> bool {
+        self.account.may_publish_draft(&self.limit, content_type, self.owns(of))
+    }
+
+    /// A global is nobody's, and a new entry's draft being started is its starter's.
+    fn owns(&self, of: DraftOf) -> bool {
+        match of {
+            DraftOf::Entry(owner) | DraftOf::NewEntry(Some(owner)) => owner.is_account(self.account_id),
+            DraftOf::NewEntry(None) | DraftOf::Global => true,
+        }
     }
 
     pub fn may_update(&self, content_type: &ContentType, owner: Owner) -> bool {

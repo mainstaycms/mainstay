@@ -1,7 +1,7 @@
 use laravel::http::middleware::{LimitBody, LimitUploads};
 use laravel::prelude::*;
 
-use crate::http::handlers::{about, entries, entry_types, globals};
+use crate::http::handlers::{about, draft_publications, drafts, entries, entry_types, globals};
 
 pub fn routes(route: &mut Router) {
     route.get("/", about::show);
@@ -29,6 +29,23 @@ pub fn routes(route: &mut Router) {
     // The handler bounds the body itself, once it knows the caller may write.
     route
         .put("/globals/{type}", globals::update)
+        .middleware(LimitBody::none())
+        .middleware(LimitUploads::none());
+
+    route.get("/drafts", drafts::index);
+    // As a create's: the handler bounds the body itself.
+    route
+        .post("/drafts", drafts::store)
+        .middleware(LimitBody::none())
+        .middleware(LimitUploads::none());
+    route.get("/drafts/{id}", drafts::show);
+    // Neither reads a body, so none is refused for its size.
+    route
+        .delete("/drafts/{id}", drafts::destroy)
+        .middleware(LimitBody::none())
+        .middleware(LimitUploads::none());
+    route
+        .post("/drafts/{id}/publish", draft_publications::store)
         .middleware(LimitBody::none())
         .middleware(LimitUploads::none());
 

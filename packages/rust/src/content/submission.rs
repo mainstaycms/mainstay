@@ -10,7 +10,7 @@ use serde_json::{Map, Value};
 
 use super::change::{Adding, Change};
 use super::content_type::ContentType;
-use super::field::Field;
+use super::field::{Field, FieldKind};
 use super::refusal::Refusal;
 use super::unique_json;
 use super::value::{reread, stored_value, trimmed};
@@ -25,7 +25,11 @@ pub struct Submission<'a> {
 
 impl<'a> Submission<'a> {
     pub fn parse(body: &'a [u8]) -> Result<Self, Refusal> {
-        let mut members = members_of(body)?;
+        Self::from_members(members_of(body)?)
+    }
+
+    /// As [`Submission::parse`], for a body whose members are already apart.
+    pub fn from_members(mut members: BTreeMap<String, &'a RawValue>) -> Result<Self, Refusal> {
         let data = members
             .remove("data")
             .and_then(|data| unique_json::members(data.get()).ok())
@@ -33,6 +37,36 @@ impl<'a> Submission<'a> {
         let locale = members.remove("locale").map_or(Ok(None), locale_of)?;
 
         Ok(Self { locale, data })
+    }
+
+    /// Values a draft holds, to be judged again as a write judges them.
+    pub fn holding(data: BTreeMap<String, &'a RawValue>) -> Self {
+        Self { locale: None, data }
+    }
+
+    /// What a draft's save gives, by field name: read and checked as an update reads it, except
+    /// that `required` is not asked, so a field left empty is null and never zero. A required
+    /// boolean has no empty state, and is `false`.
+    ///
+    /// # Errors
+    ///
+    /// As [`Submission::values_for`].
+    pub fn draft_values(&self, content_type: &ContentType) -> laravel::Result<Map<String, Value>> {
+        self.refuse_unknown_keys(content_type)?;
+
+        let given = content_type
+            .all_fields()
+            .filter(|field| self.data.contains_key(field.name))
+            .map(|field| match field.kind {
+                FieldKind::Boolean => field,
+                _ => field.optional(),
+            });
+        let mut values = Map::new();
+        let mut errors = InvalidInput::new();
+
+        self.read(given, &mut values, &mut errors);
+
+        finished(values, errors)
     }
 
     /// Every field of the type by name, as a create stores it.
@@ -62,6 +96,19 @@ impl<'a> Submission<'a> {
     pub fn change_for(&self, content_type: &ContentType, adding: Adding) -> laravel::Result<Change> {
         self.refuse_unknown_keys(content_type)?;
 
+        let mut errors = InvalidInput::new();
+        let change = self.read_change(content_type, adding, &mut errors);
+
+        if errors.is_empty() {
+            Ok(change)
+        } else {
+            Err(errors.into())
+        }
+    }
+
+    /// The change itself, its faults added to `errors`, so that several can be judged before any
+    /// is refused. Keys that are no field are not looked at.
+    pub fn read_change(&self, content_type: &ContentType, adding: Adding, errors: &mut InvalidInput) -> Change {
         let is_given = |field: &Field| self.data.contains_key(field.name);
         let is_added = |field: &Field| match adding {
             Adding::Nothing => false,
@@ -70,18 +117,16 @@ impl<'a> Submission<'a> {
         };
         let mut given = Map::new();
         let mut left_out = Map::new();
-        let mut errors = InvalidInput::new();
 
-        self.read(content_type.all_fields().filter(is_given), &mut given, &mut errors);
+        self.read(content_type.all_fields().filter(is_given), &mut given, errors);
         self.read(
             content_type
                 .all_fields()
                 .filter(|field| is_added(field) && !is_given(field)),
             &mut left_out,
-            &mut errors,
+            errors,
         );
 
-        let given = finished(given, errors)?;
         let stored_among = |is_localized: bool| -> Map<String, Value> {
             content_type
                 .all_fields()
@@ -96,11 +141,11 @@ impl<'a> Submission<'a> {
         let new_translation = (adding != Adding::Nothing).then(|| stored_among(true));
         let new_record = (adding == Adding::Record).then(|| stored_among(false));
 
-        Ok(Change {
+        Change {
             given,
             new_translation,
             new_record,
-        })
+        }
     }
 
     fn refuse_unknown_keys(&self, content_type: &ContentType) -> Result<(), Refusal> {
@@ -146,7 +191,7 @@ impl Submission<'_> {
 }
 
 /// The members of the body's object, each as written.
-fn members_of(body: &[u8]) -> Result<BTreeMap<String, &RawValue>, Refusal> {
+pub fn members_of(body: &[u8]) -> Result<BTreeMap<String, &RawValue>, Refusal> {
     let not_json = || Refusal::unprocessable("the body is not valid JSON");
     let text = std::str::from_utf8(body).map_err(|_| not_json())?;
     // Checks the syntax only, so a number no double holds is left for its field to refuse.

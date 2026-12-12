@@ -8,16 +8,19 @@ use crate::access::{ROLES_TABLE, TOKENS_TABLE, USERS_TABLE, token};
 use crate::config::content::Content;
 use crate::content;
 use crate::content::content_type::ContentType;
+use crate::content::draft::DRAFTS_TABLE;
 use crate::content::seed::{SeedEntry, SeedFile};
 use crate::content::{store, terms};
 
-/// Replace every entry, role, account and token with those of the contract's seed file, so a rerun leaves the same state. The tables
+/// Replace every entry, draft, role, account and token with those of the contract's seed file, so a rerun leaves the same state. The tables
 /// are `mainstay:sync`'s to create.
 #[seeder(default, without_events)]
 pub async fn database() -> laravel::Result<()> {
     let seed = read_seed_file().await?;
 
     // `db:seed` runs this in a transaction of its own, so a failure leaves the entries as they were...
+    db::table(DRAFTS_TABLE).delete().await?;
+
     // All the terms rows first: any type's entries below may write to any taxonomy's.
     for taxonomy in content::types()
         .iter()

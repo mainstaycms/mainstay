@@ -26,13 +26,13 @@ pub async fn written_locales(global: &ContentType) -> laravel::Result<Vec<String
     db::table(global.locales_table()).pluck("locale").await
 }
 
-/// Writes the fields the change gives, and no others, and answers the global as stored in the locale.
-/// A locale it lacks, or the global itself, is written from the change. Nothing is written where the
+/// Writes the fields the change gives, and no others, and answers the global as stored in the locale,
+/// with whether this write is the one that made the record. A locale it lacks, or the global itself, is written from the change. Nothing is written where the
 /// change cannot add what is missing.
 ///
 /// Writers take turns on the record: the first statement is a write to its row, as for an entry. A
 /// first write inserts the row only where no other has, so racing first writes make one record.
-pub async fn write(readable: Readable<'_>, locale: &str, change: &Change) -> laravel::Result<Entry> {
+pub async fn write(readable: Readable<'_>, locale: &str, change: &Change) -> laravel::Result<(Entry, bool)> {
     let global = readable.content_type;
 
     db::default_connection()?
@@ -44,23 +44,29 @@ pub async fn write(readable: Readable<'_>, locale: &str, change: &Change) -> lar
             write_shared(global, change).await?;
             store::write_translation(global, id, locale, change).await?;
 
-            find(readable, locale)
+            let entry = find(readable, locale)
                 .await?
-                .ok_or_else(|| store::not_found(global, locale))
+                .ok_or_else(|| store::not_found(global, locale))?;
+
+            Ok((entry, is_new))
         })
         .await
+}
+
+/// Stamps the record, which holds its row to the end of the transaction. `false` where the global
+/// was never written.
+pub(super) async fn hold(global: &ContentType) -> laravel::Result<bool> {
+    let touched = record(global)
+        .update(Values::new().set("updated_at", store::now()?))
+        .await?;
+
+    Ok(touched > 0)
 }
 
 /// Stamps the record, which holds its row, inserting it first where there is none. Says whether
 /// this write is the one that made it.
 async fn hold_record(global: &ContentType, change: &Change) -> laravel::Result<bool> {
-    let stamp = async || {
-        record(global)
-            .update(Values::new().set("updated_at", store::now()?))
-            .await
-    };
-
-    if stamp().await? > 0 {
+    if hold(global).await? {
         return Ok(false);
     }
 
@@ -80,7 +86,7 @@ async fn hold_record(global: &ContentType, change: &Change) -> laravel::Result<b
         .insert_or_ignore(store::with_fields(first, global, false, new_record)?)
         .await?;
 
-    if stamp().await? == 0 {
+    if !hold(global).await? {
         return Err(laravel::Error::msg("the global just written can't be found"));
     }
 

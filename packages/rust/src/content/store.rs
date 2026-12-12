@@ -156,9 +156,8 @@ pub async fn update(readable: Readable<'_>, locale: &str, id: i64, change: &Chan
     db::default_connection()?
         .transaction_with_attempts(WRITE_ATTEMPTS, async |_| {
             let main = || db::table(content_type.main_table()).filter(is_live(id));
-            let touched = main().update(Values::new().set("updated_at", now()?)).await?;
 
-            if touched == 0 {
+            if !hold(content_type, id).await? {
                 return Err(not_found(content_type, locale));
             }
 
@@ -182,6 +181,17 @@ pub async fn update(readable: Readable<'_>, locale: &str, id: i64, change: &Chan
                 .ok_or_else(|| not_found(content_type, locale))
         })
         .await
+}
+
+/// Stamps the entry's row, which holds it to the end of the transaction. `false` where there is no
+/// live entry to hold.
+pub(super) async fn hold(content_type: &ContentType, id: i64) -> laravel::Result<bool> {
+    let touched = db::table(content_type.main_table())
+        .filter(is_live(id))
+        .update(Values::new().set("updated_at", now()?))
+        .await?;
+
+    Ok(touched > 0)
 }
 
 /// Refuses a reference the change adds to a target that is not there, and answers what the fields
@@ -325,6 +335,14 @@ pub async fn is_written_in(content_type: &ContentType, id: i64, locale: &str) ->
         .filter(col("parent_id").eq(id))
         .filter(col("locale").eq(locale))
         .exists()
+        .await
+}
+
+/// The locales the entry is written in.
+pub async fn written_locales(content_type: &ContentType, id: i64) -> laravel::Result<Vec<String>> {
+    db::table(content_type.locales_table())
+        .filter(col("parent_id").eq(id))
+        .pluck("locale")
         .await
 }
 

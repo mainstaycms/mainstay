@@ -32,6 +32,11 @@ impl RawBody {
         Ok(self.bytes)
     }
 
+    /// The bytes of a body sent as JSON, `None` of one sent as anything else.
+    pub fn json(self) -> Option<Vec<u8>> {
+        self.is_json.then_some(self.bytes)
+    }
+
     /// Whether the body is JSON that names a locale to write in; one sent as anything else names none.
     pub fn names_locale(&self) -> bool {
         self.is_json && Submission::names_locale(&self.bytes)
