@@ -1,4 +1,4 @@
-# Content model, slices 1, 2b, 3, 4, 5, 6, 7, 8, 9, 10 and 11
+# Content model, slices 1, 2b, 3, 4, 5, 6, 7, 8, 9, 10, 11 and 12
 
 The language-neutral model of what every Mainstay app serves: entries with
 scalar fields only (slice 1), in more than one content locale (slice 2b, "Locales"), to nobody or to
@@ -7,11 +7,13 @@ an API token (slice 3, "Access"), filtered by `where` (slice 4, "Where"), create
 globals, read and written (slice 7, "Globals"), and relation fields between entries, read to a
 `depth` (slice 8, "Relations"), taxonomies, their terms and the terms fields that hold them
 (slice 9, "Taxonomies"), rich text fields and every entry's implicit `content` (slice 10, "Rich
-text"), and drafts, saved, read, published and discarded (slice 11, "Drafts"). Read
-off the PHP package (`packages/cms/src`); citations are `file:line` there.
+text"), drafts, saved, read, published and discarded (slice 11, "Drafts"), and paths: the route a type
+declares, the path each entry answers to in each locale and `GET /path` (slice 12, "Paths"). Read off the
+PHP package (`packages/cms/src`) and, for paths, its site plugin (`packages/site/src`, cited `site/`);
+citations are `file:line` there.
 Out of scope and so unspecified: restoring and deleting for good, revisions, login, admin screens,
-media, blocks, paths, `/schema`, `/path`,
-MCP. An app may ignore a query parameter it does not know; the suite sends none.
+media, blocks, `/schema`, MCP, and what "Paths" names admin-only or Blade rendering (the front page, public
+pages, redirects). An app may ignore a query parameter it does not know; the suite sends none.
 
 ## Routes
 
@@ -26,6 +28,7 @@ body. Requests send `Accept: application/json`.
 | `GET /types/{type}` | one description, not wrapped (`Operations.php:49-55`) |
 | `GET /entries/{type}` | `{"data":[payload, ...],"meta":{...}}` |
 | `GET /entries/{type}/{id}` | one payload, not wrapped |
+| `GET /path?uri=&locale=&depth=` | the payload of the entry at a path, not wrapped; see "Paths" |
 | `POST /entries/{type}` | `201`, the payload of the entry created, not wrapped; see "Create" |
 | `PATCH /entries/{type}/{id}` | `200`, the payload of the entry updated, not wrapped; see "Update" |
 | `DELETE /entries/{type}/{id}` | `204` and no body, the one answer that is not JSON; see "Delete" |
@@ -53,6 +56,8 @@ A type is declared by
   (`Capabilities.php:172-188`: `article` is `articles`, `blog_post` is `blog_posts`); declared outright
   here for the same reason.
 - `public`: whether nobody may read it, see "Access" (PHP's `#[PublicRead]` on the class).
+- `route` (optional): the pattern its entries' paths are built from, one for every locale or one per
+  locale, see "Paths", "Declaring a route" (PHP's `#[Route]` on the class).
 - `fields`: a list of `{name, type, required}` (plus `options` for `select`, and `localized: true`
   for a field that differs between locales, `Field.php:88`). Any field type may be localized, and any
   declared field may be `internal: true` (PHP's `#[Internal]`, `Field.php:99`, `123-132`), see "Access".
@@ -136,7 +141,8 @@ optional field reads as `null` (`Field.php:404-407`; PHP's `trim`, so ASCII whit
  "input":{"type":"object","title":"BlogPost","properties":{...},"required":[...],"additionalProperties":false}}
 ```
 
-`routed` is false and `public` is the type's, the same for every caller (`Operations.php:166-182`). `input` is the JSON
+`routed` is whether the type declares a route ("Paths") and `public` whether it is public, the same for
+every caller (`Operations.php:166-182`). `input` is the JSON
 Schema of the payload's fields (`Mainstay.php:493-514`): `properties` has `title`, `content` (an entry
 type's, "Rich text") and every declared field the caller may see (an internal one is in neither `properties` nor `required` for
 anyone else), with the fragment above; an optional field's `type` becomes `[type, "null"]` and
@@ -156,7 +162,9 @@ Keys, in this order, then the fields in declaration order with `title` and `cont
 - `id`: integer, unique within a type, not across types.
 - `type`: the handle.
 - `locale`: the locale read, `en` or `nl`, see "Locales" (`Payload.php:30`).
-- `uri`: `null`, since no slice-1 type is routed (`Payload.php:31`, `ContentStore.php:1106`).
+- `uri`: the entry's path in the locale read, a string beginning `/`, where its type declares a route;
+  `null` where it does not, as for every type the seed holds entries of ("Paths", "Reading uri";
+  `Payload.php:31`, `ContentStore.php:1574-1585`).
 - `createdAt`, `updatedAt`: moments, never null for a stored entry (`Payload.php:34-38`).
 - Every field is present, null where optional and unset; none is ever left out, except an internal
   field from a caller who may not see it, whose key is absent (`ContentStore.php:2520`).
@@ -169,8 +177,9 @@ suite compares payloads whole.
 ## Locales
 
 The content locales are `en`, the default, and `nl` (`mainstay.locales`, `config/mainstay.php:63`,
-`Mainstay.php:701`; the first is the default). `?locale=` picks the one both `/entries` routes read
-(`ApiController.php:52`, `59`).
+`Mainstay.php:701`; the first is the default). `?locale=` picks the one both `/entries` routes and
+`GET /path` read (`ApiController.php:52`, `59`, `71`). Where each is served, which only a path's checks
+see, is under "Paths", "Where each locale is served".
 
 - Absent or empty is `en`. PHP's own default is the application's locale, `App::getLocale()`
   (`ContentStore.php:1610-1623`), which the reference app sets to `en`; no request header changes it,
@@ -516,6 +525,7 @@ and media); a site adds its own. A taxonomy's internal fields are seen through `
 - A handle no type has is 404 to nobody too, so nobody can tell a private type from none. That is
   PHP's behaviour, kept.
 - `sort` is never judged before the 401, so it says nothing about a private type's fields.
+- `GET /path` answers nobody no 401: a private type's entry is the 404 of nothing there ("Paths", "GET /path").
 - Where nobody sends a private type a bad `page`, `perPage` or `locale`, 401 or 422 is unspecified
   (PHP: 422).
 
@@ -662,6 +672,9 @@ A value of another JSON type is a 422 whatever it holds: a number or `true` on `
 anywhere. A string that still holds NUL once stripped (`"a\u0000b"`) is a 422. `min` and `max`
 compare the value as the double it is stored as.
 
+A routed type holds the fields its patterns name to more, and its path to rules of its own: "Paths",
+"What a path may not be".
+
 **Errors.** A value fault is a 422 `{"message": "...", "errors": {...}}`. `errors` has exactly the
 fields at fault as keys, every one of them and no other, each a non-empty list of non-empty strings
 (`ApiController.php:136-137`). The wording is not part of the contract; the suite compares keys only.
@@ -675,6 +688,7 @@ same `locale` answers a reader who sees its internal fields:
 - `createdAt` and `updatedAt`: the same moment, the time of the write by the server's clock, to the
   second.
 - `locale`: the locale written. Every field is present, holding what was stored under "The data".
+- `uri`: for a routed type, the path built in the locale written ("Paths").
 
 The entry exists in that locale only. In every other locale it is a 404 and is not listed, until an
 update adds a translation ("Update").
@@ -691,6 +705,7 @@ only once the entry is stored.
    not JSON, an unknown key or a bad value from such a caller is still a 401 or a 403.
 4. A body past 1 MiB: 413, from the Rust and Go apps, whatever it holds and whatever it is sent as.
 5. The content type, the body, `locale`, the keys, then every value: 422.
+6. For a routed type, the path: 422 ("Paths", "What a path may not be").
 
 Where `locale` is bad and the caller is refused at 3, 401/403 or 422 is unspecified (PHP: 422, as it
 reads the locale before it authorizes). Among the 422s of 5, which is reported first is unspecified,
@@ -715,7 +730,7 @@ and "Who may delete".
 ### Left to later slices
 
 Media and blocks (in `content` too, "Rich text",
-"Blocks in a document"); paths, `template` and a routed type's `uri`; giving an entry to another
+"Blocks in a document"); `template`; giving an entry to another
 owner; PHP's `published_by` and revisions. None of them is specified for a create either.
 
 ## Update
@@ -787,6 +802,8 @@ sees its internal fields:
   added included.
 - Every field: the shared ones as now stored, the same in every locale; the localized ones of the
   locale written. Another locale's localized fields are untouched.
+- `uri`: for a routed type, the path of the locale written, every locale's having been built again
+  ("Paths", "Building a path").
 
 **Nothing is half-written.** An update refused with any status changes nothing: no field, no
 translation added, no stamp, in no locale. An app answers 200 only once the change is stored.
@@ -833,6 +850,7 @@ private type nobody gets 401, the entry there or not. An `{id}` of another shape
 5. Nobody: 401. A token without the capabilities: 403. Before any further look at the body.
 6. A body past 1 MiB: 413, from the Rust and Go apps.
 7. The content type, the body, `locale`, the keys, then every value: 422.
+8. For a routed type, every locale's path: 422 ("Paths", "What a path may not be").
 
 Where `locale` is bad (not a string, or a string that is no content locale) and the request also fails
 at 3, 4 or 5, which is answered is unspecified (PHP: 422, as it reads the locale first), except that
@@ -869,7 +887,8 @@ What every app guarantees, as PHP does (`ContentStore.php:243-278`, `1252-1274`,
   every locale; no listing holds it, `total` and `lastPage` do not count it and no `where` finds it; a
   second `DELETE` is a 404, and so is a `PATCH`, which adds no translation either. Its id is never given
   to another entry of the type. Restoring it and deleting it for good belong to a later slice; nothing in
-  this API shows a trashed entry. (PHP keeps the row and sets `deleted_at` and `updated_at`.) Its draft,
+  this API shows a trashed entry. (PHP keeps the row and sets `deleted_at` and `updated_at`.) Its paths
+  are given back at once, in every locale ("Paths", "Building a path"). Its draft,
   if it has one, stays stored and every draft route answers 404 for it ("Drafts", "Reading"). What
   points at it is left as it is ("Relations", "Trashing a target"; for a term, "Taxonomies", "Trashing a
   term").
@@ -924,6 +943,7 @@ As a type ("Declaring a type"), with `shape: "global"` and these differences (PH
   `template` too. (PHP lets a global name a field `title`, `template` or `missing`; see "PHP behaviour
   not copied".)
 - Handles share one namespace with entry types: no global and entry type have the same handle.
+- No `route`: a global has no path, no `uri` and `"routed":false` ("Paths", "Declaring a route").
 - No terms field: only an entry type holds terms ("Taxonomies", "Declaring a terms field";
   `Mainstay.php:964-966`). A global points at terms, if it must, with a relation to the taxonomy, which
   is an entry type to a relation. So a global's `PUT` writes no terms.
@@ -1423,7 +1443,8 @@ A terms field reads exactly as a list relation to one type ("Relations", "Readin
 - The same in every locale: the list is the entry's, not the translation's.
 
 A term's own payload is an entry payload ("The entry payload"), `type` the taxonomy's handle and
-`uri` null. Nothing in it lists the entries holding it; `where` does that.
+`uri` null, as no fixture taxonomy declares a route (one that does gives its terms paths, "Paths").
+Nothing in it lists the entries holding it; `where` does that.
 
 ### Where on terms
 
@@ -1494,7 +1515,7 @@ once every type is loaded).
 ### Left to later slices
 
 Restoring a term and deleting it for good (PHP then deletes its rows in every entry's list,
-`ContentStore.php:873-881`), a term's page and `uri`, creating terms by name, terms in
+`ContentStore.php:873-881`), a term's rendered page, creating terms by name, terms in
 revisions, and hierarchies, which PHP does not have.
 
 ## Rich text
@@ -1857,7 +1878,8 @@ entry's id), `draft` (a draft's own id) and `locale`.
   faults); every value of the field's JSON type and within its constraints (`max`, `min`, the 32-bit
   range, dates and moments in two forms, options in exact case, no NUL); relation targets and terms there
   unless the live field already holds them ("Relations", "Writing a relation"; "Taxonomies", "Writing a
-  terms field"); documents within the closed schema ("Rich text"). A fault is the create's 422 with
+  terms field"); documents within the closed schema ("Rich text"); a routed type's placeholder values path
+  segments, the path itself not until publish ("Paths", "Paths and drafts"). A fault is the create's 422 with
   `errors` keyed by exactly the fields at fault, and nothing is saved.
 - **What is not checked: required.** A draft may be incomplete: any field may be left out, `null` or
   blank, a required one too, and a new entry's draft needs no field at all. `required` is checked at
@@ -1886,8 +1908,9 @@ entry's id), `draft` (a draft's own id) and `locale`.
   `createdAt` and `updatedAt` the live ones (a save changes no stamp of the entry), each field the draft
   holds in that locale replaced by the draft's value. A relation or terms field the draft holds is read at
   depth 1, as "Relations", "Reading: depth" says, for this reader.
-- **A locale the draft adds** to a live entry or global: the shared fields as above; of the localized
-  ones, only those the draft holds in that locale. The others are **absent**, not null, `title` and
+- **A locale the draft adds** to a live entry or global: the shared fields as above, `uri` `null` (an
+  entry has no path in a locale it is not written in); of the localized ones, only those the draft holds in
+  that locale. The others are **absent**, not null, `title` and
   `content` included: nothing is stored for them yet.
 - **An entry not published yet**, or a global never written: no `id`; `uri` (an entry's) `null`;
   `createdAt` and `updatedAt` `null`; `type` and `locale`; and **only the fields the draft holds**, shared
@@ -1931,7 +1954,8 @@ A 404:
   422 with `errors`. A required **boolean** the draft holds `null` or blank is published `false`, as "Create",
   "Each field" and "Update" turn `null` into `false`; it is never the reason for a refusal. A
   relation reference or term the live field already holds is not checked again; any other must be there
-  at publish, so one trashed since the save is a 422 naming the field.
+  at publish, so one trashed since the save is a 422 naming the field. A routed type's paths are built and
+  judged as the write's ("Paths", "Paths and drafts").
 - **The answer** is `200` (a created entry too), the payload as the write's answer: the entry or global as
   `GET` reads it in the **first locale written** (the first the draft holds, in content locale order; for
   shared fields only, the first the entry is written in), at depth 1, with internal fields only where the
@@ -2073,6 +2097,220 @@ adds:
 With the earlier `writer`, `writer_edit_only`, `admin_samples` (no `*_others`) and `admin` they cover
 every row of "Who may".
 
+## Paths
+
+A type may declare a **route**: a pattern its entries' paths are built from, one per content locale. An
+entry of a routed type answers to one path in each locale it is written in, `uri` in its payload, and
+`GET /path` finds it there. Read off PHP's site plugin (`packages/site/src`, cited `site/` below:
+`Route.php`, `Patterns.php`, `UriPaths.php`, `Addresses.php`) and what the CMS asks of it
+(`Database/Paths.php`, `ContentStore.php`). In the Rust and Go apps paths are a plain module of the app,
+not a plugin (the owner's decision); there is no seam for a plugin to give entries paths another way.
+
+```
+GET /api/mainstay/path?uri=/news/hello&locale=en
+```
+
+**Not in this contract.** Admin-only in PHP: choosing the site's **front page**, the entry served at `/`
+(its `uri` then reads `/` in every locale, its pattern's path is free for another entry, and trashing it is
+a 422 naming `front`, `site/UriPaths.php:244-301`); **restoring** from the trash, the one place PHP adds
+`-2`, `-3` to a slug whose path was taken meanwhile (`site/UriPaths.php:120-196`, `ContentStore.php:821-863`);
+the form's slug field (`site/Patterns.php:132-143`) and the site's dashboard widget. Blade rendering only:
+the public page at a path, rendered in the entry's view by the plugin's catch-all route, with its `301` from a
+path ending in `/` to the path without (`site/RenderController.php`), an entry's full link with its locale's
+prefix or host (`Entry::url()`, `site/Addresses.php:54-65`), and `template`. The API serves no redirect and
+renders no page. PHP without the site plugin gives entries no paths at all (`Database/NoPaths.php`): every
+`uri` is null, `routed` is false and `GET /path` finds nothing.
+
+### Declaring a route
+
+A type declares `route` ("Declaring a type"): one pattern for every content locale, or an object holding one
+pattern per content locale, keyed by exactly the content locales (`site/Route.php`, `site/Patterns.php:41-101`,
+PHP's `#[Route('/blog/{slug}')]` or `#[Route(['en' => '/blog/{slug}', 'nl' => '/nieuws/{slug}'])]`). A type
+with none has no paths. A pattern is `/`, or one or more segments, each after its `/`, with no trailing `/`;
+a segment is a lowercase slug, `[a-z0-9]+(?:-[a-z0-9]+)*`, or one placeholder `{field}` naming a field of the
+type (`site/Patterns.php:147-174`). A placeholder's field is:
+
+- `text`, `textarea` or `select` (a path is built from strings), `title` included;
+- required (there is always something to build the path from);
+- not internal (a path is published);
+- for a `select`, one whose every option is a lowercase slug.
+
+Refused too, as the declaration is: a pattern map naming a locale that is no content locale or leaving one
+out, and a pattern every path of which a locale would put where something else answers it ("What a path may
+not be": `/nl/{slug}` in `en`, `/admin/{slug}` in PHP). PHP refuses these when the type is first used; the Rust
+and Go apps at start and in `mainstay:sync`. A global declares no route. A taxonomy is an entry type and
+may declare one, its terms then having paths as entries do; the fixture's taxonomies declare none.
+
+A pattern does not hold its locale's prefix ("Where each locale is served"). Two types may declare the same
+pattern: their paths are one namespace per locale, so an entry of one may take a path an entry of the other
+wants.
+
+### Where each locale is served
+
+Each content locale is served under a base: `en`, the default, at the root and `nl` under `/nl` (PHP's
+`mainstay.locales`, `['en' => '/', 'nl' => '/nl']` in the reference app; `site/Addresses.php:29-45`, where a
+locale may also have a host, which the fixture's have not). A request's locale is that of the longest prefix
+it lies under, whole segments compared: `/nl/x` is Dutch, `/nlx` and `/x` English. A path, `uri`, is the
+path **within** its locale, prefix taken off: the Dutch page at `/nl/news/pagina/hello` has `uri`
+`/news/pagina/hello`. Nothing in the API shows a prefix.
+
+### Building a path
+
+An entry's path in a locale is its locale's pattern with each placeholder replaced by the field's value: a
+shared field's value, or a localized field's in that locale (`site/Patterns.php:122-129`). A pattern without
+placeholders builds the same path for every entry, so a type with one holds at most one entry per locale.
+Paths are built by every write that puts an entry live, for **every** locale it is written in, not only the
+one written (`site/UriPaths.php:84-118`):
+
+- a create builds the path of the locale it writes;
+- an update builds every locale's again, so a shared field in a pattern moves the paths of all, and a
+  localized one moves only its own locale's; a translation added gets its locale's path; an update that
+  changes no placeholder leaves every path as it was;
+- a publish builds them as the create or updates it amounts to ("Drafts", "Publishing");
+- a trash gives every path of the entry back **at once**: `GET /path` finds nothing there, and another entry
+  may take it in the next request (`site/UriPaths.php:199-202`, `ContentStore.php:296-312`).
+
+A path left behind is free at once: the path an update moves an entry off can be taken by the next write.
+What a write refuses changes no path ("Nothing is half-written").
+
+A publish judges and takes only the paths its values end at. The path a locale would have between two of
+its per-locale writes, a shared field written and a localized one not yet, is nobody's: another entry
+holding it refuses nothing ("PHP behaviour not copied", 114).
+
+### Entries without a path
+
+An entry of a routed type can lack its path in a locale it is written in: it was there before its type
+declared the route, and its path there cannot be built (a stored value that is no path segment, or a path
+that is taken, too long or answered by something else). It reads `uri` `null` there, and `GET /path` finds
+it at none.
+
+- `mainstay:sync` builds every path such entries lack and can have, the lowest id first where two want one,
+  warns about the rest, and succeeds.
+- A later write (an update or a publish) builds them as any write does, and where a locale's path still
+  cannot be had, is refused (the 422 of "What a path may not be") only if it **adds that locale**, or
+  **names a field that locale's path is built from** (a shared one, or a localized one written in that
+  locale). Otherwise it succeeds and leaves the path unbuilt. Holding every write to every locale's path
+  would leave two locales that both lack one impossible to put right one at a time.
+- A locale that has a path is held to having one: rules 1 to 4 refuse whatever write would break it.
+
+PHP builds no path outside a write ("PHP behaviour not copied", 115).
+
+### What a path may not be
+
+A write is refused with the create's 422, `errors` keyed as below, and writes nothing, where:
+
+1. **A placeholder's value is no path segment.** Every value a write gives a placeholder field must be a
+   lowercase slug, `[a-z0-9]+(?:-[a-z0-9]+)*` on the whole string once stripped (strings are stripped as
+   always, "Create", "Strings"): `Hello`, `hello world`, `a--b`, `-a`, `a-`, `a_b`, `a.b`, `a/b` and `é` are
+   refused; `" hello "` is `hello`; `2026-a-1` is taken (`site/UriPaths.php:40-50`, `site/Route.php:24-27`).
+   Judged with the field's other rules, keyed by **that field** alone, and at a draft's save too.
+2. **Another entry holds the path in that locale**, of this type or any other: the path is never suffixed or
+   moved, the write is refused (`site/UriPaths.php:96-117`, the unique index on site, locale and path).
+3. **The path is longer than 255 characters** (`site/UriPaths.php:325-329`).
+4. **Something else answers the path in its locale** (`site/UriPaths.php:331-337`, `site/Addresses.php:79-96`):
+   another locale, whose prefix the full path runs into (`en` `/nl/x`: a request for `/nl/x` reaches Dutch);
+   or the app itself. Every app refuses every path under the API's prefix, whether a route takes it or not:
+   with the API under `/api/mainstay` and English at the root, `en` `/api/mainstay` and `/api/mainstay/x`
+   are refused, while `nl` `/api/pagina/mainstay`, served at `/nl/api/pagina/mainstay`, is not. Beyond that
+   an app refuses what its own router answers `GET` at, and **which other routes an app has is its own**:
+   PHP, every route it names `mainstay.*`, among them its admin under `/admin` (a host's own routes do not
+   count); the Rust app, its health check `/up`; the Go app, `/up` and every path under `/storage`, where
+   its framework serves its disks. So `en` `/storage/x` is a path in PHP and Rust and refused by Go. The
+   suite tests no path only one app refuses.
+
+2 to 4 are judged for every locale the write builds a path in, so an update of the default locale is refused
+for a path its shared field would build in another locale. They are keyed by **every field the type's patterns
+name**, in any locale, whichever is at fault (`site/Patterns.php:106-118`): `section` and `slug` for the fixture's
+`page`, and **`uri`** for a pattern without placeholders, the one key there that names no field.
+
+**Order.** 2 to 4 are judged only once the write has no other fault: a value fault elsewhere in the body is
+reported instead (`ContentStore.php:2431-2481`, the paths built in the write's transaction after validation).
+Which of 2 to 4 is reported where several hold is unspecified. A refusal's message may name the path to a
+caller who may read the type (PHP does, `The path /news/hello is already taken in en.`); a draft's publish names
+nothing the draft holds, its path included ("Drafts", "Publishing").
+
+### Reading uri
+
+`uri` in an entry's payload ("The entry payload") is its path in the locale read: the same in a create's,
+an update's and a publish's answer, a read by id, a listing, an embedded entry ("Relations", "Reading: depth")
+and `GET /path` (`ContentStore.php:1574-1585`, one lookup for a page of rows). It is `null` for an entry of a
+type with no route, and for an entry of a routed type in a locale where it has no path ("Entries without a
+path"); every entry written through this API since its type declared the route has one in every locale it
+is written in. A global's payload has no `uri` key. In a draft's `entry`, `uri` is the **live** path in the locale read, whatever the
+draft's values would build, and `null` for an entry not published yet and for a locale the draft adds
+(`ContentStore.php:1117-1125`): a draft claims no path until it is published ("Paths and drafts").
+
+`uri` is no field: it is no key of `where` or `sort` (422, as before, `ContentStore.php:1926-1951`) and no key a
+write takes (422, unknown key, "Create", "The data"). A routed type's description says `"routed":true`; its
+`input` is unchanged and does not express rule 1.
+
+### GET /path
+
+`GET /path?uri=&locale=&depth=` answers the entry at a path in a locale: `200` and its payload, exactly as
+`GET /entries/{type}/{id}` with the same `locale` and `depth` answers the same caller (`routes/api.php:23`,
+`ApiController.php:69-72`, `Operations.php:96-101`, `ContentStore.php:190-210`).
+
+- `uri` is the path within the locale, as `uri` reads; percent-encoded in the query (`%2F` is `/`) and stripped
+  at both ends as every query value. It matches **exactly**: `/news/hello/`, `news/hello`, `/News/hello`,
+  `/news//hello`, `/news/hello?x=1` and the Dutch `/nl/news/pagina/hello` (prefix included) find nothing.
+  Absent, empty or blank, a list (`uri[]=`), a value that is not valid UTF-8 (`%ff`), and any value no
+  entry's path is, are a 404. `/` is a path like any other: without a front page it is held only by an entry
+  of a type whose pattern is `/`, and is a 404 where there is none. No path is looked up any other way
+  (`site/UriPaths.php:224-233`).
+- **The query** is read as PHP reads it, and is never a 422 for its shape: pairs are split on `&` alone,
+  `;` is a character like any other, and a `%` that starts no escape is itself (`uri=/a;b` and `uri=/a%zz`
+  find nothing; `x=;` and `x=%zz` are ignored). Of a parameter given twice the last stands, and `uri` given
+  as a list after it (`uri=/a&uri[]=b`) is a list.
+- `locale` as on `/entries` ("Locales"): absent or empty is the default; anything that is no content locale is a
+  422. A path is found only in its own locale: the English path asked in Dutch finds nothing, and an entry not
+  written in the locale has no path there.
+- `depth` as on `/entries` ("Relations", "Reading: depth"): at most 1 for nobody and 3 for a token, a bad or
+  too deep one a 422.
+- **Who.** A bearer token that is not stored is the 401 of every route. Otherwise there is **no 401 and no
+  403**: an entry the caller may not read, a private type's to nobody, is a **404**, the same as nothing there,
+  since the caller named a path and not a type, and a refusal would tell it the path is taken
+  (`ContentStore.php:194-205`). A token reads every routed type's entries.
+- **Order.** A token not stored, 401; a bad `locale` or `depth`, 422; then the lookup, 404 or 200. Which of a
+  `locale` and a `depth` fault is reported is unspecified.
+- Every other method is a 405. A trashed entry has no path ("Building a path"), so it is a 404.
+
+### Paths and drafts
+
+A draft claims no path ("Drafts"). A save checks rule 1 for each placeholder value it is given, as it checks the
+field's other rules, and nothing else of the path: a draft may hold a value whose path another entry holds, or
+one longer than 255 characters. Its publish builds every path as the write it amounts to and judges 2 to 4 then:
+refused, it is the publish's 422 keyed by the fields the patterns name, writing nothing and keeping the draft
+("Drafts", "Publishing"). Until then the path the draft would build is free for any write, and the entry keeps
+its live path. A publish that creates an entry gives it its paths then.
+
+### Concurrent writes and paths
+
+What every app guarantees, as PHP does (the unique index decides, not a look beforehand, `site/UriPaths.php:96-117`):
+
+- Writes racing for one path in one locale, creates, updates, translations or publishes, of one type or several:
+  exactly one takes it, answered as it would be alone; every other is the 422 of a taken path, writing nothing.
+- A write racing a trash of the entry holding the path is answered as if it came before the trash (the 422) or
+  after it (the path taken).
+- None of this is ever a 500, on any database.
+
+### No limits
+
+None on paths beyond those above (255 characters, the field's own `max`), as PHP (the owner's decision).
+
+### The fixture paths
+
+`fixtures/seed.json` declares, after the earlier types, two routed types the suite writes and the seed leaves
+empty (a seed command stores no paths; none of its entries is of a routed type):
+
+- `page` (public): `section` (text, required), `slug` (text, required, localized) and `parent` (a relation to
+  one `page`, optional). Route `{"en":"/{section}/{slug}","nl":"/{section}/pagina/{slug}"}`: a shared and a
+  localized placeholder, and a Dutch segment of its own.
+- `brief` (private, no declared fields): route `/news/about`, without placeholders, which a `page` of section
+  `news` and slug `about` collides with.
+
+Every earlier type declares no route, so every seeded entry still reads `uri` `null`. The suite needs no
+new tokens: `admin` writes, and nobody and `admin` read.
+
 ## Refusals
 
 Every refusal is `{"message": "<text>"}` and nothing else, `Content-Type: application/json`
@@ -2116,6 +2354,10 @@ non-empty.
 | 405 | any other method on `/drafts`, `/drafts/{id}` and `/drafts/{id}/publish` |
 | 413 | a draft's save whose body is past 1 MiB, from the Rust and Go apps |
 | 422 | a draft saved with a `type` that is not a string or is a taxonomy, an `entry` or `draft` that is not a whole number, both, or `entry` on a global, a bad `locale`, keys or values as an update's; read with a bad `entry` or `locale`, without `entry` on an entry type or with one on a global; published where a value, `required` included, is not taken ("Drafts") |
+| 404 | `GET /path` where no entry the caller may read has that path in the locale read: none, a trashed one's, a private type's to nobody, a path written any other way ("Paths") |
+| 422 | `GET /path` with a bad `locale` or `depth` ("Paths") |
+| 405 | any method but `GET` on `/path` |
+| 422 | a write or a draft's publish, of a routed type, whose placeholder value is no path segment, or whose path another entry holds, is past 255 characters or is answered by another locale or a route of the app's, `errors` keyed by the fields the patterns name or `uri`; a draft's save with a placeholder value that is no path segment ("Paths") |
 | 422 | a rich text field, `content` included, written with anything but a document of the closed schema (a node type, mark, member or attribute not listed, nesting not allowed, a link whose href is not taken, a `block` node), or a required one left out, null or blank; `where` or `sort` on one ("Rich text") |
 
 One fault at a time: where a request has several (an unknown type and `perPage=0`), which status
@@ -2134,9 +2376,10 @@ delete, a global's write and the draft routes check in their own order, under "C
    separately from the property's nullability. Here `required` is never null on a read, and `false`
    where a create leaves it out ("Create"); every required boolean of the fixture is PHP's plain
    `public bool`, which takes `false`.
-3. With the site plugin and its public pages on, PHP answers the 404 for a bad id from the plugin's
-   catch-all with `{"message":""}` (`packages/site/src/RenderController.php:28`, `34`); the suite
-   does not look at that message.
+3. With the site plugin and its public pages on, PHP answered the 404 for a bad id from the plugin's
+   catch-all with `{"message":""}` (`packages/site/src/RenderController.php:28`, `34`), and the same
+   catch-all turned other 404s and 405s around; fixed with slice 12, see 110. The suite does not look
+   at a 404's message.
 4. `FILTER_VALIDATE_INT` leniency (`+1`, ` 1`) for `page` and `perPage`.
 5. `sort` given as an array (`sort[]=a`) is a 500 in PHP (`ApiController.php:49`); unspecified.
 6. Which of several faults is reported first, as above.
@@ -2153,7 +2396,7 @@ delete, a global's write and the draft routes check in their own order, under "C
 14. The app's own locale as the default: PHP follows `App::getLocale()`, so a host whose middleware
     sets it reads in that language, and one that is no content locale is a 422 with no `locale`
     sent. Here the default is the first content locale.
-15. Where each locale is served (`mainstay.locales` bases) shows only in `uri`, which is null here.
+15. (Slice 12 specifies where each locale is served; see "Paths", "Where each locale is served".)
 16. Laravel's `bearerToken()` finds `Bearer ` anywhere in the header, takes what follows the last one
     and cuts it at the first comma: `Basic x, Bearer <secret>`, `xBearer <secret>` and
     `Bearer <secret>,junk` all authenticate. Such headers are unspecified; an app should not copy it.
@@ -2240,7 +2483,8 @@ delete, a global's write and the draft routes check in their own order, under "C
     built-in server then answers 200 with an HTML warning (`display_errors`), writing nothing. Up to
     that size PHP takes any body. The Rust and Go apps answer 413 past 1 MiB.
 50. `template` (null, or a view the type renders with, `ContentStore.php:2197-2201`) is written by a
-    create. The contract refuses it as an unknown key; it belongs to the paths slice. (`content` is a
+    create. The contract refuses it as an unknown key; it picks the Blade view a page renders with, which
+    "Paths" leaves out. (`content` is a
     field since slice 10.)
 51. A create's `locale` is judged before the caller is authorized: nobody sending `"locale":"de"` is
     answered 422, not 401. Unspecified, as under "Create", "Order of checks".
@@ -2405,3 +2649,33 @@ delete, a global's write and the draft routes check in their own order, under "C
 107. A save naming the entry, racing the publish of its draft, compares its values with what was live before
     the publish and may start a new draft holding values equal to what the publish just wrote live.
     Allowed ("Drafts", "Concurrent saves and publishes"); the next save or publish settles it.
+108. `uri` given as a list on `GET /path` (`uri[]=/news/hello`) was a **500** (`ApiController.php`, a list
+    cast to a string). A bug, fixed in the package with this slice: no path is a list, so it finds nothing,
+    a 404 after `locale` and `depth` are judged; the suite tests it.
+109. A `uri` that is not valid UTF-8 (`%ff`) on `GET /path` was a **500**: the 404's message repeated it and
+    could not be encoded as JSON (as 11). A bug, fixed in the package with this slice: it finds nothing, a
+    404; the suite tests it.
+110. The site plugin's catch-all, which renders the public pages, took every `GET` no other route takes, the
+    API's paths included. So the router answered any other method on a path no API route takes **405**
+    rather than 404 (`PATCH /entries/sample/abc`, `DELETE /entries/sample/-1`, `POST /drafts/abc/publish`,
+    `PUT /globals`); a `GET` there got the catch-all's 404 `{"message":""}`, or a `301` to an HTML page where
+    the path ends in `/`; and `GET /drafts/1/publish` was that 404, not a 405. A bug of the site, fixed in the
+    package with this slice: the catch-all leaves every path under the API's prefix to the API, on every host
+    (`site/SitePlugin.php`), and a page's path there is refused as one something else answers ("What a path
+    may not be", 4). The reference app loads the plugin as shipped, and the suite holds PHP to the
+    contract's 404s and 405s.
+111. A global may carry `#[Route]`: it builds no path, yet its description says `"routed":true`
+    (`Operations.php:190`, `ContentStore.php:2438`). The contract: a global declares no route.
+112. A path refusal names the path and its locale to a caller who may read the type (`The path /news/hello is
+    already taken in en.`), and the 404 of `GET /path` repeats the path asked; wording is not part of the
+    contract.
+113. A placeholder field's `input` fragment does not say that it takes path segments only (no JSON Schema
+    `pattern`). Kept: the description is the same as an unrouted type's but for `routed`.
+114. A publish writes PHP's locales one after another and builds every path after each
+    (`ContentStore.php:675-710`), so it is refused for a path the draft passes through: a shared field moved
+    by the first locale's write can collide in a second locale whose own field the next write moves. The
+    contract judges only the paths the publish ends at ("Paths", "Building a path"); untested by the suite.
+115. PHP holds every write to the path of every locale the entry is written in, and builds none outside a
+    write. So an entry from before its type had a route refuses any update while one of its locales cannot
+    have its path, and two such locales cannot be put right one at a time. See "Paths", "Entries without a
+    path"; untested by the suite, which cannot change a declaration.

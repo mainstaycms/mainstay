@@ -20,6 +20,7 @@ use Mainstay\Fields\Select;
 use Mainstay\Fields\Terms;
 use Mainstay\Fields\Text;
 use Mainstay\Fields\Textarea;
+use Mainstay\Site\Route;
 
 #[PublicRead]
 class Article extends Entry
@@ -351,3 +352,23 @@ class Ticker extends GlobalSet
     #[Internal, Text]
     public ?string $secret;
 }
+
+/* Paths, slice 12: the suite writes pages. A path is built from a shared and a localized field, and its
+   Dutch pattern has a segment of its own. */
+#[PublicRead]
+#[Route(['en' => '/{section}/{slug}', 'nl' => '/{section}/pagina/{slug}'])]
+class Page extends Entry
+{
+    #[Text(required: true)]
+    public string $section;
+
+    #[Text(required: true, localized: true)]
+    public string $slug;
+
+    #[Relation(to: Page::class)]
+    public ?Page $parent;
+}
+
+/* A private type whose one path names no field, and which a page can collide with. */
+#[Route('/news/about')]
+class Brief extends Entry {}

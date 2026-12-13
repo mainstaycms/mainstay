@@ -27,6 +27,8 @@ export interface TypeDeclaration {
   shape?: 'global' | 'taxonomy'
   plural?: string
   public: boolean
+  /* The path an entry answers to: one pattern for every locale, or one per locale. */
+  route?: string | Record<string, string>
   fields: FieldDeclaration[]
 }
 
@@ -64,7 +66,7 @@ export const publicTypes = types.filter((type) => type.public)
 export const isGlobal = (type: TypeDeclaration): boolean => type.shape === 'global'
 
 /* The entry types the suite creates entries in. They grow with every run, so nothing reads them against the seed. */
-export const writtenHandles = ['sample', 'scrap', 'link', 'card', 'label', 'essay']
+export const writtenHandles = ['sample', 'scrap', 'link', 'card', 'label', 'essay', 'page', 'brief']
 export const readTypes = types.filter((type) => !isGlobal(type) && !writtenHandles.includes(type.handle))
 
 export const secretOf = (key: string): string => {
@@ -186,7 +188,7 @@ export const descriptionOf = (handle: string, internal = false): Payload => {
     handle,
     label: type.label,
     shape: type.shape ?? 'entry',
-    routed: false,
+    routed: type.route !== undefined,
     public: type.public,
     input: {
       type: 'object',

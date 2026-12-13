@@ -711,6 +711,46 @@
           "internal": true
         }
       ]
+    },
+    {
+      "handle": "page",
+      "label": "Page",
+      "plural": "pages",
+      "public": true,
+      "route": {
+        "en": "/{section}/{slug}",
+        "nl": "/{section}/pagina/{slug}"
+      },
+      "fields": [
+        {
+          "name": "section",
+          "type": "text",
+          "required": true
+        },
+        {
+          "name": "slug",
+          "type": "text",
+          "required": true,
+          "localized": true
+        },
+        {
+          "name": "parent",
+          "type": "relation",
+          "required": false,
+          "to": [
+            "page"
+          ],
+          "many": false
+        }
+      ]
+    },
+    {
+      "handle": "brief",
+      "label": "Brief",
+      "plural": "briefs",
+      "public": false,
+      "route": "/news/about",
+      "fields": []
     }
   ],
   "entries": {
@@ -2068,7 +2108,7 @@
       "key": "stale",
       "user": "admin@example.test",
       "capabilities": [
-        "edit_pages"
+        "edit_widgets"
       ],
       "secret": "mst_FakeTestTokenStale000000000000000000000000000000"
     },

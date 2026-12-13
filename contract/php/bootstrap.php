@@ -6,6 +6,7 @@ use Contract\Article;
 use Contract\Banner;
 use Contract\BlogPost;
 use Contract\Board;
+use Contract\Brief;
 use Contract\Card;
 use Contract\Dossier;
 use Contract\Essay;
@@ -15,6 +16,7 @@ use Contract\Link;
 use Contract\Memo;
 use Contract\Note;
 use Contract\Notice;
+use Contract\Page;
 use Contract\Person;
 use Contract\Sample;
 use Contract\Scrap;
@@ -25,6 +27,7 @@ use Contract\Topic;
 use Contract\Vault;
 use Mainstay\Mainstay;
 use Mainstay\MainstayServiceProvider;
+use Mainstay\Site\SitePlugin;
 use Orchestra\Testbench\Foundation\Application;
 
 use function Orchestra\Testbench\default_skeleton_path;
@@ -34,10 +37,13 @@ require __DIR__.'/Types.php';
 
 $app = Application::create(
     basePath: default_skeleton_path(),
+    /* The site plugin gives entries their paths. Plugins load as the providers boot, which create() already does,
+       so its config is set as they start rather than with the rest below. */
+    resolvingCallback: fn ($app) => $app->booting(fn () => $app['config']->set('mainstay.plugins', [SitePlugin::class])),
     options: ['load_environment_variables' => false, 'extra' => ['providers' => [MainstayServiceProvider::class]]],
 );
 
-$app->make(Mainstay::class)->types([Article::class, BlogPost::class, Note::class, Memo::class, Sample::class, Scrap::class, Banner::class, Vault::class, Person::class, Dossier::class, Story::class, Link::class, Board::class, Tag::class, Topic::class, Label::class, Guide::class, Card::class, Essay::class, Notice::class, Ticker::class]);
+$app->make(Mainstay::class)->types([Article::class, BlogPost::class, Note::class, Memo::class, Sample::class, Scrap::class, Banner::class, Vault::class, Person::class, Dossier::class, Story::class, Link::class, Board::class, Tag::class, Topic::class, Label::class, Guide::class, Card::class, Essay::class, Notice::class, Ticker::class, Page::class, Brief::class]);
 
 /* SQLite in this folder unless DATABASE_URL names a server, as the Rust and Go apps are told. */
 $url = getenv('DATABASE_URL') ?: null;

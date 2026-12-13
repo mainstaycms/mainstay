@@ -9,13 +9,19 @@ every app passes the same black-box suite over HTTP.
   who may read what, `where` filtering, creating, updating, translating and trashing entries and who
   may, reading and writing globals, relation fields and `depth`, taxonomies, their terms and terms
   fields, rich text fields and every entry's implicit `content`, drafts saved, read, published and
-  discarded and who may), with the PHP source of each rule and the PHP behaviour not copied.
+  discarded and who may, paths: the route a type declares, the path each entry answers to in each
+  locale, what a path may not be and `GET /path`), with the PHP source of each rule and the PHP
+  behaviour not copied.
 - `fixtures/seed.json`: the types, entries, roles, accounts and tokens every app serves for the suite.
 - `suite/`: the black-box suite (vitest, TypeScript, no dependency beyond the repo's vitest).
-- `php/`: the PHP reference app: the fixture types, the seed loader, a server and its `artisan`.
+- `php/`: the PHP reference app: the fixture types, the seed loader, a server and its `artisan`. It
+  loads the site plugin as shipped, which gives entries their paths; the plugin's catch-all route, which
+  renders public pages, leaves the API's paths to the API (`content-model.md`, "PHP behaviour not
+  copied", 110).
 
 Still to extract: the block schema, the export/import format, and the rest of the API beyond reading
-entries and types, creating, updating and trashing entries, reading and writing globals, and drafts.
+entries and types, creating, updating and trashing entries, reading and writing globals, drafts, and
+finding an entry by its path.
 
 ## Running the suite
 
@@ -28,8 +34,8 @@ MAINSTAY_BASE_URL=http://127.0.0.1:8080/api/mainstay pnpm exec vitest run --conf
 `MAINSTAY_BASE_URL` is the API root, prefix included, with no trailing slash needed. The suite has
 its own config and is not picked up by `pnpm test`.
 
-The suite **writes entries**: it creates them in `sample`, `scrap`, `link`, `card`, `essay` and the
-taxonomy `label`, and updates, translates and trashes only the ones it created, and it saves, publishes
+The suite **writes entries**: it creates them in `sample`, `scrap`, `link`, `card`, `essay`, `page`,
+`brief` and the taxonomy `label`, and updates, translates and trashes only the ones it created, and it saves, publishes
 and discards drafts of those types, so what it reads of the other types is the seed's. Its files run one
 after another, since more than one writes and counts what is there. Load the seed with the app's own seed command
 before each run, as CI does. The suite does not assume the two types empty, but it also **writes the
@@ -69,7 +75,9 @@ The database is SQLite in `contract/php/database.sqlite`. For a server, give bot
   and terms: a taxonomy's served as entries, written with `manage`, and terms fields written,
   read and filtered on; rich text documents, `content` included, checked against the closed schema,
   stored and answered as written; drafts of entries and globals, saved, read, published and discarded
-  with the capabilities of the write they become, and never seen by any other route.
+  with the capabilities of the write they become, and never seen by any other route; paths, built from a
+  type's route by every write, refused where a value is no path segment or the path is taken, too long
+  or answered by something else, read as `uri` and looked up by `GET /path`.
 - Provide `mainstay:token` as `content-model.md` says.
 - Declare the types of `fixtures/seed.json` in its own code, and create their tables with its
   `mainstay:sync`.
@@ -86,8 +94,10 @@ The database is SQLite in `contract/php/database.sqlite`. For a server, give bot
   entry ("Relations", "The fixture relations"). A taxonomy has `shape: "taxonomy"` and a plural; a field of
   `type: "terms"` declares `of` (the taxonomy's handle), and a seeded entry's terms field holds term ids by
   fixture id, in order, which the seed command stores after every entry is loaded ("Taxonomies", "The
-  fixture taxonomies"). A field of `type: "richText"` holds a document ("Rich text"). `sample`, `scrap`,
-  `link`, `card`, `essay` and `label` have no entries, the
+  fixture taxonomies"). A field of `type: "richText"` holds a document ("Rich text"). A type may declare
+  `route`, one pattern or an object of one per locale ("Paths", "The fixture paths"); `page` and `brief`
+  do, and the seed holds no entry of either, so a seed command builds no paths. `sample`, `scrap`,
+  `link`, `card`, `essay`, `page`, `brief` and `label` have no entries, the
   globals `banner`, `vault`, `board`, `notice` and `ticker` are not written, and there are no drafts: the
   suite writes to them, and there is no way to seed a global. An entry is
   written in exactly the locales `translations` names. `title` is implicit on an entry type, localized and in every
@@ -113,7 +123,9 @@ neither framework supports it. MariaDB is not tested.
 As in PHP, each type has a table `<handle>` and a sibling `<handle>_locales`, unique on
 `(parent_id, locale)`, and `title` is localized. PHP keeps an entry's terms in its taxonomy's
 `<handle>_entries` (term, entry type, entry id, position); how the Rust and Go apps keep them is their
-own. Rust and Go do not create PHP's `site_id`,
+own. PHP keeps paths in the site plugin's `uris` (site, locale, path, entry type, entry id; unique on
+site, locale and path, and on entry type, entry id and locale); the Rust and Go apps keep them as their
+own, as long as the database decides which of two writes racing for one path takes it. Rust and Go do not create PHP's `site_id`,
 `published_by` or `template` columns. They keep an entry's owner (the account that created it, none for
 a seeded entry) and whether it is trashed, as PHP's `owner_id` and `deleted_at` do; how is their own. Their `mainstay:sync` creates missing
 tables and columns, drops and retypes nothing, and fails on a column that differs from the declaration.

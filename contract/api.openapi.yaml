@@ -36,7 +36,7 @@ paths:
       responses:
         "401": { $ref: "#/components/responses/Refusal" }
         "200":
-          description: "{data: [type description]}"
+          description: "{data: [type description]}; a description's routed says whether the type declares a route (content-model.md, \"Paths\")."
   /types/{type}:
     get:
       parameters: [{ $ref: "#/components/parameters/Type" }]
@@ -47,14 +47,21 @@ paths:
         "404": { $ref: "#/components/responses/Refusal" }
   /path:
     get:
-      summary: The entry at a uri; PHP without its site plugin finds none.
+      summary: The entry at a path in a locale, as GET /entries/{type}/{id} reads it.
+      description: >
+        An entry of a type that declares a route answers to one path in each locale it is written in, its
+        payload's uri. The path is matched exactly, stripped at both ends; anything else, a path of another
+        locale, a trashed entry's and an entry the caller may not read (a private type's to nobody) is a 404,
+        never a 401 or 403. Only a token that is not stored is a 401. See content-model.md, "Paths".
       parameters:
-        - { name: uri, in: query, schema: { type: string } }
+        - name: uri
+          in: query
+          description: The path within the locale, its prefix left off (/news/pagina/hello, not /nl/news/pagina/hello). Absent or blank finds nothing.
+          schema: { type: string }
         - { $ref: "#/components/parameters/Locale" }
         - { $ref: "#/components/parameters/Depth" }
       responses:
         "401": { $ref: "#/components/responses/Refusal" }
-        "403": { $ref: "#/components/responses/Refusal" }
         "422": { $ref: "#/components/responses/Refusal" }
         "200": { $ref: "#/components/responses/Object" }
         "404": { $ref: "#/components/responses/Refusal" }
@@ -105,7 +112,10 @@ paths:
         401; a token needs edit and publish of the type (edit_<plural> or edit_entries, publish_<plural> or
         publish_entries), or 403; a taxonomy's term needs manage_<plural> or manage_terms instead. Checked in this order: a token
         that is not stored (401), the type (404), the caller (401, 403), the body's size (413), then
-        the content type, body, locale, keys and values (422). A refused create writes nothing. See content-model.md, "Create".
+        the content type, body, locale, keys and values (422), then, for a type that declares a route, the
+        path: a placeholder's value is a lowercase path segment, and the path built is no other entry's in
+        that locale, at most 255 characters and answered by nothing else, or a 422 keyed by the fields the
+        route names ("Paths"). A refused create writes nothing. See content-model.md, "Create".
       parameters: [{ $ref: "#/components/parameters/Type" }]
       requestBody: { $ref: "#/components/requestBodies/Write" }
       responses:
@@ -115,7 +125,8 @@ paths:
         "201":
           description: >
             The entry's payload as GET /entries/{type}/{id} reads it in the locale written, internal
-            fields included: a new id, createdAt and updatedAt both the time of the write.
+            fields included: a new id, createdAt and updatedAt both the time of the write, uri the path
+            built in that locale (null for a type with no route).
           content:
             application/json:
               schema: { type: object }
@@ -152,8 +163,9 @@ paths:
         list, a term it already holds kept even if trashed since.
         Checked in this order: a token that is not stored (401), the type (404), the entry and, without a
         locale, its default-locale translation (404; nobody on a private type 401), the caller (401,
-        403), the body's size (413), then the content type, body, locale, keys and values (422). A
-        refused update changes nothing. See content-model.md, "Update".
+        403), the body's size (413), then the content type, body, locale, keys and values (422), then,
+        for a type that declares a route, the path of every locale the entry is written in, built again
+        and judged as a create's ("Paths"). A refused update changes nothing. See content-model.md, "Update".
       requestBody: { $ref: "#/components/requestBodies/Write" }
       responses:
         "401": { $ref: "#/components/responses/Refusal" }
@@ -161,7 +173,8 @@ paths:
         "200":
           description: >
             The entry's payload as GET /entries/{type}/{id} reads it in the locale written, internal
-            fields included: the same id and createdAt, updatedAt the time of the write.
+            fields included: the same id and createdAt, updatedAt the time of the write, uri the path in
+            the locale written.
           content:
             application/json:
               schema: { type: object }
@@ -177,7 +190,7 @@ paths:
       description: >
         No body is read and no parameter. A trashed entry is not there to any route: 404 by id in every
         locale, never listed or counted, 404 to a second delete and to an update, and its id is never
-        given to another entry. Nobody is a 401; a token needs delete of the type, and delete_others
+        given to another entry. Its paths are free at once. Nobody is a 401; a token needs delete of the type, and delete_others
         where the entry is not its account's own, or 403; a term needs manage_<plural> or manage_terms.
         A trashed term stays in every entry's terms, reads as its id and is matched by no where. Checked in this order: a token that is not
         stored (401), the type (404), the entry (404; nobody on a private type 401), the caller (401,
@@ -331,7 +344,8 @@ paths:
       description: >
         Writes each locale the draft holds as an update would, only the fields it holds, required and every
         other rule checked (422, nothing written, the draft kept, no value of the draft in the answer; a
-        required boolean held empty is published false); an entry not published yet is created,
+        required boolean held empty is published false; a routed type's paths are built and judged then,
+        a draft claiming none before); an entry not published yet is created,
         owned by the account that started the draft, and a global never written is written. Nobody is a
         401. A token needs publish, and edit_others unless the entry (or a new entry's draft) is its
         account's own; a global's publish needs publish_<handle> or publish_globals alone; a draft holding

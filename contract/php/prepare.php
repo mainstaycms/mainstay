@@ -10,6 +10,7 @@ use Mainstay\Auth\Role;
 use Mainstay\Auth\Token;
 use Mainstay\Auth\Tokens;
 use Mainstay\Auth\User;
+use Mainstay\Database\Paths;
 use Mainstay\Fields\Relation;
 use Mainstay\Fields\Terms;
 use Mainstay\Mainstay;
@@ -34,6 +35,11 @@ $pivots = [];
 foreach ($seed['entries'] as $handle => $entries) {
     $type = $mainstay->registered()[$handle];
     $written = [];
+
+    /* The ids are rewritten below, which would leave a path pointing at the id the create handed out. */
+    if ($app->make(Paths::class)->routed($type)) {
+        throw new RuntimeException("The seed loader builds no paths, and {$handle} declares a route.");
+    }
 
     /* A relation names fixture ids, which are not the ids a create hands out, and may name an entry
        not loaded yet: it is left out of the create and stored with the fixture's ids below. */

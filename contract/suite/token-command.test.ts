@@ -60,7 +60,7 @@ describe.skipIf(!program)('mainstay:token', () => {
     ['a name of spaces', ['admin@example.test', '   ']],
     ['a name past 255 characters', ['admin@example.test', 'x'.repeat(256)]],
     ['a name past 255 characters before trimming', ['admin@example.test', `${'x'.repeat(255)} `]],
-    ['a capability nothing derives', ['admin@example.test', 'suite', '--capability=edit_pages']],
+    ['a capability nothing derives', ['admin@example.test', 'suite', '--capability=edit_widgets']],
     ['an empty capability', ['admin@example.test', 'suite', '--capability=']],
     ['a capability the account lacks', ['viewer@example.test', 'suite', '--capability=edit_memos']],
     ['everything, from an account without *', ['editor@example.test', 'suite', '--capability=*']],
