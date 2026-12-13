@@ -15,7 +15,7 @@ pub fn entry_payload(entry: Entry, content_type: &ContentType, locale: &str) -> 
         ("updatedAt".to_owned(), json!(moment(entry.updated_at))),
     ]);
     if !content_type.is_global() {
-        payload.insert("uri".to_owned(), Value::Null);
+        payload.insert("uri".to_owned(), json!(entry.uri));
     }
     payload.extend(entry.fields);
 

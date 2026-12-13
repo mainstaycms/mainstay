@@ -3,12 +3,15 @@ use laravel::foundation::ApplicationBuilder;
 use laravel::http::middleware::SpoofMethods;
 
 use crate::access::capability;
+use crate::config::content::Content;
 use crate::content;
+use crate::content::paths::route::validate_for_locales;
 use crate::http::api_errors;
 use crate::http::middleware::valid_path_encoding::refuse_malformed_path_encoding;
 use crate::routes;
 
 pub(crate) const API_PREFIX: &str = "/api/mainstay";
+pub(crate) const HEALTH_PATH: &str = "/up";
 
 /// The stack of every thread that serves: the deepest document taken is walked by recursion
 /// (`content::unique_json::DEEPEST_DOCUMENT`), which a thread's default 2 MiB does not hold.
@@ -33,8 +36,19 @@ pub fn configure() -> ApplicationBuilder {
         .with_errors(|errors, _| {
             errors.respond(api_errors::answer_in_json);
         })
+        // The content locales are configuration, so what a route owes them is checked here: as the
+        // app starts, commands included.
+        .booted(|_| async {
+            let config = laravel::config();
+
+            validate_for_locales(content::types(), &config.section::<Content>().locales)
+                .map_err(|problem| laravel::Error::msg(format!("invalid content types: {problem}")))
+        })
         .with_routing(|routing, _| {
-            routing.api(routes::api::routes).api_prefix(API_PREFIX).health("/up");
+            routing
+                .api(routes::api::routes)
+                .api_prefix(API_PREFIX)
+                .health(HEALTH_PATH);
         })
 }
 

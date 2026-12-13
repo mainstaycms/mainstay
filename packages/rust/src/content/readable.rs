@@ -46,7 +46,7 @@ impl<'a> Readable<'a> {
                 Shape::Global => "global",
                 Shape::Taxonomy => "taxonomy",
             },
-            "routed": false,
+            "routed": self.content_type.route.is_some(),
             "public": self.content_type.is_public,
             "input": {
                 "type": "object",

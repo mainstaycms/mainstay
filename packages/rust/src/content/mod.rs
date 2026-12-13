@@ -12,6 +12,7 @@ pub mod global;
 pub mod listing;
 pub mod locale;
 pub mod owner;
+pub mod paths;
 pub mod payload;
 pub mod readable;
 pub mod refusal;

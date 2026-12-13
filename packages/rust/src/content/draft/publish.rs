@@ -10,6 +10,7 @@ use serde_json::value::{RawValue, to_raw_value};
 use super::super::change::{Adding, Change};
 use super::super::content_type::ContentType;
 use super::super::global;
+use super::super::paths::{self, Build};
 use super::super::readable::Readable;
 use super::super::refusal::Refusal;
 use super::super::store::{self, Entry, WRITE_ATTEMPTS};
@@ -90,12 +91,20 @@ async fn write_held_draft(publisher: Readable<'_>, found: &Draft, locales: &[Str
 
                 record.id
             }
-            (_, Some(id)) => store::update(writer, step.locale, id, &step.change).await?.id,
-            (_, None) => create(writer, step, draft.owner.0).await?,
+            (_, Some(id)) => {
+                store::apply(content_type, step.locale, id, &step.change).await?;
+
+                id
+            }
+            (_, None) => create(content_type, step, draft.owner.0).await?,
         });
     }
 
     let id = id.ok_or_else(gone)?;
+
+    // Once, from what every step left: a path between two steps is one nobody asked for.
+    let writes: Vec<(&str, &Change)> = steps.iter().map(|step| (step.locale, &step.change)).collect();
+    paths::rebuild(content_type, id, Build::Updated(&writes)).await?;
 
     if is_made_here {
         stamp_as_created(content_type, id).await?;
@@ -115,7 +124,7 @@ async fn write_held_draft(publisher: Readable<'_>, found: &Draft, locales: &[Str
 }
 
 /// The new entry, owned by the account that started the draft.
-async fn create(writer: Readable<'_>, step: &Step<'_>, owner: Option<i64>) -> laravel::Result<i64> {
+async fn create(content_type: &ContentType, step: &Step<'_>, owner: Option<i64>) -> laravel::Result<i64> {
     let owner = owner.ok_or_else(|| laravel::Error::msg("a new entry's draft has no account"))?;
     let values = [&step.change.new_record, &step.change.new_translation]
         .into_iter()
@@ -124,7 +133,7 @@ async fn create(writer: Readable<'_>, step: &Step<'_>, owner: Option<i64>) -> la
         .map(|(name, value)| (name.clone(), value.clone()))
         .collect();
 
-    Ok(store::create(writer, step.locale, &values, owner).await?.id)
+    store::insert(content_type, step.locale, &values, owner).await
 }
 
 /// The writes of the other locales stamp the record again; what this publish made was last written

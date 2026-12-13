@@ -9,6 +9,7 @@ use super::field::{Field, FieldKind};
 use super::filter::{Comparison, Filter, Test};
 use super::listing::{Pagination, SortKey};
 use super::owner::Owner;
+use super::paths::{self, Build, PATHS_TABLE};
 use super::readable::Readable;
 use super::refusal::Refusal;
 use super::seed::column_value;
@@ -30,6 +31,8 @@ pub struct Entry {
     pub id: i64,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
+    /// Its path in the locale read, where its type has a route.
+    pub uri: Option<String>,
     /// Every field the caller may see by name, null where nothing is stored.
     pub fields: Map<String, Value>,
 }
@@ -120,21 +123,11 @@ pub async fn create(
     account_id: i64,
 ) -> laravel::Result<Entry> {
     let content_type = readable.content_type;
-    let now = now()?;
 
     db::default_connection()?
         .transaction_with_attempts(WRITE_ATTEMPTS, async |_| {
-            let stamped = Values::new()
-                .set("created_at", now)
-                .set("updated_at", now)
-                .set(OWNER_COLUMN, account_id);
-            let main = with_fields(stamped, content_type, false, values)?;
-            let id = db::table(content_type.main_table()).insert_get_id(main, "id").await?;
-
-            insert_translation(content_type, id, locale, values).await?;
-            // After the inserts, which on SQLite take the write lock a read would have to upgrade to.
-            targets::refuse_missing(content_type, values, &Map::new(), Some((content_type.handle, id))).await?;
-            terms::replace(content_type, id, values, &Map::new()).await?;
+            let id = insert(content_type, locale, values, account_id).await?;
+            paths::rebuild(content_type, id, Build::Created).await?;
 
             find(readable, locale, id)
                 .await?
@@ -143,44 +136,75 @@ pub async fn create(
         .await
 }
 
+/// A [`create`] inside its caller's transaction, the entry's paths left to the caller.
+pub(super) async fn insert(
+    content_type: &ContentType,
+    locale: &str,
+    values: &Map<String, Value>,
+    account_id: i64,
+) -> laravel::Result<i64> {
+    let now = now()?;
+    let stamped = Values::new()
+        .set("created_at", now)
+        .set("updated_at", now)
+        .set(OWNER_COLUMN, account_id);
+    let main = with_fields(stamped, content_type, false, values)?;
+    let id = db::table(content_type.main_table()).insert_get_id(main, "id").await?;
+
+    insert_translation(content_type, id, locale, values).await?;
+    // After the inserts, which on SQLite take the write lock a read would have to upgrade to.
+    targets::refuse_missing(content_type, values, &Map::new(), Some((content_type.handle, id))).await?;
+    terms::replace(content_type, id, values, &Map::new()).await?;
+
+    Ok(id)
+}
+
 /// Writes the fields the change gives, and no others, and answers the entry as stored in the locale.
 /// A translation the entry lacks is added from the change. Nothing is written where the entry is
 /// trashed, or lacks the translation and the change has none to add.
-///
-/// Writers of one entry take turns: the first statement is a write to its row, which holds the row
-/// (and on SQLite the database) to the end of the transaction. So two updates never read-and-write
-/// the same row at once, a translation is added once, and a trash cannot be undone by an update.
 pub async fn update(readable: Readable<'_>, locale: &str, id: i64, change: &Change) -> laravel::Result<Entry> {
     let content_type = readable.content_type;
 
     db::default_connection()?
         .transaction_with_attempts(WRITE_ATTEMPTS, async |_| {
-            let main = || db::table(content_type.main_table()).filter(is_live(id));
-
-            if !hold(content_type, id).await? {
-                return Err(not_found(content_type, locale));
-            }
-
-            let held = refuse_new_references(content_type, Some(id), locale, change).await?;
-
-            // Stamped again with the row held: a writer that waited for it would otherwise commit
-            // after one whose clock was read later, and the entry's updated_at would go back.
-            let stamped = with_given_fields(
-                Values::new().set("updated_at", now()?),
-                content_type,
-                false,
-                &change.given,
-            )?;
-            main().update(stamped).await?;
-
-            write_translation(content_type, id, locale, change).await?;
-            terms::replace(content_type, id, &change.given, &held).await?;
+            apply(content_type, locale, id, change).await?;
+            paths::rebuild(content_type, id, Build::Updated(&[(locale, change)])).await?;
 
             find(readable, locale, id)
                 .await?
                 .ok_or_else(|| not_found(content_type, locale))
         })
         .await
+}
+
+/// An [`update`] inside its caller's transaction, the entry's paths left to the caller.
+///
+/// Writers of one entry take turns: the first statement is a write to its row, which holds the row
+/// (and on SQLite the database) to the end of the transaction. So two updates never read-and-write
+/// the same row at once, a translation is added once, and a trash cannot be undone by an update.
+pub(super) async fn apply(content_type: &ContentType, locale: &str, id: i64, change: &Change) -> laravel::Result<()> {
+    let main = db::table(content_type.main_table()).filter(is_live(id));
+
+    if !hold(content_type, id).await? {
+        return Err(not_found(content_type, locale));
+    }
+
+    let held = refuse_new_references(content_type, Some(id), locale, change).await?;
+
+    // Stamped again with the row held: a writer that waited for it would otherwise commit
+    // after one whose clock was read later, and the entry's updated_at would go back.
+    let stamped = with_given_fields(
+        Values::new().set("updated_at", now()?),
+        content_type,
+        false,
+        &change.given,
+    )?;
+    main.update(stamped).await?;
+
+    write_translation(content_type, id, locale, change).await?;
+    terms::replace(content_type, id, &change.given, &held).await?;
+
+    Ok(())
 }
 
 /// Stamps the entry's row, which holds it to the end of the transaction. `false` where there is no
@@ -301,10 +325,16 @@ pub async fn trash(content_type: &ContentType, id: i64) -> laravel::Result<()> {
         .transaction_with_attempts(WRITE_ATTEMPTS, async |_| {
             let marked = Values::new().set(TRASHED_COLUMN, now).set("updated_at", now);
 
-            db::table(content_type.main_table())
+            let trashed = db::table(content_type.main_table())
                 .filter(is_live(id))
                 .update(marked)
-                .await
+                .await?;
+
+            if trashed > 0 {
+                paths::release(content_type, id).await?;
+            }
+
+            Ok(trashed)
         })
         .await?;
 
@@ -439,7 +469,21 @@ pub(super) fn selected(readable: Readable, locale: &str) -> Builder {
         .chain(fields.map(|field| content_type.qualified(field)))
         .collect();
 
-    entries_of(content_type, locale).select(columns)
+    let entries = entries_of(content_type, locale);
+
+    if content_type.route.is_none() {
+        return entries.select(columns);
+    }
+
+    // Joined, so an entry's fields and path are read as one write left them.
+    let is_its_path = col(format!("{PATHS_TABLE}.entry_id")).eq(col(format!("{main}.id")))
+        & col(format!("{PATHS_TABLE}.type")).eq(content_type.handle)
+        & col(format!("{PATHS_TABLE}.locale")).eq(locale);
+
+    entries
+        .left_join(PATHS_TABLE, is_its_path)
+        .select(columns)
+        .add_select([format!("{PATHS_TABLE}.path as uri")])
 }
 
 pub(super) fn entry(readable: Readable, row: &AnyRow) -> laravel::Result<Entry> {
@@ -454,6 +498,10 @@ pub(super) fn entry(readable: Readable, row: &AnyRow) -> laravel::Result<Entry> 
         id: row.try_get("id")?,
         created_at: row.try_get("created_at")?,
         updated_at: row.try_get("updated_at")?,
+        uri: match readable.content_type.route {
+            Some(_) => row.try_get("uri")?,
+            None => None,
+        },
         fields,
     })
 }

@@ -1,5 +1,6 @@
-//! Reads `where` off the raw query string. The framework's query parser turns bytes that are not
-//! UTF-8 into U+FFFD and drops a name nested too deep, which would list everything unfiltered.
+//! Reads `where` and `uri` off the raw query string. The framework's query parser turns bytes that
+//! are not UTF-8 into U+FFFD and drops a name nested too deep, which would list everything
+//! unfiltered.
 
 use crate::content::refusal::Refusal;
 use crate::http::middleware::valid_path_encoding::percent_decoded;
@@ -26,6 +27,21 @@ pub fn where_parameter(query: Option<&str>) -> Result<Option<String>, Refusal> {
     Ok(found)
 }
 
+/// The `uri` of a query, decoded: the last one given. `None` for none, a list, or bytes that are
+/// not UTF-8, none of which any path is.
+pub fn uri_parameter(query: Option<&str>) -> Option<String> {
+    let value = query
+        .unwrap_or_default()
+        .split('&')
+        .map(|pair| pair.split_once('=').unwrap_or((pair, "")))
+        .map(|(name, value)| (form_decoded(name), value))
+        .rfind(|(name, _)| name == b"uri" || name.starts_with(b"uri["))
+        .filter(|(name, _)| name == b"uri")?
+        .1;
+
+    String::from_utf8(form_decoded(value)).ok()
+}
+
 /// `application/x-www-form-urlencoded`: a `+` is a space.
 fn form_decoded(text: &str) -> Vec<u8> {
     percent_decoded(&text.replace('+', " "))
@@ -44,6 +60,14 @@ mod tests {
             Ok(Some("{ \"\u{fffd}+\"}".to_owned()))
         );
         assert_eq!(where_parameter(Some("where")), Ok(Some(String::new())));
+    }
+
+    #[test]
+    fn a_uri_is_the_last_given_and_no_list() {
+        assert_eq!(uri_parameter(Some("uri=%2Fa&uri=/b+c")), Some("/b c".to_owned()));
+        for query in ["", "uri[]=/a", "uri=/a&uri[0]=/b", "uri=%ff"] {
+            assert_eq!(uri_parameter(Some(query)), None, "{query}");
+        }
     }
 
     #[test]

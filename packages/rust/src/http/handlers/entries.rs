@@ -18,7 +18,7 @@ use crate::content::refusal::Refusal;
 use crate::content::submission::Submission;
 use crate::content::{declared_entry_type, store};
 use crate::http::json_body::json_body;
-use crate::http::where_parameter::where_parameter;
+use crate::http::query_string::where_parameter;
 
 #[laravel::query]
 pub struct ListingParameters {

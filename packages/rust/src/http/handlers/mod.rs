@@ -4,3 +4,4 @@ pub mod drafts;
 pub mod entries;
 pub mod entry_types;
 pub mod globals;
+pub mod paths;

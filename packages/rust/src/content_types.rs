@@ -1,5 +1,5 @@
 //! The content types this site serves. A real site replaces this file with its own, then runs
-//! `mainstay:sync`. These twenty-one are the contract's fixtures (`contract/fixtures/seed.json`).
+//! `mainstay:sync`. These twenty-three are the contract's fixtures (`contract/fixtures/seed.json`).
 
 use crate::content::content_type::ContentType;
 use crate::content::field::Field;
@@ -126,5 +126,15 @@ pub fn declare() -> Vec<ContentType> {
             Field::text("code").optional(),
             Field::text("secret").optional().internal(),
         ]),
+        // A route gives each entry a path in every locale it is written in.
+        ContentType::new("page", "Page", "pages")
+            .public()
+            .route_per_locale(&[("en", "/{section}/{slug}"), ("nl", "/{section}/pagina/{slug}")])
+            .fields([
+                Field::text("section"),
+                Field::text("slug").localized(),
+                Field::relation("parent", &["page"]).optional(),
+            ]),
+        ContentType::new("brief", "Brief", "briefs").route("/news/about"),
     ]
 }

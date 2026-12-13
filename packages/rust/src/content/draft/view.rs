@@ -62,6 +62,8 @@ pub async fn live(
     };
 
     if let Some(record) = record.as_mut().filter(|_| !is_written) {
+        record.uri = None;
+
         for field in readable.fields().filter(|field| field.is_localized) {
             record.fields.remove(field.name);
         }
@@ -87,6 +89,7 @@ pub fn of(readable: Readable<'_>, mut draft: Draft, subject: Subject, live: Live
         id: 0,
         created_at: Timestamp::UNIX_EPOCH,
         updated_at: Timestamp::UNIX_EPOCH,
+        uri: None,
         fields: Map::new(),
     });
 

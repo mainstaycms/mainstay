@@ -2,6 +2,7 @@ use laravel::prelude::*;
 use serde_json::{Value, json};
 
 use super::field::{Field, FieldKind, TEXT_MAX_LENGTH};
+use super::paths::route::{self, Route};
 use super::value::takes;
 
 const RESERVED_FIELD_NAMES: [&str; 15] = [
@@ -61,6 +62,8 @@ pub struct ContentType {
     pub plural: &'static str,
     /// Whether nobody, a caller without a token, may read it.
     pub is_public: bool,
+    /// What its entries' paths are built from; they have none without it.
+    pub route: Option<Route>,
     pub declared_fields: Vec<Field>,
 }
 
@@ -73,6 +76,7 @@ impl ContentType {
             shape: Shape::Entry,
             plural,
             is_public: false,
+            route: None,
             declared_fields: Vec::new(),
         }
     }
@@ -107,6 +111,23 @@ impl ContentType {
         self
     }
 
+    /// Gives each entry a path in every locale it is written in, built from the one pattern.
+    pub fn route(mut self, pattern: &'static str) -> Self {
+        self.route = Some(Route::Everywhere(pattern));
+        self
+    }
+
+    /// As [`ContentType::route`], with a pattern for each content locale.
+    pub fn route_per_locale(mut self, patterns: &'static [(&'static str, &'static str)]) -> Self {
+        self.route = Some(Route::PerLocale(patterns));
+        self
+    }
+
+    /// Whether the field's value is a segment of the entry's path.
+    pub fn is_in_path(&self, field: &str) -> bool {
+        self.route.is_some_and(|route| route.placeholders().contains(&field))
+    }
+
     pub fn fields(mut self, fields: impl IntoIterator<Item = Field>) -> Self {
         self.declared_fields.extend(fields);
         self
@@ -139,7 +160,7 @@ impl ContentType {
             }
         }
 
-        Ok(())
+        route::validate(self)
     }
 
     /// The type as the contract's type format writes it.
@@ -166,6 +187,10 @@ impl ContentType {
 
         if self.is_taxonomy() {
             form["shape"] = json!("taxonomy");
+        }
+
+        if let Some(route) = self.route {
+            form["route"] = route.contract_form();
         }
 
         form

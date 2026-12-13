@@ -1,9 +1,9 @@
 # Mainstay for Rust
 
-Slices 1, 2b, 3, 4, 5, 6, 7, 8, 9, 10 and 11 of Mainstay as a native app on [Laravel for Rust](https://laravel.com/rust/docs): the
+Slices 1, 2b, 3, 4, 5, 6, 7, 8, 9, 10, 11 and 12 of Mainstay as a native app on [Laravel for Rust](https://laravel.com/rust/docs): the
 content API of `contract/` (types, entries, listing with filtering, sort and pagination, content locales,
 API tokens and permissions, creating, updating, translating and trashing entries, reading and writing globals,
-relation fields read to a `depth`, taxonomies, their terms and terms fields, rich text, drafts and publishing), stored in
+relation fields read to a `depth`, taxonomies, their terms and terms fields, rich text, drafts, publishing and paths), stored in
 PostgreSQL, MySQL or SQLite. The contract is in `../../contract`; this app passes its black-box
 suite.
 
@@ -217,6 +217,37 @@ this app:
   type.
 - A draft is not limited in size or number; only each save's body is bounded.
 
+## Paths
+
+A type that declares a route gives each entry a path in every locale it is written in, its `uri`, and
+`GET /path?uri=&locale=` finds it there:
+
+```rust
+ContentType::new("brief", "Brief", "briefs").route("/news/about"),
+ContentType::new("page", "Page", "pages")
+    .route_per_locale(&[("en", "/{section}/{slug}"), ("nl", "/{section}/pagina/{slug}")])
+    .fields([Field::text("section"), Field::text("slug").localized()]),
+```
+
+The default locale is served at the root and every other under `/{locale}`; a `uri` never holds the prefix. The
+rules are in `../../contract/content-model.md` ("Paths"). Of this app:
+
+- Paths are the module `src/content/paths/`; a row of `mainstay_paths`, unique on locale and path, is what
+  holds one, so the database decides which of two writes racing for a path takes it. `laravel migrate` creates
+  the table: run it after an upgrade, before `mainstay:sync`.
+- Every path under the API's prefix and `/up` are the app's own, so no entry gets one in the default locale.
+- A route naming a field a path can't be built from, or lacking a pattern for a configured locale (the fixtures'
+  `page` has `en` and `nl` only), stops the app as it boots.
+- **Entries from before their type had a route:** `mainstay:sync` gives each the paths it can, and warns of each
+  it can't (a value that is no lowercase slug, or a path taken, too long or answered by something else). Such an
+  entry reads `uri` `null` in that locale. A later write is refused (422 keyed by the fields the patterns name)
+  only where it adds a locale or names a field that locale's path is built from; otherwise it succeeds and
+  leaves the path unbuilt.
+- `mainstay:sync` removes the paths of types that no longer declare a route. It does not rebuild paths after a
+  pattern changes: an entry keeps its own until it is next written.
+- `db:seed` removes every path and builds none (the contract's seed has no routed entry); `mainstay:sync`
+  afterwards builds them for a seed file of your own that has some.
+
 ## Locales
 
 The content locales are `en`, the default, and `nl`; `MAINSTAY_LOCALES=en,nl` changes them, the
@@ -253,7 +284,7 @@ what it already did, and a half-made table may then need repair by hand.
 
 ```
 cp .env.example .env            # DATABASE_URL, APP_ENV=local
-laravel migrate                 # roles, accounts, tokens and drafts
+laravel migrate                 # roles, accounts, tokens, drafts and paths
 laravel mainstay:sync           # content tables; or: cargo run -- mainstay:sync
 laravel db:seed                 # the contract's fixtures, for development only
 laravel serve --port 8080       # API under /api/mainstay
@@ -277,7 +308,7 @@ statement and wait for it up to the busy timeout, and are run again after that; 
 block writes, and a write that still waits past the timeout under very many writers is a `500` that wrote
 nothing.
 
-`db:seed` removes every draft and replaces every entry, role, account and token with those of `MAINSTAY_SEED_FILE` (default
+`db:seed` removes every draft and path and replaces every entry, role, account and token with those of `MAINSTAY_SEED_FILE` (default
 `../../contract/fixtures/seed.json`). That file's token secrets are public, so never seed a real
 site with it. The seeder refuses a file whose type list is not the one declared or that writes an entry in a locale
 that is not configured.

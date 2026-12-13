@@ -11,6 +11,7 @@ use serde_json::{Map, Value};
 use super::change::{Adding, Change};
 use super::content_type::ContentType;
 use super::field::{Field, FieldKind};
+use super::paths::route::is_slug;
 use super::refusal::Refusal;
 use super::unique_json;
 use super::value::{reread, stored_value, trimmed};
@@ -64,7 +65,7 @@ impl<'a> Submission<'a> {
         let mut values = Map::new();
         let mut errors = InvalidInput::new();
 
-        self.read(given, &mut values, &mut errors);
+        self.read(content_type, given, &mut values, &mut errors);
 
         finished(values, errors)
     }
@@ -81,7 +82,7 @@ impl<'a> Submission<'a> {
         let mut values = Map::new();
         let mut errors = InvalidInput::new();
 
-        self.read(content_type.all_fields(), &mut values, &mut errors);
+        self.read(content_type, content_type.all_fields(), &mut values, &mut errors);
 
         finished(values, errors)
     }
@@ -118,8 +119,14 @@ impl<'a> Submission<'a> {
         let mut given = Map::new();
         let mut left_out = Map::new();
 
-        self.read(content_type.all_fields().filter(is_given), &mut given, errors);
         self.read(
+            content_type,
+            content_type.all_fields().filter(is_given),
+            &mut given,
+            errors,
+        );
+        self.read(
+            content_type,
             content_type
                 .all_fields()
                 .filter(|field| is_added(field) && !is_given(field)),
@@ -160,10 +167,24 @@ impl<'a> Submission<'a> {
         }
     }
 
-    /// Reads each field as sent, a field the data leaves out as a create would store it.
-    fn read(&self, fields: impl Iterator<Item = Field>, values: &mut Map<String, Value>, errors: &mut InvalidInput) {
+    /// Reads each field as sent, a field the data leaves out as a create would store it. A value
+    /// that is a segment of the type's paths is held to being one.
+    fn read(
+        &self,
+        content_type: &ContentType,
+        fields: impl Iterator<Item = Field>,
+        values: &mut Map<String, Value>,
+        errors: &mut InvalidInput,
+    ) {
         for field in fields {
+            let is_no_segment = |value: &Value| {
+                content_type.is_in_path(field.name) && value.as_str().is_some_and(|text| !is_slug(text))
+            };
+
             match stored_value(field, self.data.get(field.name).copied()) {
+                Ok(value) if is_no_segment(&value) => {
+                    errors.add(field.name, "the value is not a lowercase slug");
+                }
                 Ok(value) => {
                     values.insert(field.name.to_owned(), value);
                 }
