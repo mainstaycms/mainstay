@@ -136,7 +136,7 @@ class ContentStore
 
         $query = $this->select($type, $locale, $where, $sort, $internal, $trashed)->limit($limit);
         $rows = $this->whole($query, $type, $this->sortable($query, $type)->get());
-        $this->attach($type, $rows, locale: $locale);
+        $this->attach($type, $rows);
         $loaded = $this->resolve([$type => $rows], $locale, $overrideAccess, $depth);
 
         return $rows->map(fn (object $row) => $this->hydrate($type, $row, $locale, $internal, loaded: $loaded));
@@ -170,7 +170,7 @@ class ContentStore
             ? new LengthAwarePaginator($none, $query->getCountForPagination(), $perPage, $page, ['path' => Paginator::resolveCurrentPath()])
             : $this->sortable($query, $type)->paginate($perPage, page: $page);
         $entries->setCollection($this->whole($query, $type, $entries->getCollection()));
-        $this->attach($type, $entries->items(), locale: $locale);
+        $this->attach($type, $entries->items());
         $loaded = $this->resolve([$type => $entries->items()], $locale, $overrideAccess, $depth);
 
         return $entries->through(fn (object $row) => $this->hydrate($type, $row, $locale, $internal, loaded: $loaded));
@@ -189,8 +189,8 @@ class ContentStore
 
     /*
      | The entry a path leads to in a locale, whatever its type: the lookup
-     | the paths answer, then the entry read as findById() reads it. Null
-     | where nothing gives entries paths.
+     | the paths answer, then the entry read as findById() reads it, if it
+     | still answers to that path. Null where nothing gives entries paths.
      |
      | Null, rather than refused, for a type the caller may not read. The
      | caller named a path and not a type, and a refusal would tell it the
@@ -206,7 +206,10 @@ class ContentStore
             return null;
         }
 
-        return $this->findById($type, $found[1], $locale, $overrideAccess, $depth);
+        $entry = $this->findById($type, $found[1], $locale, $overrideAccess, $depth);
+
+        /* Moved since the lookup: the path is no longer the entry's own. */
+        return $entry?->uri === $uri ? $entry : null;
     }
 
     /**
@@ -1121,7 +1124,7 @@ class ContentStore
 
         if (! is_subclass_of($type, GlobalSet::class)) {
             $built->template = array_key_exists('template', $changes['fields']) ? $changes['fields']['template'] : $row?->template;
-            $built->uri = $row === null ? null : $this->paths->uris($type, [(int) $row->id], $locale)[(int) $row->id] ?? null;
+            $built->uri = $row === null ? null : $this->paths->held($type, (int) $row->id)[$locale] ?? null;
         }
 
         foreach ($this->mainstay->fields($type) as $name => $field) {
@@ -1440,7 +1443,7 @@ class ContentStore
         $row = $this->select($type, $locale, ['id' => $id], [], $internal)->first()
             ?? throw new RecordNotFoundException("{$type} {$id} was written and is gone from {$locale}.");
 
-        $this->attach($type, [$row], locale: $locale);
+        $this->attach($type, [$row]);
 
         return $this->hydrate($type, $row, $locale, $internal, $only, $this->resolve([$type => [$row]], $locale, $overrideAccess, self::DEPTH));
     }
@@ -1516,7 +1519,7 @@ class ContentStore
 
             if ($overrideAccess || $this->gate($target)->allows('viewAny', [$target, $target])) {
                 $next[$target] = $this->query($target, $locale)->whereIntegerInRaw("{$target::handle()}.id", array_values($list))->get();
-                $this->attach($target, $next[$target], locale: $locale);
+                $this->attach($target, $next[$target]);
             }
         }
 
@@ -1544,12 +1547,8 @@ class ContentStore
      | under the field's column as the ids it holds in order, so every read,
      | save and check after this takes it as it takes a column. One query per
      | Terms field for all the rows.
-     |
-     | Given the locale it was read in, an entry's rows get the path they
-     | answer to there as `uri` the same way, from one lookup for the rows
-     | together: null where nothing gives them paths.
      */
-    private function attach(string $type, iterable $rows, bool $lock = false, ?string $locale = null): void
+    private function attach(string $type, iterable $rows, bool $lock = false): void
     {
         $rows = collect($rows);
 
@@ -1572,16 +1571,6 @@ class ContentStore
             foreach ($rows as $row) {
                 $row->{Str::snake($name)} = $held->get((int) $row->id, collect())->map(fn (object $pivot) => (int) $pivot->term_id)->values()->all();
             }
-        }
-
-        if ($locale === null || ! is_subclass_of($type, Entry::class)) {
-            return;
-        }
-
-        $uris = $this->paths->uris($type, $rows->map(fn (object $row) => (int) $row->id)->all(), $locale);
-
-        foreach ($rows as $row) {
-            $row->uri = $uris[(int) $row->id] ?? null;
         }
     }
 
@@ -1792,7 +1781,8 @@ class ContentStore
             ->select([
                 ...array_map(fn (string $column) => "{$handle}.{$column}", ['id', 'owner_id', 'published_by', ...($routed ? ['template'] : []), 'created_at', 'updated_at', ...array_keys($shared)]),
                 ...array_map(fn (string $column) => "{$locales}.{$column}", array_keys($localized)),
-            ]);
+            ])
+            ->when($routed, fn (Builder $query) => $this->paths->selectUri($query, $type, $locale));
     }
 
     /*
@@ -2574,7 +2564,7 @@ class ContentStore
             $entry->locale = $locale;
 
             if ($routed && $only === null) {
-                $entry->uri = $row->uri;
+                $entry->uri = $row->uri ?? null;
             }
         }
 

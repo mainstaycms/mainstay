@@ -66,9 +66,13 @@ class ApiController
         return $this->answer(fn () => $this->operations->get($type, $id, $request->query('locale'), $this->integer($request, 'depth')));
     }
 
+    /* No path is a list or anything but UTF-8, so either finds nothing, as an
+       empty one does, rather than reaching the 404 that repeats it. */
     public function path(Request $request): JsonResponse
     {
-        return $this->answer(fn () => $this->operations->path((string) $request->query('uri', ''), $request->query('locale'), $this->integer($request, 'depth')));
+        $uri = $request->query('uri', '');
+
+        return $this->answer(fn () => $this->operations->path(is_string($uri) && mb_check_encoding($uri, 'UTF-8') ? $uri : '', $request->query('locale'), $this->integer($request, 'depth')));
     }
 
     public function store(Request $request, string $type): JsonResponse

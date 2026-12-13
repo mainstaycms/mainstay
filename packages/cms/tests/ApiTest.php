@@ -146,6 +146,19 @@ class ApiTest extends DatabaseTestCase
     }
 
     #[Test]
+    public function a_path_given_as_a_list_or_not_in_utf8_finds_nothing(): void
+    {
+        Mainstay::create(Person::class, ['title' => 'Grace', 'slug' => 'grace'], overrideAccess: true);
+        $secret = $this->token();
+
+        $this->read('/path?uri[]=/people/grace', $secret)->assertNotFound();
+        $this->read('/path?uri[]=/people/grace&uri[]=/people/ada', $secret)->assertNotFound();
+        $this->read('/path?uri=%ff', $secret)->assertNotFound();
+        $this->read('/path?uri=/people/%ff', $secret)->assertNotFound();
+        $this->read('/path?uri[]=/people/grace&locale=de', $secret)->assertUnprocessable();
+    }
+
+    #[Test]
     public function nobody_never_reads_an_internal_field_whatever_the_policy_says(): void
     {
         Gate::policy(Essay::class, OpenPolicy::class);

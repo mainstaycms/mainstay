@@ -55,6 +55,10 @@ class SitePlugin extends Plugin
      |
      | The middleware is the host's `mainstay.site.middleware`, `web` unless it
      | says otherwise.
+     |
+     | Not under the API's prefix, which answers its own 404s and 405s: a GET
+     | route there would have the router answer every other method on a path
+     | no API route takes 405, and the GET itself with a page's 404 or redirect.
      */
     public function boot(Application $app): void
     {
@@ -62,8 +66,10 @@ class SitePlugin extends Plugin
            kept one holding the old. */
         $app->bind(Paths::class, UriPaths::class);
 
+        $api = Addresses::apiPrefix();
+
         Route::get('{mainstayPath}', RenderController::class)
-            ->where('mainstayPath', '.*')
+            ->where('mainstayPath', $api === null ? '.*' : '(?!'.preg_quote(ltrim($api, '/')).'(?:/|$)).*')
             ->fallback()
             ->middleware(config('mainstay.site.middleware', ['web']))
             ->name('mainstay.site');

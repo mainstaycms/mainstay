@@ -3,6 +3,7 @@
 namespace Mainstay\Database;
 
 use Closure;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Validation\ValidationException;
 use Mainstay\Content\Entry;
 
@@ -57,11 +58,9 @@ interface Paths
      */
     public function held(string $type, int $id): array;
 
-    /**
-     * @param  list<int>  $ids
-     * @return array<int, string> the address each of the entries has in a locale, by id, for those that have one
-     */
-    public function uris(string $type, array $ids, string $locale): array;
+    /* Adds to the store's read of a type's entries in a locale the address
+       each has there, as `uri`, read in the same statement as their fields. */
+    public function selectUri(Builder $query, string $type, string $locale): void;
 
     /**
      * @return array{0: string, 1: int}|null the type's handle and the id of the entry an address leads to

@@ -66,8 +66,8 @@ class Addresses
     /*
      | What a request for a locale's path reaches instead of the entry that
      | holds it, or null when nothing does: a route of Mainstay's own, or
-     | another locale whose prefix the path runs into -- `/nl` in an
-     | unprefixed English beside a Dutch at `/nl`.
+     | the API's prefix, or another locale whose prefix the path runs into --
+     | `/nl` in an unprefixed English beside a Dutch at `/nl`.
      |
      | The routes are asked of the router, which is what answers the request:
      | every one named `mainstay.*` but the catch-all, so the admin at any
@@ -89,9 +89,26 @@ class Addresses
             }
         }
 
+        if (($api = self::apiPrefix()) !== null && $this->under($path, $api)) {
+            return "the API's prefix {$api}";
+        }
+
         $reached = $this->resolve($base['host'] ?? '', $path)[0];
 
         return $reached === $locale ? null : "{$reached}'s prefix {$this->mainstay->locales()[$reached]['prefix']}";
+    }
+
+    /*
+     | The API's prefix, `/api/mainstay`: every path under it is the API's, on
+     | every host, so the catch-all leaves it alone and no page is put there.
+     | Null for an API at the root, which then has only the paths its routes
+     | take.
+     */
+    public static function apiPrefix(): ?string
+    {
+        $prefix = trim((string) config('mainstay.api.prefix'), '/');
+
+        return $prefix === '' ? null : "/{$prefix}";
     }
 
     /* A locale's path under its prefix: `/nl` for its `/`, not `/nl/`. */

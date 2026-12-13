@@ -3,6 +3,7 @@
 namespace Mainstay\Tests;
 
 use Carbon\CarbonImmutable;
+use Closure;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Auth\Access\Response;
 use Illuminate\Auth\GenericUser;
@@ -966,6 +967,53 @@ class ContentTest extends DatabaseTestCase
         $this->assertTrue($deleted);
         $this->assertSame('Hello', DB::table('post_locales')->value('title'));
         $this->assertSame(0, DB::table('uris')->count());
+    }
+
+    /*
+     | Another save moving the post to /blog/moved, landing right after the
+     | first statement whose SQL holds `$table`.
+     */
+    private function moveAfterFirstRead(int $id, string $table): Closure
+    {
+        $moved = false;
+        DB::listen(function ($query) use ($id, $table, &$moved) {
+            $sql = strtolower($query->sql);
+
+            if (! $moved && str_starts_with($sql, 'select') && str_contains($sql, $table)) {
+                $moved = true;
+                DB::table('post_locales')->where('parent_id', $id)->update(['slug' => 'moved']);
+                DB::table('uris')->where('entry_id', $id)->update(['uri' => '/blog/moved']);
+            }
+        });
+
+        return function () use (&$moved) {
+            return $moved;
+        };
+    }
+
+    #[Test]
+    public function a_read_a_move_overtook_answers_the_path_of_the_slug_it_read(): void
+    {
+        $id = $this->writePost()->id;
+        $moved = $this->moveAfterFirstRead($id, 'post_locales');
+
+        $post = Mainstay::findById(Post::class, $id, locale: 'en', overrideAccess: true);
+
+        $this->assertTrue($moved());
+        $this->assertSame("/blog/{$post->slug}", $post->uri);
+    }
+
+    #[Test]
+    public function a_path_the_entry_moved_from_since_its_lookup_finds_nothing(): void
+    {
+        $id = $this->writePost()->id;
+        $moved = $this->moveAfterFirstRead($id, 'uris');
+
+        $found = Mainstay::findByUri('/blog/hello', locale: 'en', overrideAccess: true);
+
+        $this->assertTrue($moved());
+        $this->assertNull($found, 'Found at '.$found?->uri);
+        $this->assertSame('moved', Mainstay::findByUri('/blog/moved', locale: 'en', overrideAccess: true)->slug);
     }
 
     #[Test]

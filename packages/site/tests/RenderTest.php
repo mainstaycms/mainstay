@@ -94,6 +94,11 @@ class RenderTest extends DatabaseTestCase
         $app['config']->set('mainstay.api.prefix', 'content');
     }
 
+    protected function apiUnderAbout($app): void
+    {
+        $app['config']->set('mainstay.api.prefix', 'about');
+    }
+
     protected function stateless($app): void
     {
         $app['config']->set('mainstay.site.middleware', []);
@@ -362,6 +367,38 @@ class RenderTest extends DatabaseTestCase
             ValidationException::class,
             'The path /content is answered by the route mainstay.api.index in en.',
         );
+    }
+
+    #[Test]
+    public function the_apis_paths_are_left_to_the_api_which_answers_its_own_404s_and_405s(): void
+    {
+        $this->patchJson('/api/mainstay/entries/post/abc')->assertNotFound();
+        $this->deleteJson('/api/mainstay/entries/post/-1')->assertNotFound();
+        $this->postJson('/api/mainstay/drafts/abc/publish')->assertNotFound();
+        $this->putJson('/api/mainstay/globals')->assertNotFound();
+        $this->getJson('/api/mainstay/drafts/1/publish')->assertMethodNotAllowed();
+        $this->getJson('/api/mainstay/entries/post/abc/')->assertNotFound();
+        $this->getJson('/api/mainstay/nowhere')->assertNotFound()->assertJsonPath('message', 'The route api/mainstay/nowhere could not be found.');
+
+        /* Whole segments: beside the prefix, the pages go on. */
+        Mainstay::create(Leaf::class, ['title' => 'X', 'slug' => 'api'], locale: 'en', overrideAccess: true);
+
+        $this->get('/api')->assertOk()->assertSee('leaf: X');
+    }
+
+    #[Test]
+    #[DefineEnvironment('apiUnderAbout')]
+    public function a_path_under_the_apis_prefix_is_refused_where_no_api_route_answers_it(): void
+    {
+        $this->assertThrows(
+            fn () => Mainstay::create(Page::class, ['title' => 'Team', 'section' => 'about', 'slug' => 'team'], locale: 'en', overrideAccess: true),
+            ValidationException::class,
+            "The path /about/team is answered by the API's prefix /about in en.",
+        );
+
+        Mainstay::create(Page::class, ['title' => 'Team', 'section' => 'work', 'slug' => 'team'], locale: 'en', overrideAccess: true);
+
+        $this->assertSame(1, DB::table('page')->count());
     }
 
     #[Test]

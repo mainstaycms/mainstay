@@ -4,6 +4,7 @@ namespace Mainstay\Site;
 
 use Closure;
 use Illuminate\Database\Query\Builder;
+use Illuminate\Database\Query\JoinClause;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -17,7 +18,7 @@ use ReflectionClass;
 
 /*
  | The `uris` table: one path to one entry, per site and locale, which every
- | save writes from the type's #[Route], every read looks up in one batch and every
+ | save writes from the type's #[Route], every read joins and every
  | lookup asks. Rows are deleted rather than soft-deleted, so a trashed entry's path
  | stops resolving in the same request.
  |
@@ -206,16 +207,21 @@ class UriPaths implements Paths
         return DB::table('uris')->where('type', $type::handle())->where('entry_id', $id)->pluck('uri', 'locale')->all();
     }
 
-    /* One query for all the entries, which is what keeps a page of a list
-       from asking once per row. */
-    public function uris(string $type, array $ids, string $locale): array
+    /* Joined rather than looked up after: a path read on its own could
+       already belong to a slug written since the fields were read. */
+    public function selectUri(Builder $query, string $type, string $locale): void
     {
-        if ($ids === [] || ! $this->routed($type)) {
-            return [];
+        if (! $this->routed($type)) {
+            return;
         }
 
-        return DB::table('uris')->where('type', $type::handle())->where('locale', $locale)->whereIntegerInRaw('entry_id', $ids)
-            ->pluck('uri', 'entry_id')->mapWithKeys(fn (mixed $uri, mixed $id) => [(int) $id => $uri])->all();
+        $handle = $type::handle();
+
+        $query->leftJoin('uris', fn (JoinClause $join) => $join
+            ->on('uris.entry_id', '=', "{$handle}.id")
+            ->where('uris.type', $handle)
+            ->where('uris.locale', $locale))
+            ->addSelect('uris.uri');
     }
 
     /* Null without a query for a path that is not lowercase segments, which

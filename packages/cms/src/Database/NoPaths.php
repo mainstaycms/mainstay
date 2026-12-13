@@ -3,6 +3,7 @@
 namespace Mainstay\Database;
 
 use Closure;
+use Illuminate\Database\Query\Builder;
 use Mainstay\Content\Entry;
 
 /*
@@ -37,10 +38,7 @@ class NoPaths implements Paths
         return [];
     }
 
-    public function uris(string $type, array $ids, string $locale): array
-    {
-        return [];
-    }
+    public function selectUri(Builder $query, string $type, string $locale): void {}
 
     public function lookup(string $uri, string $locale, int $site): ?array
     {
