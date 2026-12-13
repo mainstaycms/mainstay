@@ -54,7 +54,7 @@ func embeddedTargets(ctx context.Context, types content.Types, view View, locale
 		if len(ids) == 0 || !mayRead {
 			continue
 		}
-		entries, err := readEntries(ctx, seen, whereIDIn(ctx, entriesOf(seen, locale), seen.Table()+".id", ids))
+		entries, err := readEntries(ctx, seen, locale, whereIDIn(ctx, entriesOf(seen, locale), seen.Table()+".id", ids))
 		if err != nil {
 			return nil, fmt.Errorf("reading %s targets: %w", target.Handle, err)
 		}

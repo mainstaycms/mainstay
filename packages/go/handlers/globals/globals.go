@@ -18,10 +18,7 @@ func Show(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	query, err := handlers.Query(r)
-	if err != nil {
-		return web.Fail(err)
-	}
+	query := handlers.Query(r)
 
 	locale, err := handlers.QueryLocale(r, query)
 	if err != nil {

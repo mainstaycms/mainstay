@@ -7,6 +7,7 @@ import (
 	"mime"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 
 	"go.laravel.com/web"
@@ -91,17 +92,50 @@ func readable(r *web.Request, declared content.Type) (content.Type, error) {
 	return view, nil
 }
 
-// Query is the query string, and a 422 for one net/url cannot read whole: it
-// drops a pair holding a ';' or a bad escape silently, so sort=title;drop or
-// locale=%zz would read as not given instead of as the unknown value it is.
-// Handlers read it after RouteType, so a 401 says nothing about the query.
-func Query(r *web.Request) (url.Values, error) {
-	query, err := url.ParseQuery(r.URL.RawQuery)
-	if err != nil {
-		return nil, web.Errorf(http.StatusUnprocessableEntity, "the query string may not contain ';' or a malformed escape")
+// Query is the query string as the contract's other apps read it, where net/url
+// would drop a pair holding a ';' or a bad escape: those are the characters they
+// are, and of a parameter given twice, or as a list after, the last stands, stripped
+// as a body's strings are. Every where is kept, to be refused. Handlers read it after RouteType, so a 401 says
+// nothing about the query.
+func Query(r *web.Request) url.Values {
+	return parseQuery(r.URL.RawQuery)
+}
+
+func parseQuery(raw string) url.Values {
+	query := url.Values{}
+	for pair := range strings.SplitSeq(raw, "&") {
+		name, value, _ := strings.Cut(pair, "=")
+		name, value = formDecoded(name), formDecoded(value)
+		base, _, isList := strings.Cut(name, "[")
+		switch {
+		case base == "where":
+			query.Add(name, value)
+		case isList:
+			query.Del(base)
+		default:
+			query.Set(name, content.Trimmed(value))
+		}
 	}
 
-	return query, nil
+	return query
+}
+
+// A '%', with the two hex digits of an escape where it has them.
+var percent = regexp.MustCompile(`%(?:[0-9A-Fa-f]{2})?`)
+
+// formDecoded is a name or value of a query: a '+' is a space, and a '%' that
+// starts no escape is itself.
+func formDecoded(text string) string {
+	// No escape is left that could fail.
+	decoded, _ := url.QueryUnescape(percent.ReplaceAllStringFunc(text, func(found string) string {
+		if found == "%" {
+			return "%25"
+		}
+
+		return found
+	}))
+
+	return decoded
 }
 
 // JSONBody is the bytes of a body sent as application/json: a 413 past the

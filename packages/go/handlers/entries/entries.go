@@ -19,10 +19,7 @@ func Index(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	query, err := handlers.Query(r)
-	if err != nil {
-		return web.Fail(err)
-	}
+	query := handlers.Query(r)
 
 	where, err := handlers.QueryWhere(query)
 	if err != nil {
@@ -68,10 +65,7 @@ func Show(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	query, err := handlers.Query(r)
-	if err != nil {
-		return web.Fail(err)
-	}
+	query := handlers.Query(r)
 
 	locale, err := handlers.QueryLocale(r, query)
 	if err != nil {

@@ -10,6 +10,8 @@ type Entry struct {
 	CreatedAt time.Time
 	UpdatedAt time.Time
 	Values    map[string]any
+	// URI is the path in the locale read, nil for a type with no route.
+	URI *string
 }
 
 // Payload is an entry as the API serves it.
@@ -28,7 +30,7 @@ func (t Type) PayloadOf(locale string, entry Entry, embedded map[Ref]Payload) Pa
 	}
 	// Only an entry can be routed.
 	if !t.IsGlobal() {
-		payload["uri"] = nil
+		payload["uri"] = entry.URI
 	}
 
 	for _, field := range t.AllFields() {

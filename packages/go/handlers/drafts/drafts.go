@@ -21,10 +21,7 @@ var wholeNumber = regexp.MustCompile(`^-?[0-9]+$`)
 // Index is the draft of the entry or global the query names. The caller is
 // judged before the draft is looked for, so a refusal says nothing about it.
 func Index(r *web.Request) *web.Response {
-	query, err := handlers.Query(r)
-	if err != nil {
-		return web.Fail(err)
-	}
+	query := handlers.Query(r)
 	declared, err := draftable(r, content.Trimmed(query.Get("type")))
 	if err != nil {
 		return web.Fail(err)
@@ -75,10 +72,7 @@ func Show(r *web.Request) *web.Response {
 	if err := access.CallerOf(r).AuthorizeDraft(declared, subject.IsLiveEntry(), subject.Owner); err != nil {
 		return web.Fail(err)
 	}
-	query, err := handlers.Query(r)
-	if err != nil {
-		return web.Fail(err)
-	}
+	query := handlers.Query(r)
 	locale, err := handlers.QueryLocale(r, query)
 	if err != nil {
 		return web.Fail(err)

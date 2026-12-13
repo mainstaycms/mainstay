@@ -14,6 +14,7 @@ import (
 	"mainstay/handlers/drafts/publications"
 	"mainstay/handlers/entries"
 	"mainstay/handlers/globals"
+	"mainstay/handlers/path"
 	"mainstay/handlers/types"
 	"mainstay/middleware"
 )
@@ -48,6 +49,8 @@ func API(route *routing.Router, cfg *config.Config) {
 	// the 403.
 	route.Delete("/entries/{type}/{id}", entries.Destroy).Where("id", routing.Number).
 		Middleware(middleware.LeaveBodyUnread{})
+
+	route.Get("/path", path.Show)
 
 	route.Get("/drafts", drafts.Index)
 	route.Get("/drafts/{id}", drafts.Show).Where("id", routing.Number)

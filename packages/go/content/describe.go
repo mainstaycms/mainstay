@@ -74,6 +74,7 @@ func (t Type) Describe() Description {
 		Shape:  shape,
 		Input:  Input{Type: "object", Title: studlyCase(t.Handle), Properties: properties, Required: required},
 		Public: t.Public,
+		Routed: !t.Route.IsZero(),
 	}
 }
 

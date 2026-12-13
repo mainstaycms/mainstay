@@ -33,7 +33,7 @@ func GlobalNotWrittenIn(declared content.Type, locale string) error {
 
 // FindGlobal answers 404 where the global is not written in the locale.
 func FindGlobal(ctx context.Context, declared content.Type, locale string) (content.Entry, error) {
-	records, err := readEntries(ctx, declared, entriesOf(declared, locale))
+	records, err := readEntries(ctx, declared, locale, entriesOf(declared, locale))
 	if err != nil {
 		return content.Entry{}, err
 	}

@@ -24,6 +24,10 @@ func (t Type) Preview(held Held, locale string, shared, localized *Entry) Previe
 	if localized != nil {
 		preview.Entry = *localized
 	}
+	// A locale the draft adds is not written, so it has no path.
+	if localized == nil {
+		preview.Entry.URI = nil
+	}
 	preview.Entry.Values = maps.Clone(preview.Entry.Values)
 	if preview.Entry.Values == nil {
 		preview.Entry.Values = map[string]any{}

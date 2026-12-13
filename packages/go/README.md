@@ -1,9 +1,9 @@
 # Mainstay, Go
 
-Slices 1 to 11 of Mainstay as a native app on [Laravel for Go](https://laravel.com/go/docs): the content
+Slices 1 to 12 of Mainstay as a native app on [Laravel for Go](https://laravel.com/go/docs): the content
 API of `contract/api.openapi.yaml` (entries with scalar fields, locales, API tokens, `where`
 filtering, creating, updating, translating and trashing entries, reading and writing globals, relations between entries and
-`depth`, taxonomies and terms fields, rich text, drafts and publishing), mounted at `/api/mainstay`. It passes the black-box suite in `contract/suite`.
+`depth`, taxonomies and terms fields, rich text, drafts and publishing, paths), mounted at `/api/mainstay`. It passes the black-box suite in `contract/suite`.
 
 ## Run it
 
@@ -22,8 +22,8 @@ Tests (`go test ./...`) run on the database `DATABASE_URL` names. On PostgreSQL 
 framework makes its own `_test_N` databases beside it, so the user must be allowed to create
 databases; on SQLite they run in memory.
 
-The contract suite, from the repository root. It creates, updates and trashes entries in `sample`, `scrap`, `link`, `card` and
-`label` and writes
+The contract suite, from the repository root. It creates, updates and trashes entries in `sample`, `scrap`, `link`, `card`,
+`page`, `brief` and `label` and writes
 globals the seed leaves unwritten (`essay`, `notice` and `ticker` included), and saves, publishes and
 discards drafts, so seed again before each run:
 
@@ -198,6 +198,35 @@ saves merge one after another, publishes write once and the rest find nothing, a
 stays stored and every draft route answers 404 for it. Nothing limits a draft's size or the number of
 drafts but the 1 MiB body of each save.
 
+## Paths
+
+A type with a route gives each entry one path per locale it is written in, `uri` in its payload, and
+`GET /path?uri=&locale=&depth=` finds the entry there. `contract/content-model.md` ("Paths") has the rules.
+
+```go
+content.MustDeclare[Page](content.Options{Plural: "pages", Public: true, Route: content.Route{
+	ByLocale: map[string]string{"en": "/{section}/{slug}", "nl": "/{section}/pagina/{slug}"},
+}})
+content.MustDeclare[Brief](content.Options{Plural: "briefs", Route: content.Route{Every: "/news/about"}})
+```
+
+Where each locale is served is `site.Prefixes` in `site/types.go`: `en` at the root and `nl` under `/nl`. A path
+is within its locale, the prefix left off. No path may be one the app answers: `/api/mainstay`, `/storage` and
+everything under them, and `/up`, as served under the locale's prefix.
+
+Paths are rows of `mainstay_paths`, unique on `(locale, path)`, so of writes racing for one the database lets
+one have it and the rest get the 422 of a taken path. A write builds them in its transaction, a trash deletes
+them.
+
+`mainstay:sync` also builds the paths that entries of a routed type lack, such as those written before their
+type had a route, the lowest id first where two want one. An entry whose path cannot be built (a value that is
+no path segment, or a path that is taken, too long or answered by something else) keeps a null `uri`, and sync
+names it. A write of such an entry is refused only where it adds a locale or names a field that locale's path
+is built from, so other fields stay editable and each locale can be put right on its own. Each path is built in
+a transaction of its own with the entry's row held, after the schema changes commit, so an entry trashed meanwhile
+is left without one. Sync also deletes the paths of a type that no longer declares a route, and those of entries
+that are trashed or gone. A changed pattern moves no path until the entry is written.
+
 ## Locales
 
 The content locales are `site.Locales` in `site/types.go`, the default first: `en` and `nl`.
@@ -242,8 +271,8 @@ A table per type, as in PHP: `<handle>` with `id`, a column per shared field, `c
 `parent_id`) and a column per localized field. Columns are the field names in snake_case. A global's table has
 a unique `site_id` in place of `owner_id` and `deleted_at`. There are no migrations.
 
-`mainstay:sync` also creates `mainstay_roles`, `mainstay_users`, `mainstay_tokens` and `mainstay_drafts`
-where they are
+`mainstay:sync` also creates `mainstay_roles`, `mainstay_users`, `mainstay_tokens`, `mainstay_drafts` and
+`mainstay_paths` where they are
 missing, and does not compare ones that exist.
 
 `mainstay:sync` creates the tables and columns the declarations lack. It never drops anything:
@@ -255,7 +284,7 @@ rows, and a field whose `localized` changed. PostgreSQL and SQLite apply a sync 
 transaction; on MySQL a statement that fails leaves the earlier ones applied, and a half-made table may then need repair by hand.
 
 `mainstay:seed` loads the entries, roles, accounts and tokens of a seed file, replacing those there and
-deleting every draft, and refuses a file whose
+deleting every draft and path (building the paths of the entries loaded), and refuses a file whose
 locale or type list is not the declared one. On PostgreSQL it also moves each id sequence past the
 seeded ids.
 

@@ -134,6 +134,9 @@ func (f Field) fromString(text string) (any, error) {
 	if strings.ContainsRune(text, 0) {
 		return nil, errors.New("holds a NUL byte")
 	}
+	if f.inPath && !slugPattern.MatchString(text) {
+		return nil, errors.New("is part of a path, so it takes lowercase letters and digits with single hyphens between them")
+	}
 
 	switch f.Type {
 	case Text:

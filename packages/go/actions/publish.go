@@ -120,6 +120,9 @@ func publishNewEntry(ctx context.Context, declared content.Type, locales content
 			return Published{}, fmt.Errorf("publishing a new %s in %s: %w", declared.Handle, update.Locale, err)
 		}
 	}
+	if err := settlePaths(ctx, declared, id, everyLocale); err != nil {
+		return Published{}, err
+	}
 	entry, err := FindEntry(ctx, declared, updates[0].Locale, id)
 
 	return Published{Locale: updates[0].Locale, Entry: entry}, err
@@ -148,6 +151,9 @@ func publishEntry(ctx context.Context, declared content.Type, locales content.Lo
 	}
 
 	if err := writeEntry(ctx, declared, id, updates...); err != nil {
+		return Published{}, err
+	}
+	if err := settlePaths(ctx, declared, id, pathsOwed(declared, updates...)); err != nil {
 		return Published{}, err
 	}
 	entry, err := FindEntry(ctx, declared, updates[0].Locale, id)

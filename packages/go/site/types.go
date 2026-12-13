@@ -14,6 +14,9 @@ import (
 // Locales are the content locales, the default one first.
 var Locales = content.NewLocales("en", "nl")
 
+// Prefixes is where each content locale is served: "" for the root.
+var Prefixes = map[string]string{"en": "", "nl": "/nl"}
+
 var Types = content.NewTypes(
 	content.MustDeclare[Article](content.Options{Plural: "articles", Public: true}),
 	content.MustDeclare[BlogPost](content.Options{Plural: "blog_posts", Public: true}),
@@ -36,6 +39,10 @@ var Types = content.NewTypes(
 	content.MustDeclare[Essay](content.Options{Plural: "essays", Public: true}),
 	content.MustDeclareGlobal[Notice](content.Options{Public: true}),
 	content.MustDeclareGlobal[Ticker](content.Options{Public: true}),
+	content.MustDeclare[Page](content.Options{Plural: "pages", Public: true, Route: content.Route{
+		ByLocale: map[string]string{"en": "/{section}/{slug}", "nl": "/{section}/pagina/{slug}"},
+	}}),
+	content.MustDeclare[Brief](content.Options{Plural: "briefs", Route: content.Route{Every: "/news/about"}}),
 )
 
 type Article struct {
@@ -186,3 +193,12 @@ type Ticker struct {
 	Code     *string `json:"code"`
 	Secret   *string `json:"secret" cms:"internal"`
 }
+
+// Page and Brief have paths, and no entries in the seed: the contract suite writes them.
+type Page struct {
+	Section string       `json:"section"`
+	Slug    string       `json:"slug" cms:"localized"`
+	Parent  *content.Ref `json:"parent" to:"page"`
+}
+
+type Brief struct{}

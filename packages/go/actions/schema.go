@@ -11,6 +11,7 @@ import (
 	"go.laravel.com/schema"
 
 	"mainstay/content"
+	"mainstay/paths"
 )
 
 // Column kinds that are no field type.
@@ -66,8 +67,9 @@ type change struct {
 	add     []column
 }
 
-// Sync creates the access and drafts tables and what the declarations lack, and describes
-// what it did. It drops nothing. Where the database does not match a declaration it
+// Sync creates the access, drafts and paths tables and what the declarations lack,
+// builds the paths routed entries lack, and describes what it did. It drops no table
+// or column. Where the database does not match a declaration it
 // returns an error naming every difference, before changing anything.
 func Sync(ctx context.Context, types content.Types) ([]string, error) {
 	dialect := db.From(ctx).Dialect()
@@ -98,8 +100,13 @@ func Sync(ctx context.Context, types content.Types) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	// After the commit, so each entry is held only while its own path is built.
+	built, err := buildMissingPaths(ctx, types)
+	if err != nil {
+		return nil, fmt.Errorf("building paths: %w", err)
+	}
 
-	return done, nil
+	return append(done, built...), nil
 }
 
 func syncTables(ctx context.Context, types content.Types) ([]string, error) {
@@ -117,6 +124,11 @@ func syncTables(ctx context.Context, types content.Types) ([]string, error) {
 		return nil, err
 	}
 	done = append(done, drafts...)
+	pathsCreated, err := paths.CreateTable(ctx)
+	if err != nil {
+		return nil, err
+	}
+	done = append(done, pathsCreated...)
 	for _, pending := range changes {
 		if err := apply(ctx, pending); err != nil {
 			return nil, fmt.Errorf("changing %s: %w", pending.table.name, err)
@@ -128,6 +140,10 @@ func syncTables(ctx context.Context, types content.Types) ([]string, error) {
 		for _, added := range pending.add {
 			done = append(done, "Added column "+pending.table.name+"."+added.name)
 		}
+	}
+	// Entries written before their type had a route, or before it lost one.
+	if err := paths.DeleteUnrouted(ctx, types); err != nil {
+		return nil, err
 	}
 
 	return done, nil

@@ -7,6 +7,7 @@ import (
 	"go.laravel.com/config"
 
 	"mainstay/content"
+	"mainstay/paths"
 	"mainstay/site"
 )
 
@@ -15,10 +16,25 @@ type Services struct {
 	Types content.Types
 	// Locales are the content locales, the default one first.
 	Locales content.Locales
+	// Addresses is where paths are served, and what else answers there.
+	Addresses paths.Addresses
 }
 
+// The paths the app's own routes are served on; the framework serves its disks
+// under /storage.
+const (
+	APIPrefix   = "/api/mainstay"
+	HealthPath  = "/up"
+	storagePath = "/storage"
+)
+
 func New(env *config.Env, app *laravel.App) Services {
-	return Services{Types: site.Types, Locales: site.Locales}
+	addresses := paths.Addresses{Prefixes: site.Prefixes, Under: []string{APIPrefix, storagePath}, At: []string{HealthPath}}
+	if err := paths.Check(site.Types, site.Locales, addresses); err != nil {
+		panic(err)
+	}
+
+	return Services{Types: site.Types, Locales: site.Locales, Addresses: addresses}
 }
 
 func From(ctx context.Context) *Services {

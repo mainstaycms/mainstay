@@ -61,6 +61,9 @@ type Field struct {
 	Many bool     `json:"many,omitempty"`
 	// Of is the taxonomy of a terms field.
 	Of string `json:"of,omitempty"`
+	// inPath marks a field the type's route builds a path from, which takes a
+	// path segment only.
+	inPath bool
 }
 
 // Shape says whether a type holds many entries or one record. The zero shape is
@@ -84,6 +87,8 @@ type Type struct {
 	// Public lets a caller without a token read the type.
 	Public bool    `json:"public"`
 	Fields []Field `json:"fields"`
+	// Route gives each entry a path per locale.
+	Route Route `json:"route,omitzero"`
 }
 
 const (
@@ -191,7 +196,14 @@ func (t Type) AllFields() []Field {
 		{Name: ContentField, Type: RichText, Localized: true},
 	}
 
-	return append(implicit, t.Fields...)
+	fields := append(implicit, t.Fields...)
+	for _, name := range t.Route.Placeholders() {
+		for index := range fields {
+			fields[index].inPath = fields[index].inPath || fields[index].Name == name
+		}
+	}
+
+	return fields
 }
 
 func (t Type) Field(name string) (Field, bool) {
@@ -233,6 +245,9 @@ func (t Type) Validate() error {
 			return fmt.Errorf("type %s declares field %s twice", t.Handle, field.Name)
 		}
 		seen[field.Name] = true
+	}
+	if err := t.validateRoute(); err != nil {
+		return fmt.Errorf("type %s: %w", t.Handle, err)
 	}
 
 	return nil

@@ -306,6 +306,15 @@ func TestASemicolonInTheQueryIsTakenAsGiven(t *testing.T) {
 	}
 }
 
+func TestAStrayEscapeAndARepeatedParameterAreReadAsGiven(t *testing.T) {
+	client := seededClient(t)
+
+	client.GetJSON(apiRoot + "/entries/article?x=;&y=%zz&z=%&;&depth=%201").AssertOK()
+	client.GetJSON(apiRoot+"/entries/article/101?locale=de&locale=nl").AssertOK().AssertJSONPath("locale", "nl")
+	client.GetJSON(apiRoot + "/entries/article/101?locale=nl&locale=de").AssertStatus(422)
+	client.GetJSON(apiRoot + "/entries/article?where=%7B%7D&where=%7B%7D").AssertStatus(422)
+}
+
 func TestAPageFarPastTheLastIsEmptyAndKeepsItsNumber(t *testing.T) {
 	client := seededClient(t)
 

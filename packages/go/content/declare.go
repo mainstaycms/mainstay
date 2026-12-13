@@ -17,6 +17,8 @@ type Options struct {
 	Plural string
 	// Public lets a caller without a token read the type.
 	Public bool
+	// Route gives each entry a path per locale.
+	Route Route
 }
 
 // MustDeclare reads a content type off a struct: the struct's name gives the
@@ -59,6 +61,7 @@ func mustDeclare[T any](options Options, shape Shape) Type {
 		Plural: options.Plural,
 		Public: options.Public,
 		Fields: []Field{},
+		Route:  options.Route,
 	}
 
 	for field := range structure.Fields() {

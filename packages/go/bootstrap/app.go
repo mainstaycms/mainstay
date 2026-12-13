@@ -15,18 +15,16 @@ import (
 	"mainstay/services"
 )
 
-const apiPrefix = "/api/mainstay"
-
 func Options() laravel.Options {
 	return laravel.Options{
 		Routes: laravel.Routes{
 			API:       routes.API,
-			APIPrefix: apiPrefix,
-			Health:    "/up",
+			APIPrefix: services.APIPrefix,
+			Health:    services.HealthPath,
 		},
 
 		Middleware: func(m *laravel.Middleware, cfg *config.Config) {
-			m.Global.Append(middleware.RejectMalformedPath{APIPrefix: apiPrefix})
+			m.Global.Append(middleware.RejectMalformedPath{APIPrefix: services.APIPrefix})
 			// There are no HTML forms here, and a form sent to create is to be
 			// refused as one, not routed as the method it spoofs.
 			m.Remove(framework.SpoofMethods{})

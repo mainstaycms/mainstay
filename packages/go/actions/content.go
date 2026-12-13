@@ -17,6 +17,7 @@ import (
 	"go.laravel.com/web"
 
 	"mainstay/content"
+	"mainstay/paths"
 )
 
 // LoadSeed replaces every entry of the declared types, and every role, account
@@ -33,8 +34,14 @@ func LoadSeed(ctx context.Context, types content.Types, seed content.Seed) error
 		if _, err := db.Table(draftsTable).Delete(ctx); err != nil {
 			return fmt.Errorf("deleting drafts: %w", err)
 		}
+		if err := paths.DeleteAll(ctx); err != nil {
+			return fmt.Errorf("deleting paths: %w", err)
+		}
 		if err := replaceAccess(ctx, seed); err != nil {
 			return fmt.Errorf("seeding access: %w", err)
+		}
+		if _, err := buildMissingPaths(ctx, types); err != nil {
+			return fmt.Errorf("building paths: %w", err)
 		}
 
 		return nil
@@ -147,6 +154,9 @@ func CreateEntry(ctx context.Context, declared content.Type, create content.Crea
 		if err := insertTranslation(ctx, declared, id, create.Locale, create.Values); err != nil {
 			return content.Entry{}, fmt.Errorf("creating a %s in %s: %w", declared.Handle, create.Locale, err)
 		}
+		if err := settlePaths(ctx, declared, id, everyLocale); err != nil {
+			return content.Entry{}, err
+		}
 
 		return FindEntry(ctx, declared, create.Locale, id)
 	})
@@ -217,6 +227,9 @@ func UpdateEntry(ctx context.Context, declared content.Type, id int64, update co
 			return content.Entry{}, err
 		}
 		if err := writeEntry(ctx, declared, id, update); err != nil {
+			return content.Entry{}, err
+		}
+		if err := settlePaths(ctx, declared, id, pathsOwed(declared, update)); err != nil {
 			return content.Entry{}, err
 		}
 
@@ -312,7 +325,12 @@ func translationOf(locales string, id int64, locale string) *db.Query {
 // never given to another entry.
 func TrashEntry(ctx context.Context, declared content.Type, id int64) error {
 	trashed, err := db.TransactionValueWithAttempts(ctx, writeAttempts, func(ctx context.Context) (int64, error) {
-		return notTrashed(declared, id).Update(ctx, db.Values{trashedColumn: writeTime(ctx)})
+		trashed, err := notTrashed(declared, id).Update(ctx, db.Values{trashedColumn: writeTime(ctx)})
+		if err != nil || trashed == 0 {
+			return trashed, err
+		}
+
+		return trashed, paths.Forget(ctx, declared.Handle, id)
 	})
 	if err != nil {
 		return fmt.Errorf("trashing a %s: %w", declared.Handle, err)
@@ -327,7 +345,7 @@ func TrashEntry(ctx context.Context, declared content.Type, id int64) error {
 // FindEntry answers 404 where the type has no entry with that id written in the
 // locale.
 func FindEntry(ctx context.Context, declared content.Type, locale string, id int64) (content.Entry, error) {
-	entries, err := readEntries(ctx, declared, entriesOf(declared, locale).Where(declared.Table()+".id", "=", id))
+	entries, err := readEntries(ctx, declared, locale, entriesOf(declared, locale).Where(declared.Table()+".id", "=", id))
 	if err != nil {
 		return content.Entry{}, err
 	}
@@ -352,7 +370,7 @@ func EntriesPage(ctx context.Context, declared content.Type, locale string, list
 	for _, order := range declared.Orders(listing.Sort) {
 		page = orderBy(page, db.From(ctx).Dialect(), order)
 	}
-	entries, err := readEntries(ctx, declared, page.Limit(listing.PerPage).Offset(listing.Offset()))
+	entries, err := readEntries(ctx, declared, locale, page.Limit(listing.PerPage).Offset(listing.Offset()))
 
 	return entries, total, err
 }
@@ -418,7 +436,7 @@ func entriesOf(declared content.Type, locale string) *db.Query {
 
 // readEntries scans into a struct built from the declaration, so the framework
 // reads each column as its Go type on every database.
-func readEntries(ctx context.Context, declared content.Type, query *db.Query) ([]content.Entry, error) {
+func readEntries(ctx context.Context, declared content.Type, locale string, query *db.Query) ([]content.Entry, error) {
 	fields := declared.AllFields()
 	table := declared.Table()
 
@@ -436,6 +454,13 @@ func readEntries(ctx context.Context, declared content.Type, query *db.Query) ([
 			Type: scanType(field),
 			Tag:  reflect.StructTag(`db:"` + field.Column() + `"`),
 		})
+	}
+
+	routed := !declared.Route.IsZero()
+	if routed {
+		query = withURI(declared, locale, query)
+		columns = append(columns, paths.Table+".path as "+uriColumn)
+		row = append(row, reflect.StructField{Name: "URI", Type: reflect.TypeFor[*string](), Tag: `db:"` + uriColumn + `"`})
 	}
 
 	rows := reflect.New(reflect.SliceOf(reflect.StructOf(row)))
@@ -465,9 +490,26 @@ func readEntries(ctx context.Context, declared content.Type, query *db.Query) ([
 				entries[position].Values[field.Name] = value
 			}
 		}
+		if routed {
+			entries[position].URI = scanned.Field(envelope + len(fields)).Interface().(*string)
+		}
 	}
 
 	return entries, nil
+}
+
+// uriColumn names the path beside the fields, apart from any field's column.
+const uriColumn = "mainstay_uri"
+
+// withURI joins each entry's path in the locale, so it is read in the same
+// statement, and of the same moment, as the fields: a path read on its own could
+// already belong to a newer slug.
+func withURI(declared content.Type, locale string, query *db.Query) *db.Query {
+	return query.LeftJoinOn(paths.Table, func(on *db.Query) *db.Query {
+		return on.WhereColumn(paths.Table+".entry_id", "=", declared.Table()+".id").
+			Where(paths.Table+".type", "=", declared.Handle).
+			Where(paths.Table+".locale", "=", locale)
+	})
 }
 
 // scanType is a pointer for every field, so a null reads as nil.
