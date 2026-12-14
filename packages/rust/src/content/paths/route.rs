@@ -5,6 +5,7 @@ use serde_json::{Map, Value};
 use super::super::content_type::{ContentType, Shape};
 use super::super::field::{Field, FieldKind};
 use crate::app::{API_PREFIX, HEALTH_PATH};
+use crate::routes::media::MEDIA_PREFIX;
 
 /// The longest path stored, as the column holds it.
 pub const LONGEST_PATH: usize = 255;
@@ -118,7 +119,7 @@ pub fn build(pattern: &'static str, values: &Map<String, Value>) -> Result<Strin
 
 /// Whether a request for the path in the locale reaches something other than the entry: another
 /// locale, or a route of this app. The first locale is served at the root and each other under
-/// `/{locale}`. The whole API prefix is the app's, routes it has yet to get included.
+/// `/{locale}`. The whole API and media prefixes are the app's, routes it has yet to get included.
 pub fn is_answered_elsewhere(path: &str, locale: &str, locales: &[String]) -> bool {
     let is_default = locales.first().is_some_and(|default| default == locale);
     let served_at = if is_default {
@@ -133,7 +134,7 @@ pub fn is_answered_elsewhere(path: &str, locale: &str, locales: &[String]) -> bo
     };
     let is_in_another_locale = is_default && locales.iter().skip(1).any(|other| is_under(&format!("/{other}")));
 
-    is_in_another_locale || is_under(API_PREFIX) || served_at == HEALTH_PATH
+    is_in_another_locale || is_under(API_PREFIX) || is_under(MEDIA_PREFIX) || served_at == HEALTH_PATH
 }
 
 /// What a declaration alone shows to be wrong with its route.
@@ -278,6 +279,8 @@ mod tests {
             ("/api/mainstay", "en"),
             ("/api/mainstay/x", "en"),
             ("/up", "en"),
+            ("/media", "en"),
+            ("/media/x", "en"),
         ] {
             assert!(is_answered_elsewhere(path, locale, &locales()), "{locale} {path}");
         }

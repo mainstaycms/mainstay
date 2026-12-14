@@ -40,10 +40,7 @@ pub async fn show(
         .filter(|entry| entry.uri.as_deref() == Some(uri))
         .ok_or_else(missing)?;
 
-    let payload = embed::payload(readable.content_type, entry, locale, depth, |target| {
-        caller.readable(target)
-    })
-    .await?;
+    let payload = embed::payload(readable.content_type, entry, locale, depth, &caller).await?;
 
     Ok(Json(payload))
 }

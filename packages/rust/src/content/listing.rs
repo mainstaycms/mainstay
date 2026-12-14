@@ -96,7 +96,7 @@ pub fn parse_sort(raw: Option<&str>, readable: Readable) -> Result<Vec<SortKey>,
         };
 
         let column = ListingColumn::named(name, readable)
-            .filter(|column| column.kind().relation().is_none())
+            .filter(|column| column.kind().relation().is_none() && !column.kind().is_media())
             .ok_or_else(|| Refusal::unprocessable(format!("cannot sort by `{name}`")))?;
 
         if keys.iter().any(|(taken, _)| taken == name) {

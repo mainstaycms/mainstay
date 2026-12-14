@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::path::Path;
 
 use laravel::db::{self, Driver, Json, Values, seeder, values};
 use laravel::prelude::*;
@@ -9,11 +10,12 @@ use crate::config::content::Content;
 use crate::content;
 use crate::content::content_type::ContentType;
 use crate::content::draft::DRAFTS_TABLE;
+use crate::content::media::{self, MEDIA_TABLE, size};
 use crate::content::paths::PATHS_TABLE;
 use crate::content::seed::{SeedEntry, SeedFile};
 use crate::content::{store, terms};
 
-/// Replace every entry, draft, path, role, account and token with those of the contract's seed file, so a rerun leaves the same state. The tables
+/// Replace every media item, entry, draft, path, role, account and token with those of the contract's seed file, so a rerun leaves the same state. The tables
 /// are `mainstay:sync`'s to create.
 #[seeder(default, without_events)]
 pub async fn database() -> laravel::Result<()> {
@@ -22,6 +24,8 @@ pub async fn database() -> laravel::Result<()> {
     // `db:seed` runs this in a transaction of its own, so a failure leaves the entries as they were...
     db::table(DRAFTS_TABLE).delete().await?;
     db::table(PATHS_TABLE).delete().await?;
+
+    replace_media(&seed).await?;
 
     // All the terms rows first: any type's entries below may write to any taxonomy's.
     for taxonomy in content::types()
@@ -42,11 +46,36 @@ pub async fn database() -> laravel::Result<()> {
         }
 
         if let Some(highest) = entries.iter().map(|entry| entry.id).max() {
-            number_on_from(content_type, highest).await?;
+            number_on_from(&content_type.main_table(), highest).await?;
         }
     }
 
     replace_accounts(&seed).await
+}
+
+/// The media first, which the entries name by id. Their files are content-addressed, so what an
+/// earlier seed wrote is left.
+async fn replace_media(seed: &SeedFile) -> laravel::Result<()> {
+    db::table(MEDIA_TABLE).delete().await?;
+
+    let config = laravel::config();
+    let seed_file = Path::new(&config.section::<Content>().seed_file);
+    let directory = seed_file.parent().unwrap_or(Path::new("."));
+    let sizes = size::declared(content::types());
+
+    for item in &seed.media {
+        let file = directory.join(&item.file);
+        let contents = std::fs::read(&file).with_context(|| format!("`{}` can't be read", file.display()))?;
+        let trashed_at = item.trashed.then(store::now).transpose()?;
+
+        media::add(item.to_new(contents, trashed_at), sizes.clone()).await?;
+    }
+
+    if let Some(highest) = seed.media.iter().map(|item| item.id).max() {
+        number_on_from(MEDIA_TABLE, highest).await?;
+    }
+
+    Ok(())
 }
 
 /// The seed's token secrets are public, so this is for the contract suite, never a real site.
@@ -117,12 +146,10 @@ async fn insert(content_type: &ContentType, entry: &SeedEntry) -> laravel::Resul
 
 /// An id given outright leaves PostgreSQL's sequence behind, so the next entry created would be
 /// given one already taken. MySQL and SQLite move on by themselves.
-async fn number_on_from(content_type: &ContentType, highest: i64) -> laravel::Result<()> {
+async fn number_on_from(table: &str, highest: i64) -> laravel::Result<()> {
     if db::default_connection()?.driver() != Driver::Postgres {
         return Ok(());
     }
-
-    let table = content_type.main_table();
 
     db::query!("SELECT setval(pg_get_serial_sequence({table}, 'id'), {highest})")
         .statement()

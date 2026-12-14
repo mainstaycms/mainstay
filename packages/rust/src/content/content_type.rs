@@ -2,6 +2,8 @@ use laravel::prelude::*;
 use serde_json::{Value, json};
 
 use super::field::{Field, FieldKind, TEXT_MAX_LENGTH};
+use super::media::kind::DOCUMENT_KINDS;
+use super::media::size::FRACTION_MARK;
 use super::paths::route::{self, Route};
 use super::value::takes;
 
@@ -335,15 +337,43 @@ fn validate_field(field: &Field) -> Result<(), String> {
     }
 
     validate_bounds(field)?;
+    validate_media(field)?;
 
-    if field.kind.relation().is_some() && field.default.is_some() {
-        return Err(format!("`{name}` points at entries, so it can't have a default"));
+    if (field.kind.relation().is_some() || field.kind.is_media()) && field.default.is_some() {
+        return Err(format!("`{name}` holds ids, so it can't have a default"));
     }
 
     if let Some(default) = field.default
         && !takes(*field, &default.to_json())
     {
         return Err(format!("field `{name}` has a default it does not take"));
+    }
+
+    Ok(())
+}
+
+/// An image field names at least one size, each a width, or a width and a height, of 1 or more; a
+/// file field accepts extensions the library takes.
+fn validate_media(field: &Field) -> Result<(), String> {
+    let name = field.name;
+    let is_valid = match field.kind {
+        FieldKind::Image(sizes) => {
+            !sizes.is_empty()
+                && sizes.iter().enumerate().all(|(position, (size, dimensions))| {
+                    !size.contains(FRACTION_MARK)
+                        && (1..=2).contains(&dimensions.len())
+                        && !dimensions.contains(&0)
+                        && sizes[..position].iter().all(|(earlier, _)| earlier != size)
+                })
+        }
+        FieldKind::File(accept) => accept
+            .iter()
+            .all(|extension| DOCUMENT_KINDS.iter().any(|kind| kind.extension == *extension)),
+        _ => true,
+    };
+
+    if !is_valid {
+        return Err(format!("field `{name}` can't have the sizes or extensions it declares"));
     }
 
     Ok(())
@@ -500,6 +530,30 @@ mod tests {
         }
         assert!(validate(ContentType::global("banner", "Banner").fields([Field::terms("tags", "tag")])).is_err());
         assert_eq!(tag().contract_form()["shape"], "taxonomy");
+    }
+
+    #[test]
+    fn an_image_needs_sizes_and_a_file_takes_known_extensions() {
+        let validate = |field| ContentType::new("post", "Post", "posts").fields([field]).validate();
+
+        assert_eq!(
+            validate(Field::image("cover", &[("wide", &[1]), ("cut", &[2, 3])])),
+            Ok(())
+        );
+        assert_eq!(validate(Field::file("paper", &["pdf"])), Ok(()));
+        for field in [
+            Field::image("cover", &[]),
+            Field::image("cover", &[("wide", &[])]),
+            Field::image("cover", &[("wide", &[0])]),
+            Field::image("cover", &[("wide", &[1, 2, 3])]),
+            Field::image("cover", &[("wide@0.5", &[1])]),
+            Field::image("cover", &[("wide", &[1]), ("wide", &[2])]),
+            Field::image("cover", &[("wide", &[1])]).default(1),
+            Field::file("paper", &["html"]),
+            Field::file("paper", &[]).max(1),
+        ] {
+            assert!(validate(field).is_err(), "{field:?}");
+        }
     }
 
     #[test]

@@ -10,12 +10,14 @@ publish = false
 name = "app"
 
 [dependencies]
+image = { version = "0.25", default-features = false, features = ["avif", "gif", "jpeg", "png", "webp"] }
 laravel-rust = { version = "0.2", features = ["database-mysql", "database-postgres", "database-sqlite"] }
 mimalloc = "0.1"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip", "raw_value", "unbounded_depth"] }
 sha2 = "0.11"
 thiserror = "2"
+webp = { version = "0.3", default-features = false }
 
 # Line tables keep panic and backtrace locations while making builds faster and binaries smaller.
 [profile.dev]
@@ -23,3 +25,17 @@ debug = "line-tables-only"
 
 [profile.dev.package."*"]
 debug = false
+
+# Encoding an image unoptimized takes minutes, which would time the tests out.
+[profile.dev.package.image]
+opt-level = 3
+[profile.dev.package.image-webp]
+opt-level = 3
+[profile.dev.package.libwebp-sys]
+opt-level = 3
+[profile.dev.package.rav1e]
+opt-level = 3
+[profile.dev.package.ravif]
+opt-level = 3
+[profile.dev.package.png]
+opt-level = 3

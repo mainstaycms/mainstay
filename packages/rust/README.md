@@ -1,10 +1,10 @@
 # Mainstay for Rust
 
-Slices 1, 2b, 3, 4, 5, 6, 7, 8, 9, 10, 11 and 12 of Mainstay as a native app on [Laravel for Rust](https://laravel.com/rust/docs): the
+Slices 1, 2b, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 and 13 of Mainstay as a native app on [Laravel for Rust](https://laravel.com/rust/docs): the
 content API of `contract/` (types, entries, listing with filtering, sort and pagination, content locales,
 API tokens and permissions, creating, updating, translating and trashing entries, reading and writing globals,
-relation fields read to a `depth`, taxonomies, their terms and terms fields, rich text, drafts, publishing and paths), stored in
-PostgreSQL, MySQL or SQLite. The contract is in `../../contract`; this app passes its black-box
+relation fields read to a `depth`, taxonomies, their terms and terms fields, rich text, drafts, publishing, paths
+and media), stored in PostgreSQL, MySQL or SQLite. The contract is in `../../contract`; this app passes its black-box
 suite.
 
 ## Declaring content types
@@ -108,6 +108,35 @@ escapes it ("Rendering"). Neither `where` nor `sort` takes one. Of this app:
 - A document is read, answered and dropped by recursion, so the app's threads have a 16 MiB stack
   (`RUST_MIN_STACK`, which it sets itself).
 - A document stored around the app, by a database edited by hand, is answered as stored.
+
+## Media
+
+The library holds images and documents. A type points at them with image and file fields:
+
+```rust
+Field::image("cover", &[("square", &[120, 120]), ("wide", &[300])]).optional(),
+Field::file("paper", &["pdf"]).optional(), // `&[]` takes every extension
+```
+
+`[width]` scales to a width; `[width, height]` cuts to that shape around the focal point first. A read
+answers an image with each size and its half and quarter in AVIF and WebP, and a file with where it
+downloads. Nothing uploads yet: `db:seed` is what stores items. The rules are in
+`../../contract/content-model.md` ("Media"). Of this app:
+
+- **Set `APP_KEY`** (`laravel key:generate`). It signs the addresses of restricted files. Without one of
+  32 random bytes, as `key:generate` makes it (`APP_PREVIOUS_KEYS` likewise), every request but the health
+  check is a `500`, with the reason in the log, and nothing is read or written. Commands run.
+- Files are under `storage/app/media`: `originals/` (never served, they carry EXIF and GPS), `documents/`
+  and `copies/`. Back it up with the database; several servers need it shared.
+- `GET /media/{file}` and `GET /media/s/{file}` (signed, for an hour) serve copies and documents. A name
+  is only compared with the names the item has, so none reaches another file. No entry gets the path
+  `/media`, or one under it, in the default locale.
+- Copies are written when an image is stored, never on a request. After declaring another size, run
+  `mainstay:sync`, which writes the copies the images lack; until then their addresses are a `404`.
+  Files of sizes no longer declared and of items deleted by a reseed stay on disk.
+- A debug build takes about half a minute to encode the fixtures' copies the first time.
+- A copy keeps no metadata of its original, a colour profile included, so a wide-gamut original looks
+  duller in its copies.
 
 ## Access
 
@@ -284,8 +313,9 @@ what it already did, and a half-made table may then need repair by hand.
 
 ```
 cp .env.example .env            # DATABASE_URL, APP_ENV=local
-laravel migrate                 # roles, accounts, tokens, drafts and paths
-laravel mainstay:sync           # content tables; or: cargo run -- mainstay:sync
+laravel key:generate            # APP_KEY, which signs restricted media addresses
+laravel migrate                 # roles, accounts, tokens, drafts, paths and the media library
+laravel mainstay:sync           # content tables and image copies; or: cargo run -- mainstay:sync
 laravel db:seed                 # the contract's fixtures, for development only
 laravel serve --port 8080       # API under /api/mainstay
 cargo test                      # needs DATABASE_URL; the user must be able to create databases
@@ -308,14 +338,14 @@ statement and wait for it up to the busy timeout, and are run again after that; 
 block writes, and a write that still waits past the timeout under very many writers is a `500` that wrote
 nothing.
 
-`db:seed` removes every draft and path and replaces every entry, role, account and token with those of `MAINSTAY_SEED_FILE` (default
+`db:seed` removes every draft and path and replaces every media item, entry, role, account and token with those of `MAINSTAY_SEED_FILE` (default
 `../../contract/fixtures/seed.json`). That file's token secrets are public, so never seed a real
 site with it. The seeder refuses a file whose type list is not the one declared or that writes an entry in a locale
 that is not configured.
 The framework answers only the `APP_URL` host outside the `local` and `testing` environments, so
 set `APP_ENV=local` or a matching `APP_URL` when reaching the app by another host name.
 
-Contract suite, from the repository root. It writes entries, so seed before each run
+Contract suite, from the repository root, against a server with an `APP_KEY`. It writes entries, so seed before each run
 (`MAINSTAY_TOKEN_COMMAND` runs `mainstay:token` against
 the same database; without it those tests are skipped):
 

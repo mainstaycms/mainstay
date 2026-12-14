@@ -28,7 +28,7 @@ pub async fn store(
         published.entry,
         &published.locale,
         DEFAULT_DEPTH,
-        |target| caller.readable(target),
+        &caller,
     )
     .await?;
 

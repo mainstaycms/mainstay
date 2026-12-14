@@ -18,7 +18,7 @@ async fn types_are_listed_in_declaration_order(app: Application) -> laravel::Res
     app.get(format!("{API}/types"))
         .await
         .assert_ok()
-        .assert_json_count_at("data", 17)
+        .assert_json_count_at("data", 20)
         .assert_json_path("data.0.handle", "article")
         .assert_json_path("data.1.handle", "blog_post")
         .assert_json_path("data.2.handle", "note")
@@ -37,7 +37,11 @@ async fn types_are_listed_in_declaration_order(app: Application) -> laravel::Res
         .assert_json_path("data.14.handle", "notice")
         .assert_json_path("data.15.handle", "ticker")
         .assert_json_path("data.16.handle", "page")
-        .assert_json_path("data.16.routed", true);
+        .assert_json_path("data.16.routed", true)
+        .assert_json_path("data.17.handle", "album")
+        .assert_json_path("data.18.handle", "gallery")
+        .assert_json_path("data.19.handle", "emblem")
+        .assert_json_path("data.19.shape", "global");
 
     Ok(())
 }

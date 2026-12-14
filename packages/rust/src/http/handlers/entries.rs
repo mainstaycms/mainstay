@@ -52,10 +52,7 @@ pub async fn index(
     let depth = parse_depth(parameters.depth.as_deref(), caller.most_depth())?;
 
     let page = store::page_of(readable, locale, &filters, &sort, pagination).await?;
-    let payloads = embed::payloads(readable.content_type, page.entries, locale, depth, |target| {
-        caller.readable(target)
-    })
-    .await?;
+    let payloads = embed::payloads(readable.content_type, page.entries, locale, depth, &caller).await?;
 
     Ok(Json(json!({
         "data": payloads,
@@ -82,10 +79,7 @@ pub async fn show(
 
     let entry = store::find(readable, locale, entry_id).await?.ok_or_else(missing)?;
 
-    let payload = embed::payload(readable.content_type, entry, locale, depth, |target| {
-        caller.readable(target)
-    })
-    .await?;
+    let payload = embed::payload(readable.content_type, entry, locale, depth, &caller).await?;
 
     Ok(Json(payload))
 }
@@ -108,10 +102,7 @@ pub async fn store(
 
     let entry = store::create(readable, locale, &values, creator.account_id).await?;
 
-    let payload = embed::payload(readable.content_type, entry, locale, DEFAULT_DEPTH, |target| {
-        caller.readable(target)
-    })
-    .await?;
+    let payload = embed::payload(readable.content_type, entry, locale, DEFAULT_DEPTH, &caller).await?;
 
     Ok((StatusCode::CREATED, Json(payload)))
 }
@@ -159,10 +150,7 @@ pub async fn update(
     let change = submission.change_for(content_type, adding)?;
     let entry = store::update(readable, locale, entry_id, &change).await?;
 
-    let payload = embed::payload(content_type, entry, locale, DEFAULT_DEPTH, |target| {
-        caller.readable(target)
-    })
-    .await?;
+    let payload = embed::payload(content_type, entry, locale, DEFAULT_DEPTH, &caller).await?;
 
     Ok(Json(payload))
 }

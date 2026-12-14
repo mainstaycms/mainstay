@@ -1,5 +1,5 @@
 //! The content types this site serves. A real site replaces this file with its own, then runs
-//! `mainstay:sync`. These twenty-three are the contract's fixtures (`contract/fixtures/seed.json`).
+//! `mainstay:sync`. These twenty-six are the contract's fixtures (`contract/fixtures/seed.json`).
 
 use crate::content::content_type::ContentType;
 use crate::content::field::Field;
@@ -136,5 +136,29 @@ pub fn declare() -> Vec<ContentType> {
                 Field::relation("parent", &["page"]).optional(),
             ]),
         ContentType::new("brief", "Brief", "briefs").route("/news/about"),
+        // Images and files are ids of items of the media library.
+        ContentType::new("album", "Album", "albums").public().fields([
+            Field::image(
+                "cover",
+                &[("square", &[120, 120]), ("wide", &[300]), ("huge", &[1200, 400])],
+            )
+            .optional(),
+            Field::image("backdrop", &[("thumb", &[160, 90])])
+                .optional()
+                .localized(),
+            Field::file("leaflet", &[]).optional(),
+            Field::image("proof", &[("thumb", &[160, 90])]).optional().internal(),
+        ]),
+        ContentType::new("gallery", "Gallery", "galleries").public().fields([
+            Field::image("photo", &[("thumb", &[160, 90])]),
+            Field::image("snap", &[("thumb", &[160, 90])]).optional().localized(),
+            Field::file("paper", &["pdf"]).optional(),
+            Field::file("attachment", &[]).optional(),
+            Field::relation("album", &["album"]).optional(),
+        ]),
+        ContentType::global("emblem", "Emblem").public().fields([
+            Field::image("logo", &[("thumb", &[160, 90])]).optional(),
+            Field::file("sheet", &[]).optional(),
+        ]),
     ]
 }

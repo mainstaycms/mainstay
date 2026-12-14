@@ -77,7 +77,9 @@ impl ListingColumn {
             | FieldKind::Select(_)
             | FieldKind::Relation(_)
             | FieldKind::Terms(_)
-            | FieldKind::RichText => None,
+            | FieldKind::RichText
+            | FieldKind::Image(_)
+            | FieldKind::File(_) => None,
         }
     }
 }

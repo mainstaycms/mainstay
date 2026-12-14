@@ -1,4 +1,5 @@
 use laravel::Application;
+use laravel::crypt::{Cipher, Encrypter};
 use laravel::db::seeder;
 use laravel::foundation::ApplicationBuilder;
 
@@ -10,11 +11,16 @@ pub fn create() -> Application {
 }
 
 pub fn configure() -> ApplicationBuilder {
+    // Signs media addresses; made here, so no key is written down.
+    let key = Encrypter::generate_key(Cipher::Aes256Cbc);
+
     crate::configure()
         .for_testing(env!("CARGO_MANIFEST_DIR"))
         .with_envs([
             ("APP_ENV", "testing"),
             ("APP_DEBUG", "true"),
+            ("APP_KEY", key.as_str()),
+            ("APP_PREVIOUS_KEYS", ""),
             ("CACHE_STORE", "memory"),
             ("QUEUE_CONNECTION", "sync"),
             ("SESSION_DRIVER", "memory"),

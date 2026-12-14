@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 
 use super::document;
 use super::field::{Field, FieldKind};
+use super::relation::read_id;
 use super::temporal::{parse_day, parse_instant};
 
 /// What the framework's `TrimStrings` strips from the ends of an input string.
@@ -87,6 +88,15 @@ pub fn stored_value(field: Field, sent: Option<&RawValue>) -> Result<Value, Stri
         };
     }
 
+    // An item's id, written as a relation's is.
+    if field.kind.is_media() {
+        return match written.get().as_bytes().first() {
+            Some(b'n') => no_value(field),
+            Some(b'"') if reread::<String>(written).is_ok_and(|text| trimmed(&text).is_empty()) => no_value(field),
+            _ => read_id(written).map(Value::from),
+        };
+    }
+
     // A document is taken as written: nothing in it is trimmed. A blank string in its place is not.
     if field.kind == FieldKind::RichText {
         return match written.get().as_bytes().first() {
@@ -158,7 +168,9 @@ fn string_value(field: Field, kind: FieldKind, text: &str) -> Result<Value, Stri
         | FieldKind::Boolean
         | FieldKind::Relation(_)
         | FieldKind::Terms(_)
-        | FieldKind::RichText => Err(wrong_type()),
+        | FieldKind::RichText
+        | FieldKind::Image(_)
+        | FieldKind::File(_) => Err(wrong_type()),
     }
 }
 

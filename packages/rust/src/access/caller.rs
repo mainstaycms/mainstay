@@ -105,6 +105,11 @@ impl Caller {
         Ok(())
     }
 
+    /// Whether it sent a stored token, without which a restricted image or file is its id alone.
+    pub fn holds_token(&self) -> bool {
+        matches!(self, Self::Token(_))
+    }
+
     /// The most levels of relations this caller may ask a read to follow.
     pub fn most_depth(&self) -> u64 {
         match self {

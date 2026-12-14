@@ -1,5 +1,6 @@
-//! Holds what a write adds to its relation and terms fields to targets that are there: entries of the type
-//! named, not trashed, in any locale.
+//! Holds what a write adds to its relation, terms, image and file fields to targets that are there:
+//! entries of the type named, not trashed, in any locale, and items of the media library, not
+//! trashed, of a kind the field takes.
 
 use std::collections::HashSet;
 
@@ -8,10 +9,13 @@ use serde_json::{Map, Value};
 
 use super::content_type::ContentType;
 use super::declared_entry_type;
+use super::field::Field;
+use super::media;
 use super::relation::{Target, ids_by_type};
 use super::store;
 
-/// A `422` naming each field of `given` that adds a reference to no live entry. A reference in
+/// A `422` naming each field of `given` that adds a reference to no live entry, or an item the
+/// field does not take. A reference or an id in
 /// `held`, what the field already holds, is not looked at again. `unborn` is the entry a create has
 /// inserted and not yet answered, which no reference of its own can have meant.
 ///
@@ -54,6 +58,24 @@ pub async fn refuse_missing(
     }
 
     let mut errors = InvalidInput::new();
+
+    let chosen: Vec<(Field, i64)> = content_type
+        .all_fields()
+        .filter(|field| field.kind.is_media())
+        .filter_map(|field| {
+            let id = given.get(field.name)?.as_i64()?;
+            let is_held = held.get(field.name).and_then(Value::as_i64) == Some(id);
+
+            (!is_held).then_some((field, id))
+        })
+        .collect();
+    let items = media::find(&chosen.iter().map(|(_, id)| *id).collect::<Vec<_>>()).await?;
+
+    for (field, id) in chosen {
+        if !items.get(&id).is_some_and(|item| item.fits(field.kind)) {
+            errors.add(field.name, "the value names no item of the library this field takes");
+        }
+    }
 
     for (name, targets) in added {
         if targets.iter().any(|target| !there.contains(target)) {

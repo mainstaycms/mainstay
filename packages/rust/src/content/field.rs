@@ -23,6 +23,10 @@ pub enum FieldKind {
     Terms(Relation),
     /// A ProseMirror document, stored as JSON (`document.rs`).
     RichText,
+    /// The id of an image of the library, shown at these sizes: `[width]` or `[width, height]`.
+    Image(&'static [(&'static str, &'static [u32])]),
+    /// The id of a document of the library of one of these extensions, of any where none is named.
+    File(&'static [&'static str]),
 }
 
 /// One field of a content type. It is required and shared by every locale unless said otherwise.
@@ -120,6 +124,14 @@ impl Field {
 
     pub fn rich_text(name: &'static str) -> Self {
         Self::new(name, FieldKind::RichText)
+    }
+
+    pub fn image(name: &'static str, sizes: &'static [(&'static str, &'static [u32])]) -> Self {
+        Self::new(name, FieldKind::Image(sizes))
+    }
+
+    pub fn file(name: &'static str, accept: &'static [&'static str]) -> Self {
+        Self::new(name, FieldKind::File(accept))
     }
 
     /// One target of the entry types named.
@@ -229,6 +241,14 @@ impl Field {
                 form["many"] = json!(relation.is_many);
             }
             FieldKind::Terms(terms) => form["of"] = json!(terms.to[0]),
+            FieldKind::Image(sizes) => {
+                form["sizes"] = sizes
+                    .iter()
+                    .map(|(name, dimensions)| ((*name).to_owned(), json!(dimensions)))
+                    .collect::<serde_json::Map<String, Value>>()
+                    .into();
+            }
+            FieldKind::File(accept) if !accept.is_empty() => form["accept"] = json!(accept),
             _ => {}
         }
 
@@ -275,7 +295,8 @@ impl Field {
         let is_nullable = match self.kind.relation() {
             // As PHP's: one target admits null even where required, and a list never does.
             Some(relation) => !relation.is_many,
-            None => !self.is_required,
+            // As PHP's: no item chosen is null, required or not.
+            None => !self.is_required || self.kind.is_media(),
         };
 
         if is_nullable {
@@ -295,6 +316,11 @@ impl FieldKind {
         }
     }
 
+    /// Whether it holds an item of the media library.
+    pub fn is_media(self) -> bool {
+        matches!(self, Self::Image(_) | Self::File(_))
+    }
+
     fn contract_name(self) -> &'static str {
         match self {
             Self::Text => "text",
@@ -308,13 +334,15 @@ impl FieldKind {
             Self::Relation(_) => "relation",
             Self::Terms(_) => "terms",
             Self::RichText => "richText",
+            Self::Image(_) => "image",
+            Self::File(_) => "file",
         }
     }
 
     fn json_schema(self) -> Value {
         match self {
             Self::Text | Self::Textarea => json!({ "type": "string" }),
-            Self::Integer => json!({ "type": "integer" }),
+            Self::Integer | Self::Image(_) | Self::File(_) => json!({ "type": "integer" }),
             Self::Number => json!({ "type": "number" }),
             Self::Boolean => json!({ "type": "boolean" }),
             Self::Date => json!({ "type": "string", "format": "date" }),

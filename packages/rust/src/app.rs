@@ -7,6 +7,7 @@ use crate::config::content::Content;
 use crate::content;
 use crate::content::paths::route::validate_for_locales;
 use crate::http::api_errors;
+use crate::http::middleware::require_signing_key::RequireSigningKey;
 use crate::http::middleware::valid_path_encoding::refuse_malformed_path_encoding;
 use crate::routes;
 
@@ -28,7 +29,8 @@ pub fn configure() -> ApplicationBuilder {
     Application::configure()
         .with_migrations(migrations())
         .with_schema(laravel::db::schema!("database/schema"))
-        .with_middleware(|middleware, _| {
+        .with_middleware(|middleware, config| {
+            middleware.append(RequireSigningKey::new(&config.app));
             middleware.append(refuse_malformed_path_encoding);
             // For HTML forms, of which there are none, and it reads a form body before any handler.
             middleware.remove::<SpoofMethods>();
@@ -39,13 +41,12 @@ pub fn configure() -> ApplicationBuilder {
         // The content locales are configuration, so what a route owes them is checked here: as the
         // app starts, commands included.
         .booted(|_| async {
-            let config = laravel::config();
-
-            validate_for_locales(content::types(), &config.section::<Content>().locales)
+            validate_for_locales(content::types(), &laravel::config().section::<Content>().locales)
                 .map_err(|problem| laravel::Error::msg(format!("invalid content types: {problem}")))
         })
         .with_routing(|routing, _| {
             routing
+                .routes(routes::media::routes)
                 .api(routes::api::routes)
                 .api_prefix(API_PREFIX)
                 .health(HEALTH_PATH);

@@ -11,6 +11,7 @@ pub mod filter;
 pub mod global;
 pub mod listing;
 pub mod locale;
+pub mod media;
 pub mod owner;
 pub mod paths;
 pub mod payload;

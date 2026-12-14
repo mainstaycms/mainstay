@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, HashMap};
+use std::path::{Component, Path};
 
 use laravel::db::{Expr, expr};
 use laravel::time::Timestamp;
@@ -9,12 +10,15 @@ use serde_json::{Map, Value};
 
 use super::content_type::ContentType;
 use super::field::{Field, FieldKind, TEXT_MAX_LENGTH};
+use super::media::{CENTRE, NewItem, Translated};
 use super::value::stored_value;
 
 /// The entries every app serves for the contract suite (`contract/fixtures/seed.json`).
 #[derive(Debug, Deserialize)]
 pub struct SeedFile {
     types: Vec<Value>,
+    #[serde(default)]
+    pub media: Vec<SeedMedia>,
     pub entries: HashMap<String, Vec<SeedEntry>>,
     #[serde(default)]
     pub roles: Vec<SeedRole>,
@@ -22,6 +26,60 @@ pub struct SeedFile {
     pub users: Vec<SeedUser>,
     #[serde(default)]
     pub tokens: Vec<SeedToken>,
+}
+
+/// An item of the library, its file beside the seed file.
+#[derive(Debug, Deserialize)]
+pub struct SeedMedia {
+    pub id: i64,
+    pub file: String,
+    pub name: String,
+    pub visibility: Visibility,
+    pub trashed: bool,
+    pub focal: Option<(u32, u32)>,
+    #[serde(default)]
+    pub alt: Translated,
+    #[serde(default)]
+    pub title: Translated,
+    #[serde(default)]
+    pub description: Translated,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Visibility {
+    Public,
+    Restricted,
+}
+
+impl SeedMedia {
+    pub fn to_new(&self, contents: Vec<u8>, trashed_at: Option<Timestamp>) -> NewItem {
+        NewItem {
+            id: self.id,
+            contents,
+            name: self.name.clone(),
+            focal: self.focal.unwrap_or(CENTRE),
+            alt: self.alt.clone(),
+            title: self.title.clone(),
+            description: self.description.clone(),
+            is_restricted: self.visibility == Visibility::Restricted,
+            trashed_at,
+        }
+    }
+
+    /// The file is under the seed file's directory, and the focal point within the image.
+    fn validate(&self) -> Result<(), String> {
+        let is_inside = Path::new(&self.file)
+            .components()
+            .all(|component| matches!(component, Component::Normal(_)));
+        let is_focal = self.focal.is_none_or(|(x, y)| x <= 100 && y <= 100);
+
+        if !is_inside || !is_focal {
+            return Err(format!("media {}: its file or focal point is not one", self.id));
+        }
+
+        Ok(())
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -77,6 +135,8 @@ impl SeedFile {
         if self.types != declared {
             return Err("its types are not the ones the app declares".to_owned());
         }
+
+        self.media.iter().try_for_each(SeedMedia::validate)?;
 
         for (handle, entries) in &self.entries {
             let content_type = types
@@ -134,7 +194,7 @@ fn check_values(values: &Map<String, Value>, content_type: &ContentType, is_loca
     fields().try_for_each(|field| {
         // References and documents are held to the shape a write's are; whether targets are seeded
         // is the file's business, since they may name entries loaded later or each other.
-        if field.kind.relation().is_some() || field.kind == FieldKind::RichText {
+        if field.kind.relation().is_some() || field.kind == FieldKind::RichText || field.kind.is_media() {
             let written = values.get(field.name).map(to_raw_value).transpose();
             let written = written.map_err(|error| error.to_string())?;
 
@@ -177,7 +237,10 @@ pub fn column_value(values: &Map<String, Value>, field: Field) -> Result<Expr, S
             })
             .ok_or_else(invalid)?,
         ),
-        FieldKind::Integer => expr(read(stored, Value::as_i64).ok_or_else(invalid)?),
+        // A seeded id may name an item in the trash or none at all, so only its shape is checked.
+        FieldKind::Integer | FieldKind::Image(_) | FieldKind::File(_) => {
+            expr(read(stored, Value::as_i64).ok_or_else(invalid)?)
+        }
         FieldKind::Number => expr(read(stored, Value::as_f64).ok_or_else(invalid)?),
         FieldKind::Boolean => expr(read(stored, Value::as_bool).ok_or_else(invalid)?),
         FieldKind::Date => expr(read(stored, |value| value.as_str()?.parse::<Date>().ok()).ok_or_else(invalid)?),

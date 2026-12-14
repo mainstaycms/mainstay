@@ -298,10 +298,7 @@ async fn payload(
     view: View,
     locale: &str,
 ) -> laravel::Result<Value> {
-    let mut entry = embed::payload(content_type, view.entry, locale, DEFAULT_DEPTH, |target| {
-        caller.readable(target)
-    })
-    .await?;
+    let mut entry = embed::payload(content_type, view.entry, locale, DEFAULT_DEPTH, caller).await?;
 
     if let (false, Value::Object(members)) = (view.is_live, &mut entry) {
         members.remove("id");

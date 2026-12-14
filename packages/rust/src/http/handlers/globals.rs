@@ -31,10 +31,7 @@ pub async fn show(
         .await?
         .ok_or_else(|| Refusal::not_found(format!("the global {handle} is not written in `{locale}`")))?;
 
-    let payload = embed::payload(readable.content_type, record, locale, depth, |target| {
-        caller.readable(target)
-    })
-    .await?;
+    let payload = embed::payload(readable.content_type, record, locale, depth, &caller).await?;
 
     Ok(Json(payload))
 }
@@ -70,10 +67,7 @@ pub async fn update(
     let change = submission.change_for(global_type, adding)?;
     let (record, _) = global::write(readable, locale, &change).await?;
 
-    let payload = embed::payload(global_type, record, locale, DEFAULT_DEPTH, |target| {
-        caller.readable(target)
-    })
-    .await?;
+    let payload = embed::payload(global_type, record, locale, DEFAULT_DEPTH, &caller).await?;
 
     Ok(Json(payload))
 }

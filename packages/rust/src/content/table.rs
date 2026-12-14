@@ -65,7 +65,7 @@ impl Column {
             FieldKind::Relation(relation) if relation.is_single_id() => ColumnKind::BigInteger,
             // A list, or a type and an id, as JSON.
             FieldKind::Relation(_) => ColumnKind::Text,
-            FieldKind::Integer => ColumnKind::BigInteger,
+            FieldKind::Integer | FieldKind::Image(_) | FieldKind::File(_) => ColumnKind::BigInteger,
             FieldKind::Number => ColumnKind::Double,
             FieldKind::Boolean => ColumnKind::Boolean,
             FieldKind::Date => ColumnKind::Date,

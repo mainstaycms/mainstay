@@ -218,7 +218,7 @@ pub(super) async fn hold(content_type: &ContentType, id: i64) -> laravel::Result
     Ok(touched > 0)
 }
 
-/// Refuses a reference the change adds to a target that is not there, and answers what the fields
+/// Refuses a reference or an item the change adds that is not there, and answers what the fields
 /// given held before the write. To be called with the row
 /// held, so that what the record already holds can't change under it; `id` is `None` for a record
 /// this write has just made, which holds nothing.
@@ -238,7 +238,7 @@ pub(super) async fn refuse_new_references(
     Ok(held)
 }
 
-/// What the relation and terms fields given hold now, the localized ones in the locale written.
+/// What the relation, terms, image and file fields given hold now, the localized ones in the locale written.
 async fn held_references(
     content_type: &ContentType,
     id: i64,
@@ -250,7 +250,7 @@ async fn held_references(
     for is_localized in [false, true] {
         let fields: Vec<Field> = given_fields(content_type, is_localized, given)
             .into_iter()
-            .filter(|field| matches!(field.kind, FieldKind::Relation(_)))
+            .filter(|field| matches!(field.kind, FieldKind::Relation(_)) || field.kind.is_media())
             .collect();
 
         if fields.is_empty() {
@@ -376,7 +376,7 @@ pub async fn written_locales(content_type: &ContentType, id: i64) -> laravel::Re
         .await
 }
 
-pub(super) fn now() -> laravel::Result<Timestamp> {
+pub fn now() -> laravel::Result<Timestamp> {
     Ok(Timestamp::from_second(laravel::now().timestamp().as_second())?)
 }
 
@@ -512,7 +512,7 @@ fn value(field: Field, row: &AnyRow) -> laravel::Result<Value> {
 
     Ok(match field.kind {
         FieldKind::Text | FieldKind::Textarea | FieldKind::Select(_) => json!(row.try_get::<Option<String>>(column)?),
-        FieldKind::Integer => json!(row.try_get::<Option<i64>>(column)?),
+        FieldKind::Integer | FieldKind::Image(_) | FieldKind::File(_) => json!(row.try_get::<Option<i64>>(column)?),
         FieldKind::Number => json!(row.try_get::<Option<f64>>(column)?),
         FieldKind::Boolean => json!(row.try_get::<Option<bool>>(column)?),
         FieldKind::Date => json!(row.try_get::<Option<Date>>(column)?.map(|date| date.to_string())),

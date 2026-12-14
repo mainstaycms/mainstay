@@ -7,6 +7,8 @@ use std::process::{Child, Command, Stdio};
 use std::thread;
 use std::time::Duration;
 
+use laravel::crypt::{Cipher, Encrypter};
+
 const ADMIN: &str = "mst_FakeTestTokenAdmin000000000000000000000000000000";
 /// The most quotes that fit in each other.
 const DEEPEST_QUOTES: usize = 1021;
@@ -18,6 +20,7 @@ fn mainstay(arguments: &[&str]) -> Command {
         .current_dir(env!("CARGO_MANIFEST_DIR"))
         .env_remove("RUST_MIN_STACK")
         .env("APP_ENV", "local")
+        .env("APP_KEY", Encrypter::generate_key(Cipher::Aes256Cbc))
         .env("MAINSTAY_LOCALES", "en,nl")
         .env("MAINSTAY_SEED_FILE", "../../contract/fixtures/seed.json")
         .env(
