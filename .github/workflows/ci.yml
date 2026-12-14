@@ -383,6 +383,9 @@ jobs:
         with:
           persist-credentials: false
 
+      # Signs restricted media addresses: fresh each run, and written down nowhere.
+      - run: echo "APP_KEY=base64:$(head -c 32 /dev/urandom | base64)" >> "$GITHUB_ENV"
+
       # The official image carries the minimal profile, without either.
       - run: rustup component add rustfmt clippy
 
@@ -472,6 +475,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      # Signs restricted media addresses: fresh each run, and written down nowhere.
+      - run: echo "APP_KEY=base64:$(head -c 32 /dev/urandom | base64)" >> "$GITHUB_ENV"
 
       # gofmt exits 0 whatever it finds; only its output says a file is off.
       - name: gofmt
