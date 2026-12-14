@@ -10,18 +10,21 @@ every app passes the same black-box suite over HTTP.
   may, reading and writing globals, relation fields and `depth`, taxonomies, their terms and terms
   fields, rich text fields and every entry's implicit `content`, drafts saved, read, published and
   discarded and who may, paths: the route a type declares, the path each entry answers to in each
-  locale, what a path may not be and `GET /path`), with the PHP source of each rule and the PHP
-  behaviour not copied.
-- `fixtures/seed.json`: the types, entries, roles, accounts and tokens every app serves for the suite.
+  locale, what a path may not be and `GET /path`; media: image and file fields, an image's copies, how a
+  read answers and a write names them, and the route that serves their files), with the PHP source of each
+  rule and the PHP behaviour not copied.
+- `fixtures/seed.json`: the types, media, entries, roles, accounts and tokens every app serves for the suite.
+- `fixtures/media/`: the files of the seed's media, small and committed.
 - `suite/`: the black-box suite (vitest, TypeScript, no dependency beyond the repo's vitest).
-- `php/`: the PHP reference app: the fixture types, the seed loader, a server and its `artisan`. It
+- `php/`: the PHP reference app: the fixture types, the seed loader, a server and its `artisan`. It keeps
+  media in `php/storage/` (gitignored). It
   loads the site plugin as shipped, which gives entries their paths; the plugin's catch-all route, which
   renders public pages, leaves the API's paths to the API (`content-model.md`, "PHP behaviour not
   copied", 110).
 
 Still to extract: the block schema, the export/import format, and the rest of the API beyond reading
-entries and types, creating, updating and trashing entries, reading and writing globals, drafts, and
-finding an entry by its path.
+entries and types, creating, updating and trashing entries, reading and writing globals, drafts,
+finding an entry by its path, and reading media and serving its files.
 
 ## Running the suite
 
@@ -35,13 +38,15 @@ MAINSTAY_BASE_URL=http://127.0.0.1:8080/api/mainstay pnpm exec vitest run --conf
 its own config and is not picked up by `pnpm test`.
 
 The suite **writes entries**: it creates them in `sample`, `scrap`, `link`, `card`, `essay`, `page`,
-`brief` and the taxonomy `label`, and updates, translates and trashes only the ones it created, and it saves, publishes
+`brief`, `gallery` and the taxonomy `label`, and updates, translates and trashes only the ones it created, and it saves, publishes
 and discards drafts of those types, so what it reads of the other types is the seed's. Its files run one
 after another, since more than one writes and counts what is there. Load the seed with the app's own seed command
 before each run, as CI does. The suite does not assume the two types empty, but it also **writes the
 globals** `banner` and `vault`, which the seed leaves unwritten and the first tests of `globals.test.ts`
-need unwritten, and the globals `board`, `notice` and `ticker` (which `drafts.test.ts` needs without a draft too),
-likewise. A global cannot be taken back to unwritten, so a second run without reseeding fails those tests
+need unwritten, and the globals `board`, `notice`, `ticker` (which `drafts.test.ts` needs without a draft too)
+and `emblem`, likewise. It fetches media files from the addresses payloads give, so the media route must be
+reachable at the host of `MAINSTAY_BASE_URL`, and it sends a few requests byte for byte (paths holding `..`)
+to that host. A global cannot be taken back to unwritten, so a second run without reseeding fails those tests
 alone.
 
 `MAINSTAY_TOKEN_COMMAND` (default none) is the app's `mainstay:token` as a command line split on
@@ -77,7 +82,14 @@ The database is SQLite in `contract/php/database.sqlite`. For a server, give bot
   stored and answered as written; drafts of entries and globals, saved, read, published and discarded
   with the capabilities of the write they become, and never seen by any other route; paths, built from a
   type's route by every write, refused where a value is no path segment or the path is taken, too long
-  or answered by something else, read as `uri` and looked up by `GET /path`.
+  or answered by something else, read as `uri` and looked up by `GET /path`; image and file fields, read
+  with every copy of an image, a restricted item as its id alone to a caller without a token, and written
+  by id; and, outside the prefix, the media route, which serves copies (`Content-Disposition: inline`,
+  no filename) and documents, public ones to anyone and restricted ones by a signed address, which only a
+  read with a token hands out, and never an original.
+- Resize images itself: every copy `content-model.md`, "Media", "Sizes and copies" names, cut around the
+  focal point, turned upright by the EXIF orientation, in AVIF and WebP, with no metadata. The bytes are
+  the app's own; their format, dimensions, names and crop are compared.
 - Provide `mainstay:token` as `content-model.md` says.
 - Declare the types of `fixtures/seed.json` in its own code, and create their tables with its
   `mainstay:sync`.
@@ -103,6 +115,13 @@ The database is SQLite in `contract/php/database.sqlite`. For a server, give bot
   written in exactly the locales `translations` names. `title` is implicit on an entry type, localized and in every
   translation, and so is `content`, rich text, which no seeded entry holds (null); a field absent where it belongs is null (a relation list `[]`). Ids and stamps are stored as given, not
   generated.
+- Hold the seed's `media` before its entries: each file of `fixtures/` read, hashed, kept, and for an
+  image decoded, turned upright and copied at every declared size, then stored under the fixture's id,
+  restricted or trashed as it says (`content-model.md`, "Media", "Seeding media"). A field of
+  `type: "image"` declares `sizes` (name: `[width]` or `[width, height]`), one of `type: "file"` may declare
+  `accept` (extensions). An entry's image and file fields hold media ids, stored as given, trashed and
+  unknown ones too. `album` holds media in the seed; `gallery`, whose `album` relation embeds an album, has
+  no entries and the global `emblem` is not written: the suite writes them.
 - Access in the file: `roles` (`name`, `capabilities`; `administrator` and `editor` are PHP's own,
   repeated there), `users` (`email`, `name`, `role` by name, `grants`, `denials`; no password, since
   nothing signs in) and `tokens` (`key`, the suite's and the stored token's name; `user`, an email;

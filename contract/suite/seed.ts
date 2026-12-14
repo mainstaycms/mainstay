@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
+import { filePayload, imagePayload, type DeclaredSize, type SeedMedia } from './media.ts'
 
-export type FieldType = 'text' | 'textarea' | 'integer' | 'number' | 'boolean' | 'date' | 'moment' | 'select' | 'relation' | 'terms' | 'richText'
+export type FieldType = 'text' | 'textarea' | 'integer' | 'number' | 'boolean' | 'date' | 'moment' | 'select' | 'relation' | 'terms' | 'richText' | 'image' | 'file'
 
 export interface FieldDeclaration {
   name: string
@@ -17,6 +18,9 @@ export interface FieldDeclaration {
   many?: boolean
   /* A terms field's taxonomy. */
   of?: string
+  /* An image field's sizes, by name; a file field's extensions. */
+  sizes?: Record<string, DeclaredSize>
+  accept?: string[]
 }
 
 /* A type is an entry type unless it says it is a global, which has no plural: its capabilities are named by its handle,
@@ -50,6 +54,7 @@ interface Seed {
   locales: string[]
   types: TypeDeclaration[]
   tokens: { key: string; secret: string }[]
+  media: SeedMedia[]
   entries: Record<string, (SeedEntry & { translations: Record<string, Values> })[]>
 }
 
@@ -59,6 +64,7 @@ export type Payload = Record<string, Json>
 const seed: Seed = JSON.parse(readFileSync(new URL('../fixtures/seed.json', import.meta.url), 'utf8'))
 
 export const locales = seed.locales
+export const media = seed.media
 export const defaultLocale = locales[0]!
 export const types = seed.types
 export const publicTypes = types.filter((type) => type.public)
@@ -66,7 +72,7 @@ export const publicTypes = types.filter((type) => type.public)
 export const isGlobal = (type: TypeDeclaration): boolean => type.shape === 'global'
 
 /* The entry types the suite creates entries in. They grow with every run, so nothing reads them against the seed. */
-export const writtenHandles = ['sample', 'scrap', 'link', 'card', 'label', 'essay', 'page', 'brief']
+export const writtenHandles = ['sample', 'scrap', 'link', 'card', 'label', 'essay', 'page', 'brief', 'gallery']
 export const readTypes = types.filter((type) => !isGlobal(type) && !writtenHandles.includes(type.handle))
 
 export const secretOf = (key: string): string => {
@@ -97,14 +103,16 @@ export const typeNamed = (handle: string): TypeDeclaration => {
   return type
 }
 
-/* Who reads: the types it may read and the types whose internal fields it sees. */
+/* Who reads: the types it may read, the types whose internal fields it sees, and whether it holds a token,
+   without which a restricted image or file is its id alone. */
 export interface Reader {
   reads: (handle: string) => boolean
   sees: (handle: string) => boolean
+  holdsToken: boolean
 }
 
-export const nobody: Reader = { reads: (handle) => typeNamed(handle).public, sees: () => false }
-export const tokenSeeing = (handles: string[]): Reader => ({ reads: () => true, sees: (handle) => handles.includes(handle) })
+export const nobody: Reader = { reads: (handle) => typeNamed(handle).public, sees: () => false, holdsToken: false }
+export const tokenSeeing = (handles: string[]): Reader => ({ reads: () => true, sees: (handle) => handles.includes(handle), holdsToken: true })
 
 /* `true` is a token that sees the type read's internal fields and no other's; `false` is nobody. */
 const readerOf = (handle: string, internal: boolean | Reader): Reader =>
@@ -133,11 +141,28 @@ const relationPayload = (field: FieldDeclaration, value: Value | undefined, loca
   return value === undefined ? null : one(value as Target)
 }
 
+export const mediaNamed = (id: number): SeedMedia | undefined => media.find((item) => item.id === id)
+
+/* An image or file out of the trash reads as what its field shows of it, at any depth; any other id as
+   itself, and so does a restricted one to a reader without a token. */
+export const mediaPayloadOf = (field: FieldDeclaration, id: number | undefined, locale: string, reader: Reader): Json => {
+  if (id === undefined) return null
+  const item = mediaNamed(id)
+  if (!item || item.trashed || (item.visibility === 'restricted' && !reader.holdsToken)) return id
+  return (field.type === 'image' ? imagePayload(item, field.sizes!, locale) : filePayload(item, locale)) as unknown as Json
+}
+
+const valueOf = (field: FieldDeclaration, value: Value | undefined, locale: string, reader: Reader, depth: number): Json => {
+  if (isPointer(field)) return relationPayload(field, value, locale, reader, depth)
+  if (field.type === 'image' || field.type === 'file') return mediaPayloadOf(field, value as number | undefined, locale, reader)
+  return (value ?? null) as Json
+}
+
 export const payloadOf = (handle: string, entry: SeedEntry, locale = defaultLocale, internal: boolean | Reader = false, depth = DEFAULT_DEPTH): Payload => {
   const reader = readerOf(handle, internal)
   const fields = Object.fromEntries(fieldsOf(typeNamed(handle), reader.sees(handle)).map((field) => [
     field.name,
-    isPointer(field) ? relationPayload(field, entry.fields[field.name], locale, reader, depth) : (entry.fields[field.name] ?? null) as Json,
+    valueOf(field, entry.fields[field.name], locale, reader, depth),
   ]))
   return { id: entry.id, type: handle, locale, uri: null, createdAt: entry.createdAt, updatedAt: entry.updatedAt, ...fields }
 }
@@ -163,7 +188,9 @@ const DOCUMENT_SCHEMA: Payload = { type: 'object', properties: { type: { const: 
 const jsonSchemaOf = (field: FieldDeclaration): Payload => {
   const { type, required, options, min, max } = field
   if (isPointer(field)) return relationSchemaOf(field)
-  const schemas: Record<Exclude<FieldType, 'relation' | 'terms'>, Payload> = {
+  /* An image or file is null where none is chosen, so its id admits null even where it is required. */
+  if (type === 'image' || type === 'file') return { type: ['integer', 'null'] }
+  const schemas: Record<Exclude<FieldType, 'relation' | 'terms' | 'image' | 'file'>, Payload> = {
     text: { type: 'string', maxLength: max ?? TEXT_MAX_LENGTH },
     textarea: { type: 'string' },
     integer: { type: 'integer', ...boundsOf(min, max) },
@@ -174,7 +201,7 @@ const jsonSchemaOf = (field: FieldDeclaration): Payload => {
     select: { type: 'string', enum: options ?? [] },
     richText: DOCUMENT_SCHEMA,
   }
-  const schema = { ...schemas[type as Exclude<FieldType, 'relation' | 'terms'>] }
+  const schema = { ...schemas[type as Exclude<FieldType, 'relation' | 'terms' | 'image' | 'file'>] }
   if (required) return schema
   schema.type = [schema.type as string, 'null']
   if (schema.enum) schema.enum = [...(schema.enum as string[]), null]

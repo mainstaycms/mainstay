@@ -2,6 +2,7 @@
 
 /* A Laravel app made of Testbench's skeleton, the CMS and the fixture types: nothing else is a site's. */
 
+use Contract\Album;
 use Contract\Article;
 use Contract\Banner;
 use Contract\BlogPost;
@@ -9,7 +10,9 @@ use Contract\Board;
 use Contract\Brief;
 use Contract\Card;
 use Contract\Dossier;
+use Contract\Emblem;
 use Contract\Essay;
+use Contract\Gallery;
 use Contract\Guide;
 use Contract\Label;
 use Contract\Link;
@@ -43,7 +46,7 @@ $app = Application::create(
     options: ['load_environment_variables' => false, 'extra' => ['providers' => [MainstayServiceProvider::class]]],
 );
 
-$app->make(Mainstay::class)->types([Article::class, BlogPost::class, Note::class, Memo::class, Sample::class, Scrap::class, Banner::class, Vault::class, Person::class, Dossier::class, Story::class, Link::class, Board::class, Tag::class, Topic::class, Label::class, Guide::class, Card::class, Essay::class, Notice::class, Ticker::class, Page::class, Brief::class]);
+$app->make(Mainstay::class)->types([Article::class, BlogPost::class, Note::class, Memo::class, Sample::class, Scrap::class, Banner::class, Vault::class, Person::class, Dossier::class, Story::class, Link::class, Board::class, Tag::class, Topic::class, Label::class, Guide::class, Card::class, Essay::class, Notice::class, Ticker::class, Page::class, Brief::class, Album::class, Gallery::class, Emblem::class]);
 
 /* SQLite in this folder unless DATABASE_URL names a server, as the Rust and Go apps are told. */
 $url = getenv('DATABASE_URL') ?: null;
@@ -66,6 +69,12 @@ $app['config']->set([
        cannot take the write lock another holds, and SQLite answers it "database is locked" at once. */
     'database.connections.sqlite.transaction_mode' => 'IMMEDIATE',
     'database.connections.sqlite.busy_timeout' => 10000,
+    /* Copies, documents and originals on one disk of the app's own, as PHP keeps them by default, and no
+       earlier install's disk to fall back to: what is served is what this app wrote. */
+    'filesystems.disks.contract_media' => ['driver' => 'local', 'root' => __DIR__.'/storage', 'throw' => true],
+    'mainstay.media.disk' => 'contract_media',
+    'mainstay.media.originals' => 'contract_media',
+    'mainstay.media.legacy_disk' => null,
 ]);
 
 return $app;

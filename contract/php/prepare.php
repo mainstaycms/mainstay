@@ -3,6 +3,7 @@
 /* Drops every table of the database, creates the fixture types' tables and loads ../fixtures/seed.json. */
 
 use Illuminate\Contracts\Console\Kernel;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -11,6 +12,8 @@ use Mainstay\Auth\Token;
 use Mainstay\Auth\Tokens;
 use Mainstay\Auth\User;
 use Mainstay\Database\Paths;
+use Mainstay\Fields\File;
+use Mainstay\Fields\Image;
 use Mainstay\Fields\Relation;
 use Mainstay\Fields\Terms;
 use Mainstay\Mainstay;
@@ -32,6 +35,27 @@ $stamp = fn (string $iso) => str_replace(['T', 'Z'], [' ', ''], $iso);
 $rows = fn (string $table) => DB::table($table)->get()->map(fn (object $row) => (array) $row)->all();
 $pivots = [];
 
+/* Media first, as code uploads it -- each copy every image field declares written from the original --
+   then given the fixture's id, which entries name it by. */
+foreach ($seed['media'] as $item) {
+    $media = $mainstay->media()->upload(
+        new UploadedFile(__DIR__.'/../fixtures/'.$item['file'], $item['name'], test: true),
+        alt: $item['alt'] ?? [],
+        focal: $item['focal'] ?? [50, 50],
+        overrideAccess: true,
+        title: $item['title'] ?? [],
+        description: $item['description'] ?? [],
+        visibility: $item['visibility'],
+    );
+    DB::table('mainstay_media')->where('id', $media->id)->update(['id' => $item['id']]);
+
+    if ($item['trashed']) {
+        $mainstay->media()->delete($item['id'], overrideAccess: true);
+    }
+}
+
+echo count($seed['media'])." media\n";
+
 foreach ($seed['entries'] as $handle => $entries) {
     $type = $mainstay->registered()[$handle];
     $written = [];
@@ -49,6 +73,12 @@ foreach ($seed['entries'] as $handle => $entries) {
        once every entry is loaded, below. */
     $columns = array_filter($relations, fn ($field) => ! $field instanceof Terms);
 
+    /* An image or a file may name media in the trash or none at all, which a create refuses: stored
+       as given below, as relations are. */
+    $media = array_filter($mainstay->fields($type), fn ($field) => $field instanceof Image || $field instanceof File);
+    $columns += array_filter($media, fn ($field) => ! $field->localized);
+    $localizedMedia = array_filter($media, fn ($field) => $field->localized);
+
     foreach ($relations as $name => $field) {
         if ($field->localized) {
             throw new RuntimeException("The seed loader stores shared relations only, and {$handle}.{$name} is localized.");
@@ -60,9 +90,9 @@ foreach ($seed['entries'] as $handle => $entries) {
 
         foreach ($entry['translations'] as $locale => $values) {
             if ($id === null) {
-                $id = $mainstay->create($type, array_diff_key($entry['fields'] + $values, $relations), locale: $locale, overrideAccess: true)->id;
+                $id = $mainstay->create($type, array_diff_key($entry['fields'] + $values, $relations, $media), locale: $locale, overrideAccess: true)->id;
             } else {
-                $mainstay->update($type, $id, $values, locale: $locale, overrideAccess: true);
+                $mainstay->update($type, $id, array_diff_key($values, $media), locale: $locale, overrideAccess: true);
             }
         }
 
@@ -81,7 +111,13 @@ foreach ($seed['entries'] as $handle => $entries) {
         ),
     ] + $row, $rows($handle));
     $translations = array_map(
-        fn (array $row) => ['parent_id' => $written[$row['parent_id']]['id']] + array_diff_key($row, ['id' => 0]),
+        fn (array $row) => [
+            'parent_id' => $written[$row['parent_id']]['id'],
+            ...array_combine(
+                array_map(Str::snake(...), array_keys($localizedMedia)),
+                array_map(fn (string $name) => $localizedMedia[$name]->serialize($written[$row['parent_id']]['translations'][$row['locale']][$name] ?? null), array_keys($localizedMedia)),
+            ),
+        ] + array_diff_key($row, ['id' => 0]),
         $rows("{$handle}_locales"),
     );
 

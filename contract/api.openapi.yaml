@@ -10,7 +10,8 @@ info:
     default; PHP makes it configurable (MAINSTAY_API_PREFIX). Routes PHP's plugins add under the
     prefix (the MCP endpoint, form submissions) are not described here. On any route, a path that
     is not valid UTF-8 is a 400. Refusals are listed on every operation that can
-    return them, which for 422 and 404 is wider than any one route needs.
+    return them, which for 422 and 404 is wider than any one route needs. The two /media
+    routes serve media files outside the prefix, at the root of the host, and are not JSON.
 servers:
   - url: /api/mainstay
 security:
@@ -108,7 +109,9 @@ paths:
         are not trashed, each once, in the order kept; a write never creates a term ("Taxonomies"). A rich text
         field, and content, which every entry type and taxonomy holds, take a Document of the closed schema
         (components/schemas/Document), null or blank where optional; no string inside it is stripped, and
-        it is stored and answered as written ("Rich text"). Nobody is a
+        it is stored and answered as written ("Rich text"). An image or file field takes the id of an item in the
+        library, out of the trash and of a kind the field takes (an image; a document of an extension it accepts),
+        null or blank where optional; it is answered as components/schemas/Image or File ("Media"). Nobody is a
         401; a token needs edit and publish of the type (edit_<plural> or edit_entries, publish_<plural> or
         publish_entries), or 403; a taxonomy's term needs manage_<plural> or manage_terms instead. Checked in this order: a token
         that is not stored (401), the type (404), the caller (401, 403), the body's size (413), then
@@ -364,12 +367,51 @@ paths:
             application/json:
               schema: { type: object }
         "404": { $ref: "#/components/responses/Refusal" }
+  /media/{file}:
+    servers: [{ url: / }]
+    get:
+      summary: A copy of a public image, or a public document, neither trashed. Not JSON.
+      description: >
+        file is a copy's name, <hash>-<w>.<avif|webp> or <hash>-<w>x<h>-<fx>-<fy>.<avif|webp>, or a document's,
+        <hash>.<extension>; hash is the SHA-256 of the original. An image's original is never served, under any
+        name. Reads no token and no cookie. A public file is cached for a year (public, max-age=31536000,
+        immutable) with an ETag, which If-None-Match turns into a 304. Anything else, a restricted or trashed
+        item's file included, is the one 404, so which exist is not told; a copy at a size no image field
+        declares may be that 404 too. See content-model.md, "Media", "The media route". PHP's path; the Rust
+        and Go apps use the same.
+      security: [{}]
+      parameters: [{ $ref: "#/components/parameters/MediaFile" }]
+      responses:
+        "200": { $ref: "#/components/responses/MediaFile" }
+        "304": { description: Not modified; no body. }
+        "404": { description: "No file served under this name; Cache-Control: no-store. Not JSON, the body not part of the contract." }
+  /media/s/{file}:
+    servers: [{ url: / }]
+    get:
+      summary: A copy of an image, or a document, public or restricted, not trashed, by an address signed to expire. Not JSON.
+      description: >
+        What a read with a token hands out for a restricted item; the route itself reads no token. expires is
+        Unix seconds, 60 minutes after that read; the
+        signature binds the file's name and expires, made as each app likes with a secret of its own. A
+        signature or expiry missing, changed or past, or signed for another file, is a 403 before the file is
+        looked at; a trashed item's file, or a name nothing is served under, the 404. Cache-Control: private,
+        no-store. See content-model.md, "Media", "The media route".
+      security: [{}]
+      parameters:
+        - { $ref: "#/components/parameters/MediaFile" }
+        - { name: expires, in: query, required: true, schema: { type: integer } }
+        - { name: signature, in: query, required: true, schema: { type: string } }
+      responses:
+        "200": { $ref: "#/components/responses/MediaFile" }
+        "403": { description: "A signature or expiry missing, changed or past. The body is not part of the contract." }
+        "404": { description: "As /media/{file}." }
 components:
   securitySchemes:
     bearer: { type: http, scheme: bearer, description: "Token of the form mst_ plus 48 characters, stored as its SHA-384; no expiry. No token reads as nobody, who reads public types only; a token that is not stored is a 401 on every route. Any valid token reads every type; internal fields need edit_<plural> or edit_entries, of a global edit_<handle> or edit_globals, of a taxonomy manage_<plural> or manage_terms. See content-model.md, Access and Taxonomies." }
   parameters:
     Type: { name: type, in: path, required: true, schema: { type: string } }
     Id: { name: id, in: path, required: true, schema: { type: integer } }
+    MediaFile: { name: file, in: path, required: true, schema: { type: string, pattern: "^[0-9a-f]{64}(-[0-9]+(x[0-9]+-[0-9]+-[0-9]+)?)?\\.[a-z0-9]{2,5}$" } }
     Locale:
       name: locale
       in: query
@@ -392,6 +434,47 @@ components:
         See content-model.md, "Relations" and "Taxonomies".
       schema: { type: integer, minimum: 0, maximum: 3, default: 1 }
   schemas:
+    Image:
+      description: >
+        An image field's value as a read answers it; an item trashed or not in the library reads as its id alone,
+        an integer, and so does a restricted one to a caller without a token. sizes holds every size the field declares and each of its fractions (name@0.5, name@0.25),
+        each copy in AVIF and WebP, src the WebP; a restricted image's addresses are signed. See
+        content-model.md, "Media", "Reading an image".
+      type: object
+      required: [id, alt, focal, sizes]
+      additionalProperties: false
+      properties:
+        id: { type: integer }
+        alt: { type: [string, "null"], description: "In the locale read; an empty string marks the image decorative." }
+        focal: { type: array, items: { type: integer, minimum: 0, maximum: 100 }, minItems: 2, maxItems: 2 }
+        sizes:
+          type: object
+          additionalProperties:
+            type: object
+            required: [src, avif, webp, width, height]
+            additionalProperties: false
+            properties:
+              src: { type: string, format: uri }
+              avif: { type: string, format: uri }
+              webp: { type: string, format: uri }
+              width: { type: integer }
+              height: { type: integer }
+    File:
+      description: >
+        A file field's value as a read answers it; an item trashed or not in the library reads as its id alone,
+        and so does a restricted one to a caller without a token. url downloads it, signed to expire where it is restricted. See content-model.md, "Media", "Reading a file".
+      type: object
+      required: [id, name, type, bytes, title, description, visibility, url]
+      additionalProperties: false
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        type: { type: string }
+        bytes: { type: integer }
+        title: { type: [string, "null"] }
+        description: { type: [string, "null"] }
+        visibility: { enum: [public, restricted] }
+        url: { type: string, format: uri }
     Document:
       description: >
         A rich text field's value, content's included: the closed schema of content-model.md, "Rich text",
@@ -571,7 +654,7 @@ components:
             type: object
             required: [data]
             properties:
-              data: { type: object, description: "Keyed by the fields' names; a key no field has, and a list, are 422s. A rich text field, content included, takes a Document." }
+              data: { type: object, description: "Keyed by the fields' names; a key no field has, and a list, are 422s. A rich text field, content included, takes a Document; an image or file field an item's id." }
               locale: { type: [string, "null"] }
   responses:
     Draft:
@@ -594,6 +677,15 @@ components:
               fields: { type: array, items: { type: string } }
               locales: { type: object, additionalProperties: { type: array, items: { type: string } } }
               updatedAt: { type: string, format: date-time }
+    MediaFile:
+      description: >
+        The file: a copy (Content-Type image/avif or image/webp, Content-Disposition exactly inline, no filename) or a document exactly
+        as uploaded (its stored type, Content-Disposition attachment with its name). Always X-Content-Type-Options:
+        nosniff and Content-Security-Policy: default-src 'none'; sandbox.
+      content:
+        image/avif: { schema: { type: string, format: binary } }
+        image/webp: { schema: { type: string, format: binary } }
+        application/octet-stream: { schema: { type: string, format: binary } }
     Object:
       description: A JSON object.
       content:

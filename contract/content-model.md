@@ -1,4 +1,4 @@
-# Content model, slices 1, 2b, 3, 4, 5, 6, 7, 8, 9, 10, 11 and 12
+# Content model, slices 1, 2b, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 and 13
 
 The language-neutral model of what every Mainstay app serves: entries with
 scalar fields only (slice 1), in more than one content locale (slice 2b, "Locales"), to nobody or to
@@ -8,12 +8,13 @@ globals, read and written (slice 7, "Globals"), and relation fields between entr
 `depth` (slice 8, "Relations"), taxonomies, their terms and the terms fields that hold them
 (slice 9, "Taxonomies"), rich text fields and every entry's implicit `content` (slice 10, "Rich
 text"), drafts, saved, read, published and discarded (slice 11, "Drafts"), and paths: the route a type
-declares, the path each entry answers to in each locale and `GET /path` (slice 12, "Paths"). Read off the
-PHP package (`packages/cms/src`) and, for paths, its site plugin (`packages/site/src`, cited `site/`);
-citations are `file:line` there.
+declares, the path each entry answers to in each locale and `GET /path` (slice 12, "Paths"), and media:
+image and file fields, read with the copies of an image and served by the media route (slice 13, "Media").
+Read off the PHP package (`packages/cms/src`) and, for paths, its site plugin (`packages/site/src`, cited
+`site/`); citations are `file:line` there.
 Out of scope and so unspecified: restoring and deleting for good, revisions, login, admin screens,
-media, blocks, `/schema`, MCP, and what "Paths" names admin-only or Blade rendering (the front page, public
-pages, redirects). An app may ignore a query parameter it does not know; the suite sends none.
+uploading and managing media, blocks, `/schema`, MCP, and what "Paths" and "Media" name admin-only or Blade
+rendering (the front page, public pages, redirects, `<picture>`). An app may ignore a query parameter it does not know; the suite sends none.
 
 ## Routes
 
@@ -38,6 +39,9 @@ body. Requests send `Accept: application/json`.
 | `GET /drafts/{id}`, `GET /drafts?type=&entry=` | a draft, not wrapped; see "Drafts" |
 | `POST /drafts/{id}/publish` | `200`, the payload of what the draft put live, not wrapped; see "Drafts" |
 | `DELETE /drafts/{id}` | `204` and no body; see "Drafts" |
+
+Outside the prefix, the media route serves the files of images and documents, not JSON: `GET /media/{file}` and
+`GET /media/s/{file}?expires=&signature=` in PHP, at the root of the host ("Media", "The media route").
 
 Every route but the draft routes reads and writes **what is live**: no read, listing, `where`, `sort`,
 total or embedded entry answers anything of a draft, and an entry not published yet is in none of them
@@ -69,6 +73,9 @@ A type is declared by
   - `default`: the value a create stores where the field is left out, one the field takes (PHP's
     property default, `public float $weight = 1.5`, `Field.php:100-101`, `ContentStore.php:2160-2172`),
     and, for a localized field, what a translation added by an update stores ("Update").
+
+  An `image` field declares its `sizes` and a `file` field the extensions it takes, `accept` ("Media",
+  "Declaring an image or a file field").
 
 Every entry type also has two implicit fields, which a declaration does not list: `title`, `text`,
 required and localized (`Entry.php:30-31`), and `content`, `richText`, optional and localized
@@ -105,6 +112,8 @@ the listed names, so a type moves between apps.
 | `relation` | a reference or an embedded payload, one or a list; see "Relations" | see "Relations", "Declaring a relation" | `Relation.php` |
 | `terms` | a list of term ids or embedded terms; see "Taxonomies" | `{"type":"array","items":{"type":"integer"}}` | `Terms.php` |
 | `richText` | a document, a JSON object; see "Rich text" | `{"type":"object","properties":{"type":{"const":"doc"},"content":{"type":"array"}},"required":["type","content"]}` | `RichText.php` |
+| `image` | written as an image's id; read as the image with its copies, or the id where it is missing; see "Media" | `{"type":["integer","null"]}`, required or not | `Image.php` |
+| `file` | written as a document's id; read as the document, or the id where it is missing; see "Media" | `{"type":["integer","null"]}`, required or not | `File.php` |
 
 Why this set: each is a single column holding a JSON scalar, needs nothing else to read (no
 rows of its own, no loaded neighbour, no stored tree), and orders totally, so every one can be
@@ -115,8 +124,10 @@ is the one exception: it points at other entries, which a read loads, and its li
 several types are kept as JSON, so it sorts on nothing and only a relation to one entry of one type is
 filtered on ("Relations"). `terms` (slice 9) is a list relation to one taxonomy kept in rows of its own,
 which `where` asks which entries hold a term and which sorts on nothing ("Taxonomies"). `richText`
-(slice 10) is a tree kept as JSON, neither filtered nor sorted on ("Rich text"). Left out: `image` (a
-media row), `blocks` (a stored tree). PHP's JSON-kept fields
+(slice 10) is a tree kept as JSON, neither filtered nor sorted on ("Rich text"). `image` and `file`
+(slice 13) each keep one media item's id in a column, read as the item, which a read loads; `where` takes
+the id as it takes a relation's, and they sort on nothing ("Media"). Left out: `blocks` (a stored tree).
+PHP's JSON-kept fields
 cannot be sorted either way (`ContentStore.php:1946-1948`).
 
 How long a textarea a create takes is under "Create". PHP's own column is a `TEXT`, at most 65535 bytes
@@ -167,7 +178,9 @@ Keys, in this order, then the fields in declaration order with `title` and `cont
   `Payload.php:31`, `ContentStore.php:1574-1585`).
 - `createdAt`, `updatedAt`: moments, never null for a stored entry (`Payload.php:34-38`).
 - Every field is present, null where optional and unset; none is ever left out, except an internal
-  field from a caller who may not see it, whose key is absent (`ContentStore.php:2520`).
+  field from a caller who may not see it, whose key is absent (`ContentStore.php:2520`). An image or file
+  field holds the item as "Media", "Reading an image" and "Reading a file" say, or its id where it is
+  missing, or restricted and the caller holds no token ("Media", "Access").
 
 JSON key order is not part of the contract, with one exception: `input.properties` in a type
 description ("The type description") begins with `title`, then `content` where the type has one ("Rich
@@ -259,7 +272,8 @@ is views descending then title ascending. Multi-key is supported and compared le
 - Refused with 422: a key that is not one of the above or that is an internal field the caller may
   not see ("Access"), in any case (`Title`), a key of another
   type, `uri`, `type`, `locale`, a lone `-` (`ContentStore.php:1936-1938`), a relation field
-  ("Relations", "Where and sort"), a rich text field, `content` included ("Rich text"), and a key named twice in
+  ("Relations", "Where and sort"), a rich text field, `content` included ("Rich text"), an image or file
+  field ("Media", "Where and sort"), and a key named twice in
   any direction (`title,-title`) (`ContentStore.php:1691-1695`).
 
 ### Text order is the database's
@@ -303,7 +317,8 @@ listed only if it meets **every** condition of **every** key (AND). There is no 
 **Keys** are what `sort` takes, without `-`: a field the caller may see (`title` included), `id`,
 `createdAt`, `updatedAt`, spelled exactly (`ContentStore.php:1926-1951`), a relation to one entry
 of one type, which `sort` does not take, as "Relations", "Where and sort" says, and a terms field, which
-`sort` does not take either and which takes only `=` and `in`, as "Taxonomies", "Where on terms" says. Anything else is a 422: a
+`sort` does not take either and which takes only `=` and `in`, as "Taxonomies", "Where on terms" says, and an image
+or file field, which takes an item's id as a relation to one does ("Media", "Where and sort"). Anything else is a 422: a
 name no field has, another case (`Title`), snake case (`published_at`), another type's field,
 `type`, `locale`, `uri`, a rich text field, `content` included ("Rich text", "Where and sort"), and an
 internal field the caller may not see ("Access").
@@ -445,7 +460,8 @@ ordering operator, list, value), then `sort`.
 
 Who may read, below; who may create, update and delete, under "Create", "Update" and "Delete"; who may
 save, read, publish and discard a draft, under "Drafts", "Who may". No draft route is a read: nobody is
-refused every one, and a token needs the capabilities a write would.
+refused every one, and a token needs the capabilities a write would. Who is served a media file, which no
+token decides, under "Media", "The media route".
 
 ### Who the caller is
 
@@ -660,6 +676,7 @@ the field is a 422:
 | `relation` | references to targets that are there, as "Relations", "Writing a relation" says, which also gives what left out, `null` and blank hold |
 | `terms` | a list of ids of terms that are there, each once, as "Taxonomies", "Writing a terms field" says, which also gives what left out, `null`, blank and `[]` hold. A write never creates a term |
 | `richText` | a document within the closed schema, stored and answered as written, as "Rich text", "Writing a document" says. No default |
+| `image`, `file` | the id of an item in the library, out of the trash and of a kind the field takes, as "Media", "Writing an image or a file" says, which also gives what left out, `null` and blank hold. No default |
 
 **The ends of time.** What an instant after `9999-12-30T22:00:00Z`, up to and including
 `9999-12-31T23:59:59Z`, is answered is unspecified, but never a 500: PHP and Go store it, while the
@@ -714,8 +731,8 @@ except that an unknown key is reported instead of value faults.
 ### The fixture types written to
 
 The suite writes only to `sample` (public) and `scrap` (private) of `fixtures/seed.json`, to `link`
-("Relations", "The fixture relations"), and to `card` and the taxonomy `label` ("Taxonomies", "The
-fixture taxonomies"), which hold no entries in the seed, and updates and trashes only entries it created there. It never reads them against
+("Relations", "The fixture relations"), to `card` and the taxonomy `label` ("Taxonomies", "The
+fixture taxonomies"), and to `essay`, `page`, `brief` and `gallery` ("Rich text", "Paths", "Media"), which hold no entries in the seed, and updates and trashes only entries it created there. It never reads them against
 the seed, so what it reads of the other types stays the seed's whatever ran before, and it never
 assumes them empty, so it can run twice. Before a run the app's seed command loads the seed afresh,
 which empties them. `sample` declares one field of each kind with every constraint above, and a
@@ -729,8 +746,8 @@ and "Who may delete".
 
 ### Left to later slices
 
-Media and blocks (in `content` too, "Rich text",
-"Blocks in a document"); `template`; giving an entry to another
+Blocks (in `content` too, "Rich text",
+"Blocks in a document"), images in them among them; `template`; giving an entry to another
 owner; PHP's `published_by` and revisions. None of them is specified for a create either.
 
 ## Update
@@ -782,7 +799,7 @@ stripped, a 422. A `data` or `locale` in the query string of an update is unspec
 
 A `default` never replaces a stored value; it applies only to a localized field of a translation being
 added. A relation the field already holds is not checked again ("Relations", "Writing a relation"), nor
-is a term ("Taxonomies", "Writing a terms field"); a terms field given replaces the whole list. A value is judged by every rule of "Create", "Each field" and the table under it: the field's
+is a term ("Taxonomies", "Writing a terms field"), nor an image or file ("Media", "Writing an image or a file"); a terms field given replaces the whole list. A value is judged by every rule of "Create", "Each field" and the table under it: the field's
 JSON type, `max`, `min`, the 32-bit range, dates and moments in two forms, options in exact case, no
 NUL. A value fault is the create's 422, `errors` keyed by exactly the fields at fault. `{"data":{}}`
 changes no field and is answered 200.
@@ -944,6 +961,7 @@ As a type ("Declaring a type"), with `shape: "global"` and these differences (PH
   not copied".)
 - Handles share one namespace with entry types: no global and entry type have the same handle.
 - No `route`: a global has no path, no `uri` and `"routed":false` ("Paths", "Declaring a route").
+- Image and file fields as an entry type's, read and written alike ("Media"; the fixture's `emblem`).
 - No terms field: only an entry type holds terms ("Taxonomies", "Declaring a terms field";
   `Mainstay.php:964-966`). A global points at terms, if it must, with a relation to the taxonomy, which
   is an entry type to a relation. So a global's `PUT` writes no terms.
@@ -1299,7 +1317,7 @@ in the rows it writes back). The loader takes shared relations only.
 
 ### Left to later slices
 
-Relations inside blocks and rich text, media, restoring a target or deleting
+Relations inside blocks and rich text, restoring a target or deleting
 it for good, and `/schema`'s payload description (`payloadSchema`). Terms are under "Taxonomies".
 
 ## Taxonomies
@@ -1876,9 +1894,9 @@ entry's id), `draft` (a draft's own id) and `locale`.
 - **What is checked**, at every save, as an update checks it ("Update", "The data"): keys exactly the
   type's field names (any other key a 422 `{"message"}` with no `errors`, reported instead of value
   faults); every value of the field's JSON type and within its constraints (`max`, `min`, the 32-bit
-  range, dates and moments in two forms, options in exact case, no NUL); relation targets and terms there
-  unless the live field already holds them ("Relations", "Writing a relation"; "Taxonomies", "Writing a
-  terms field"); documents within the closed schema ("Rich text"); a routed type's placeholder values path
+  range, dates and moments in two forms, options in exact case, no NUL); relation targets, terms, images and
+  files there unless the live field already holds them ("Relations", "Writing a relation"; "Taxonomies",
+  "Writing a terms field"; "Media", "Writing an image or a file"); documents within the closed schema ("Rich text"); a routed type's placeholder values path
   segments, the path itself not until publish ("Paths", "Paths and drafts"). A fault is the create's 422 with
   `errors` keyed by exactly the fields at fault, and nothing is saved.
 - **What is not checked: required.** A draft may be incomplete: any field may be left out, `null` or
@@ -1953,7 +1971,7 @@ A 404:
   that is no boolean and that the draft holds empty, or a locale added without its `title`, is the create's
   422 with `errors`. A required **boolean** the draft holds `null` or blank is published `false`, as "Create",
   "Each field" and "Update" turn `null` into `false`; it is never the reason for a refusal. A
-  relation reference or term the live field already holds is not checked again; any other must be there
+  relation reference, term, image or file the live field already holds is not checked again; any other must be there
   at publish, so one trashed since the save is a 422 naming the field. A routed type's paths are built and
   judged as the write's ("Paths", "Paths and drafts").
 - **The answer** is `200` (a created entry too), the payload as the write's answer: the entry or global as
@@ -2215,8 +2233,10 @@ A write is refused with the create's 422, `errors` keyed as below, and writes no
    an app refuses what its own router answers `GET` at, and **which other routes an app has is its own**:
    PHP, every route it names `mainstay.*`, among them its admin under `/admin` (a host's own routes do not
    count); the Rust app, its health check `/up`; the Go app, `/up` and every path under `/storage`, where
-   its framework serves its disks. So `en` `/storage/x` is a path in PHP and Rust and refused by Go. The
-   suite tests no path only one app refuses.
+   its framework serves its disks. So `en` `/storage/x` is a path in PHP and Rust and refused by Go. The Rust
+   and Go apps also refuse `/media` and every path under it, the media route's; PHP takes them, as its media
+   route answers only a file name, which holds a `.` that no path does. The suite tests no path only one app
+   refuses.
 
 2 to 4 are judged for every locale the write builds a path in, so an update of the default locale is refused
 for a path its shared field would build in another locale. They are keyed by **every field the type's patterns
@@ -2311,6 +2331,406 @@ empty (a seed command stores no paths; none of its entries is of a routed type):
 Every earlier type declares no route, so every seeded entry still reads `uri` `null`. The suite needs no
 new tokens: `admin` writes, and nobody and `admin` read.
 
+## Media
+
+The **media library** holds images and documents, each once, by the hash of its bytes. A type points at them
+with **image** and **file** fields; a read answers each with what a reader needs to show or link it, and the
+**media route** serves the files themselves (`Media/Library.php`, `Content/Media.php`, `Fields/Image.php`,
+`Fields/File.php`, `Media/Size.php`, `Http/MediaFileController.php`, `routes/media.php`).
+
+**Not in this contract.** Admin-only or code-only in PHP: uploading (`Library::upload()`, the admin's media
+screen, `routes/admin.php:39-46`), changing an item's alt text, focal point, title, description or visibility,
+trashing, restoring and deleting it for good, listing the library, the capabilities that guard all of that
+(`upload_media`, `edit_others_media`, `Policies/MediaPolicy.php`), `mainstay:media:reprocess` and
+`mainstay:media:move`, the admin's own 640-wide preview copy, and a signed-in editor's session reaching a
+restricted or trashed file at the public route (`MediaPolicy.php:23-30`, `Http/EditorSession.php`). Blade only:
+`Media::picture()`, `url()`, `temporaryUrl()`, `srcset`. Later slices: images in blocks (slice 14) and the
+payload description of `/schema`. **No route of this contract uploads, changes, lists or trashes media**: the
+suite reads what the seed put there ("Seeding media").
+
+### The library
+
+Each item has (`Library.php:146-164`, the `mainstay_media` table):
+
+- `id`: a positive integer, unique in the library (not per type). Nothing else about it is specified.
+- **kind**: an image or a document. An **image** is a JPEG, PNG, GIF or WebP file, judged by its bytes, never its
+  name (`Library.php:58`, `504-524`). A **document** is one of the kinds below, judged by its extension and its bytes
+  together (`Media/Documents.php:32-46`, `96-108`; "What a document's bytes are"). Nothing a browser would run is
+  either: no HTML, SVG, script.
+- **hash**: the SHA-256 of the file's bytes as uploaded, 64 lowercase hex characters, unique in the library,
+  trashed items included (`Library.php:120-124`). Every file the route serves is named by it.
+- **type**: the media type stored and served: for a document, its kind's in the table below; for an image, the
+  type of its original (`image/jpeg`, `image/png`, `image/gif`, `image/webp`), which nothing in this contract shows.
+- **name**: the file's name as uploaded, with no path, no control characters, `/` or `\`, trimmed, at most
+  255 characters, `file` where nothing is left (`Library.php:491-496`).
+- **bytes**: the size of the file as uploaded.
+- **width** and **height** of an image, in pixels, **upright**: a JPEG whose EXIF orientation turns it (2 to 8)
+  is measured, cropped and copied turned (`Library.php:550-559`, spatie's `loadFile()`). Whether a PNG's or
+  WebP's EXIF orientation is applied is unspecified (PHP reads EXIF of JPEG only; the fixture has none).
+- **focal** point of an image: `[x, y]`, whole percentages from 0 to 100 across and down, `[50, 50]` unless set
+  (`Library.php:97`, `456`).
+- **alt** text of an image, a string per content locale, every locale given; `""` marks it decorative
+  (`Library.php:450-467`).
+- **title** and **description** of a document, a string per content locale or none, at most 255 and 2000
+  characters (`Library.php:470-481`).
+- **visibility**: `public` or `restricted` (`Content/Media.php:30-32`).
+- whether it is **trashed**. A trashed item keeps its files and its hash; to every route of this contract it is as
+  if it were not there ("Missing media").
+
+| Extension | Type stored and served |
+| --- | --- |
+| `pdf` | `application/pdf` |
+| `doc` | `application/msword` |
+| `docx` | `application/vnd.openxmlformats-officedocument.wordprocessingml.document` |
+| `xls` | `application/vnd.ms-excel` |
+| `xlsx` | `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet` |
+| `ppt` | `application/vnd.ms-powerpoint` |
+| `pptx` | `application/vnd.openxmlformats-officedocument.presentationml.presentation` |
+| `odt` | `application/vnd.oasis.opendocument.text` |
+| `ods` | `application/vnd.oasis.opendocument.spreadsheet` |
+| `odp` | `application/vnd.oasis.opendocument.presentation` |
+| `txt` | `text/plain` |
+| `csv` | `text/csv` |
+| `zip` | `application/zip` |
+
+#### What a document's bytes are
+
+The extension is the name's last, in any case; the bytes decide with it. An image's bytes make an image whatever
+the name.
+
+| Extensions | The bytes |
+| --- | --- |
+| `pdf` | begin `%PDF-` |
+| `doc`, `xls`, `ppt` | begin `D0 CF 11 E0 A1 B1 1A E1` |
+| `docx`, `xlsx`, `pptx` | begin `PK 03 04`, and the last 512 KiB hold `[Content_Types].xml` and `word/`, `xl/` or `ppt/` |
+| `odt`, `ods`, `odp` | begin `PK 03 04`, hold `mimetype` at byte 30, the type of the table above right after it, then `PK` |
+| `zip` | begin `PK 03 04`, or `PK 05 06` (an empty one) |
+| `txt`, `csv` | two or more, none of them `00`-`06`, `0E`-`1A` or `1C`-`1F`, and the first after a UTF-8 byte order mark and ASCII whitespace is not `<` |
+
+A text needs no encoding: UTF-8, Latin-1 and Windows-1252 are all taken; UTF-16, full of NUL, is not.
+
+PHP judges by what libmagic sniffs (`Documents.php:96-108`), and agrees on the files these rules are for: a real
+document of each kind, a plain text or CSV, and as refusals binary bytes, one byte or none, and HTML, SVG or XML.
+Where it differs, which is unspecified for the contract and reachable only by PHP's upload: PHP also refuses a
+text libmagic names as another type (JSON, a script by its `#!` or its source, HTML further down), and takes a
+text beginning `<` that it does not name, a UTF-16 one, a `pdf` with bytes before `%PDF-`, and by its sniffed
+type alone an OOXML file; it refuses a `doc`, `xls` or `ppt` it names as another of them, and a `zip` that it
+names as an Office file.
+
+An image's **original**, the file as uploaded, is kept and **never served** to anyone, by any route: a camera's
+carries EXIF, GPS included (`Library.php:38-42`, `MediaFileController.php:97-104`). What is served of an image is
+its **copies**, re-encoded without any metadata. A document is served as it was uploaded, byte for byte.
+
+### Declaring an image or a file field
+
+A field of `type: "image"` declares, beside `name`, `required` and optionally `localized` and `internal` as every
+field does ("Declaring a type"), `sizes`: an object naming each size the field is shown at, at least one
+(`Image.php:32-52`, `Size.php:33-46`):
+
+- `[width]`: scaled to that width, its shape kept;
+- `[width, height]`: cut to that shape around the focal point, then scaled to it.
+
+Widths and heights are whole numbers of at least 1. A size's name holds no `@`, which the payload keeps for a
+size's fractions. A field of `type: "file"` declares `accept`, the extensions it takes, out of the table above; left
+out, every one (`File.php:33-45`; PHP's `mainstay.media.documents`, which narrows the table, is every one in the
+reference app). Neither declares a `default`, `min` or `max`. Either may sit on an entry type, a taxonomy or a
+global. An image field never holds a document and a file field never an image.
+
+In the type description (`input`), the fragment of both is `{"type":["integer","null"]}`, **whether or not the
+field is required**: PHP's property must be nullable, null being no item chosen, and the schema follows it
+(`Image.php:54-67`, `126-129`, `Field.php:334-355`), as a relation to one does. Sizes and accepted extensions are
+not in it.
+
+### Sizes and copies
+
+Every image is copied at every size any image field of any type declares, and at each size's **fractions**, in
+**both formats**, AVIF and WebP, an upload not knowing which field it is for (`Library.php:416-447`). Two fields
+declaring the same size share its copies. An app writes a copy when the image is stored or when it is first asked
+for; either way, every copy a payload names is served.
+
+**Fractions** (`Size.php:60-71`): a size of width `w` (and height `h`) has a half, named `<name>@0.5`, of width
+`floor(w / 2)` (and height `max(1, floor(h / 2))`), and a quarter, `<name>@0.25`, of `floor(w / 4)` (and
+`max(1, floor(h / 4))`), each only where its width is at least 150, and the quarter only where the half is there.
+
+**What a copy is cut from** (`Size.php:86-104`), for an upright original of `W` by `H` with focal point `(fx, fy)`:
+
+- a size that only scales: the whole original;
+- a size `w` by `h` that crops: the largest region of its shape inside the original, as near centred on the focal
+  point as the edges allow. Where `W * h > H * w` (the original is wider than the shape), the region is
+  `cw = max(1, min(W, round(H * w / h)))` wide and `ch = H` high; otherwise `cw = W` and
+  `ch = max(1, min(H, round(W * h / w)))`. Its left edge is `clamp(round(W * fx / 100 - cw / 2), 0, W - cw)` and its
+  top `clamp(round(H * fy / 100 - ch / 2), 0, H - ch)`.
+
+`round` is to the nearest whole number, half away from zero (PHP's `round`); `/` is exact division.
+
+**What a copy measures** (`Size.php:114-127`): the region's own size where it fits within the size (`cw <= w`, and
+`ch <= h` for a size that crops), so **nothing is enlarged** and an original smaller than a size is copied at its own
+size, in the shape asked for. Otherwise `w` by `h` for a size that crops, and `w` by `max(1, round(ch * w / cw))` for
+one that only scales.
+
+**A copy's name** (`Size.php:136-139`): `<hash>-<w>.<format>` for a size that only scales and
+`<hash>-<w>x<h>-<fx>-<fy>.<format>` for one that crops, `w` and `h` the size's (or fraction's) own, not what the copy
+measures, `format` `avif` or `webp`. Everything a copy is made of is in its name, so a name never changes what it
+serves.
+
+The bytes of a copy are each app's own: its resampling, its encoder and its quality. What every app's copies share,
+and the suite compares: which copies exist and their names; the format each is in, by its bytes and its
+`Content-Type`; the width and height its bytes decode to, which are the payload's; the region it was cut from (the
+suite tells a copy cut from the flat half of an image from one cut from its noisy half); that it holds no EXIF, XMP
+or other metadata of the original; and transparency, which both formats keep, where the original has it (not
+tested). An animated GIF or WebP is copied from its first frame (PHP's GD; not tested).
+
+### Reading an image
+
+An image field reads, in every payload, as the image (`Image.php:134-137`, `Media.php:219-232`, `258-264`):
+
+```json
+{"id":11,"alt":"Grey beside noise","focal":[0,50],"sizes":{
+  "wide":{"src":"https://example.test/media/fed5...244a-300.webp","avif":"https://example.test/media/fed5...244a-300.avif","webp":"https://example.test/media/fed5...244a-300.webp","width":300,"height":150},
+  "wide@0.5":{...}}}
+```
+
+- `id`: the item's.
+- `alt`: its alt text in the locale read, `""` where decorative; `null` where it has none in that locale (no seeded
+  image).
+- `focal`: its focal point, `[x, y]`.
+- `sizes`: an object holding every size the **field** declares and each of its fractions, by name, and nothing else:
+  the same image read through another field shows that field's sizes. Each is `{src, avif, webp, width, height}`:
+  the address of the copy in AVIF and in WebP, `src` the WebP's (the format every browser reads), and the width and
+  height the copy measures.
+
+The addresses are absolute URLs on the scheme and host the request came to, as "The media route" says: for a
+**public** image, its copy at the public route; for a **restricted** one, at the signed route, signed to expire. So a
+caller with a token who may read the entry may show the image, a restricted one for an hour. A **restricted** image
+read by a caller **without a token** is its id alone, as "Access" says. An image reads whole at every
+`depth`, `0` included, in embedded payloads and drafts too: it is no relation (`ContentStore.php:1506`, loaded
+before the depth is looked at). A localized image field holds one id per locale, as any localized field.
+
+### Reading a file
+
+A file field reads as the document (`File.php:126-129`, `Media.php:236-249`):
+
+```json
+{"id":21,"name":"Brochüre 2026.pdf","type":"application/pdf","bytes":193,"title":"Brochure","description":"What we do","visibility":"public","url":"https://example.test/media/d009...d06f.pdf"}
+```
+
+`name`, `type` and `bytes` as the library holds them; `title` and `description` in the locale read, `null` where it
+has none there; `visibility`; and `url`, where it downloads: at the public route for a public document, at the signed
+route, signed to expire, for a restricted one. A **restricted** document read by a caller **without a token** is its id
+alone ("Access").
+
+### Missing media
+
+An image or file field holding the id of an item that is **trashed**, or that the library **does not hold**, reads
+as that **id alone**, a JSON integer, to every caller and at every depth (`Image.php:105-118`, `File.php:98-111`,
+`Library.php:367-376`, which loads only items out of the trash): no alt text, no address, nothing that tells the two
+apart. A restricted item reads the same to a caller without a token ("Access"), so nothing tells it from these
+either. The id stays stored, so the item's return would bring it back; a write giving it back is taken ("Writing an
+image or a file"). What a field holding an item of the other kind (a document in an image field), which no write can
+store, reads is unspecified.
+
+### Writing an image or a file
+
+A create, an update, a global's `PUT` and a draft's save write an image or file field under every rule of
+"Create", "The data" (keys, strings stripped at both ends and blank as null, nothing half-written), as a relation to
+one type is written ("Relations", "Writing a relation"; `Image.php:83-87`, `ContentStore.php:2288-2371`):
+
+| Given | Optional field | Required field |
+| --- | --- | --- |
+| left out, on a create or a translation added | null | a 422 |
+| left out, on an update | kept | kept |
+| `null`, or a blank string | null | a 422 |
+| a value | an item's id, below | an item's id, below |
+
+- The value is an **id**: a JSON number whose value as written is whole and at least 1, as a relation's id is
+  judged (`5`, `5.0` and `5e0` are 5; `0`, `-1`, `5.5` are 422s), up to `9223372036854775807`. A value of another
+  JSON type is a 422 whatever it holds: a string id (`"11"`), `true`, a list, an object.
+- The item must be **in the library, out of the trash, and of a kind the field takes**: an image for an image field;
+  for a file field a document whose extension is one of `accept`. An id the library does not hold, a trashed item's,
+  a document in an image field, an image in a file field and a document of an extension the field does not take are
+  422s (`ContentStore.php:2350-2371`).
+- **Visibility does not matter**, and **no capability of the library is asked**: a caller who may write the entry
+  may give it any item the library holds, a restricted one too. `upload_media` and `edit_others_media` are the
+  admin's (`MediaPolicy.php`).
+- On an update, a `PUT`, a draft's save and a publish, an id the field **already holds** (in the locale written, for
+  a localized field) is **not checked again**: written back as a read handed it out, a field keeps an item trashed
+  since (`ContentStore.php:2288-2338`). Any id the field does not hold must pass every rule above, a trashed item's
+  held by another field included.
+
+**Errors** are a relation's: the create's 422 with `errors`, keyed by the field's name; an item that is not there or
+not of the field's kind may be reported only once the request has no other value fault. **The answer** is the payload,
+each image and file read as above.
+
+### Where and sort
+
+`where` takes an image or file field as a key as it takes a relation to one entry of one type ("Relations", "Where and
+sort"): its value is an item's id, a JSON number whose value is whole and at least 1; the operators are `=`, `!=`, `in`
+and `not_in`, with `null` as for every field ("Where", "Null"). It compares the id stored, whatever became of the item:
+a trashed item's id, and one the library never held, still find what holds it. A localized one compares the locale
+read's. An id written with a point or exponent (`11.0`) is unspecified. A value of another JSON type, `0`, a negative
+id, `true`, a list or an object where the id goes, and the ordering operators `<`, `<=`, `>`, `>=` are 422s (PHP
+differs, see "PHP behaviour not copied", 117). No image or file field is a `sort` key: a 422 (PHP sorts by the id; not
+tested).
+
+### The media route
+
+Two routes serve the files, outside the API prefix and on every host the app serves (`routes/media.php:13-14`,
+`MainstayServiceProvider.php:133-135`):
+
+| Route | Serves |
+| --- | --- |
+| `GET <public>/{file}` | a copy of a **public** image, or a **public** document, neither trashed |
+| `GET <signed>/{file}?expires=<seconds>&signature=<signature>` | a copy of an image, or a document, **public or restricted**, not trashed, while the signature holds |
+
+PHP's `<public>` is `/media` and `<signed>` `/media/s`, at the root of the host; the Rust and Go apps use the same
+paths. The suite learns them only from the addresses payloads give, and holds an app to this: every public address it
+gives is `<origin><public>/<file>`, every signed one `<origin><signed>/<file>?...`, one `<public>` and one `<signed>`
+for the app, not the same.
+
+**`{file}`** is a copy's name or `<hash>.<extension>` of a document, nothing else
+(`MediaFileController.php:38`): `[0-9a-f]{64}`, then `-<w>` or `-<w>x<h>-<fx>-<fy>` for a copy, then `.` and the
+extension. Any other name (another case, a path segment, `..`, `%2e%2e`, an encoded `/` or `\`, NUL, a double
+extension) reaches no file: 404, its body unspecified. A trailing `/` is unspecified (PHP: the same file).
+
+**What is served** (`MediaFileController.php:52-115`): the name's hash names an item of the library; for an image, the
+name is one of its copies, of a size some image field declares, in a format written (a copy of a size no field declares
+may be answered 404, see below); for a document, the name is its hash and its kind's extension. **An original is never a copy's name**, so no name reaches it, `<hash>.png` and
+`<hash>.jpg` included, at either route, whatever the caller holds.
+
+**Who is served.** The public route serves a public item out of the trash, to anyone. The signed route serves any
+item out of the trash, to anyone holding a valid signature. Neither reads an `Authorization` header or a cookie: a
+bearer token reaches nothing more there (PHP's admin session does, admin-only). So a restricted file is reached only by
+a signed address, which only a read with a token of an entry or global holding it hands out ("Reading an image",
+"Reading a file", "Access"). The signed route itself asks for no token: whoever holds the address is served.
+
+**Signed addresses** (`Media.php:266-275`, Laravel's `URL::temporarySignedRoute()` and `signed` middleware):
+
+- `expires` is the moment the address stops working, Unix seconds, 60 minutes after the read that gave it
+  (`mainstay.media.url_minutes`, 60). It works up to and including that second.
+- `signature` binds the file's name and `expires`, by a secret only the app holds; how it is made is each app's own
+  (PHP: HMAC-SHA256 of the whole URL with the app key, so it binds the host too). It must not be forgeable: an app
+  signs with a key of at least 256 random bits.
+- **Without a usable key an app serves nothing**: the Rust and Go apps, whose key is `APP_KEY` (and every one of
+  `APP_PREVIOUS_KEYS`), 32 random bytes, answer every request but the health check 500 where it is missing or shorter, before anything
+  is read or written, and log why; their commands run, `key:generate` among them. A key that is set and malformed
+  may stop the app before it listens. (PHP has no check of its own: a Laravel app without `APP_KEY` fails where
+  it needs the encrypter, its web pages among them, with `MissingAppKeyException`.)
+- A request to the signed route whose `signature` or `expires` is missing, changed, or past, or that names another file
+  than the one signed: **403**, its body unspecified, before the file is looked at, so it tells nothing of what is
+  there. A valid signature for an item trashed since, or that names nothing served: the 404 below.
+- The query of a signed address at the public route is ignored: a restricted file there is the 404.
+
+**Refused: 404**, the same answer whatever the reason, so which items exist, which are restricted and which trashed is
+not told: a well-formed name whose hash no item has; a restricted item's file at the public route; a trashed item's at
+either route; an original; a copy in a format or at a size not written; a document under another extension. A copy at
+a size **no image field declares** may be answered this 404 whether or not it was ever written (the Rust and Go apps
+do; PHP serves one it wrote, 121): only the copies a payload names must be served. It carries
+`Cache-Control: no-store` and `X-Content-Type-Options: nosniff` (`MediaFileController.php:169-172`); its body is not
+looked at, but every such 404 of one app is the same, status, `Content-Type` and body.
+
+**The answer** (`MediaFileController.php:63-89`):
+
+- `200`, the file: a copy's bytes, or a document's bytes exactly as uploaded.
+- `Content-Type`: `image/avif` or `image/webp` by the copy's extension; a document's stored type, which may carry
+  parameters (PHP adds `; charset=utf-8` to `text/plain` and `text/csv`).
+- `X-Content-Type-Options: nosniff` and `Content-Security-Policy: default-src 'none'; sandbox`, always.
+- `Content-Disposition`: exactly `inline` for a copy, with no filename or other parameter: the image's upload name,
+  which no payload shows, is not given away (`MediaFileController.php:76-78`); `attachment` for a document, with
+  its `name`, in `filename*=UTF-8''` encoding where it is not plain ASCII and an ASCII `filename` beside it.
+- A **public** item out of the trash: `Cache-Control: public, max-age=31536000, immutable` (a year: a name never
+  changes what it serves) and an `ETag`; a request whose `If-None-Match` holds that tag, or is `*`, is answered **304** with no
+  body. Anything else (a restricted item by its signed address): `Cache-Control: private, no-store` and no `ETag`, and
+  no conditional header makes it a 304.
+  Order of the directives is not part of the contract; `Last-Modified` is unspecified (PHP: the file's).
+- `If-Modified-Since`, `If-Match` and `If-Unmodified-Since` on a public file are unspecified, and so is a signed
+  address whose query has parameters added, repeated or re-encoded.
+- `HEAD` and `Range` are unspecified (PHP: the headers alone, and `206` for a range). So is a signed address of a
+  public item, which no payload hands out (PHP serves it, cached as public).
+
+A public copy served is cached by whoever got it for a year: making the item restricted or trashing it later (both
+admin-only) stops the route serving it, not the copies cached.
+
+### Access
+
+Who reads an image or file field is who reads the entry or global ("Access"): an internal one is absent for a reader
+who may not see the type's internal fields, and nothing of what it holds is read.
+
+A **restricted** item is read whole, with its signed addresses, only by a caller holding a **stored token**, any token
+that may read the entry or global. To a caller **without a token** (nobody, reading a public type) an image or file field
+holding a restricted item reads as the item's **id alone**, a JSON integer, exactly as missing media does: at every
+`depth`, in an entry, a listing, an entry embedded by a relation, a page found by `GET /path` and a global
+(`Api/Payload.php`). So nobody is never handed a signed address, and cannot tell a restricted item from a trashed or
+unknown one. A public item reads whole to nobody too. No read answers 403, and no write asks any capability but the
+entry's.
+
+PHP renders its own public pages (Blade, out of scope) from the item itself, not from this payload: `Media::picture()`
+and `url()` there still print a restricted image or document with a signed address for any visitor, as before.
+
+### No limits
+
+None beyond PHP's own, all of which are the upload's (admin-only): a document of at most `max_document_kb`, 20 MiB,
+and an image PHP has the memory to decode (`Library.php:192-196`, `504-524`). A field holds one item; a list of images
+waits for blocks (slice 14).
+
+### Seeding media
+
+`fixtures/seed.json` holds `media`, a list of the items every app holds before the suite runs, each with:
+
+- `id`, the item's, stored as given;
+- `file`, its file under `contract/fixtures/` (`media/split.png`), and `name`, what it was uploaded as;
+- `visibility`, `public` or `restricted`, and `trashed`, `true` or `false`;
+- for an image, `focal` (`[50, 50]` where left out) and `alt`, a string for every content locale;
+- for a document, `title` and `description` where it has any, strings by locale.
+
+A seed command loads them **before the entries**, which name them by id, and for each:
+
+1. reads the file and takes its SHA-256 as its hash and its length as its `bytes`;
+2. decides its kind: an image if its bytes are a JPEG, PNG, GIF or WebP, else a document of its extension's kind in the
+   table, whose bytes are that kind's (PHP sniffs them); anything else fails the seed;
+3. for an image: decodes it, turns it upright by its EXIF orientation, records its width and height, and writes every
+   copy "Sizes and copies" names, or makes sure each is written when first asked;
+4. keeps the file as uploaded where no route reaches it (an image's original), or where the route serves it (a
+   document);
+5. stores the item with its id, kind, hash, type, name, bytes, dimensions, focal point, alt text, title, description and
+   visibility, trashed where `trashed` is `true`.
+
+An entry's image and file fields in the seed hold ids, stored as given, after the media: they may name a trashed item
+or one the library does not hold, which a write would refuse (PHP: `php/prepare.php` uploads with `Library::upload()`,
+gives the row the fixture's id, trashes it with `Library::delete()`, and writes the entries' ids into the rows it puts
+back, localized ones into their translations). The files are small and committed; nothing else is copied into the app.
+The same bytes uploaded twice are one item, so no two seeded items share a file.
+
+### The fixture media
+
+`fixtures/seed.json` declares, after the earlier types:
+
+- `album` (public), which the suite reads: `cover` (image: `square` `[120, 120]`, `wide` `[300]`, `huge`
+  `[1200, 400]`, larger than any original), `backdrop` (image, localized, `thumb` `[160, 90]`), `leaflet` (file, every
+  extension) and `proof` (image, internal, `thumb`).
+- `gallery` (public), which the suite writes as it does `sample`: `photo` (image, required, `thumb`), `snap` (image,
+  localized, `thumb`), `paper` (file, `pdf` only), `attachment` (file) and `album` (relation to one `album`, which
+  embeds an album's images and files). No entries in the seed.
+- `emblem` (public global): `logo` (image, `thumb`) and `sheet` (file). Not written in the seed; the suite writes it,
+  so **its first tests need it unwritten**.
+- The token `admin_galleries` (`edit_galleries`, `edit_published_galleries`, `publish_galleries`, no media capability).
+
+And the items:
+
+| id | file | kind | visibility | trashed | what the suite uses it for |
+| --- | --- | --- | --- | --- | --- |
+| 11 | `split.png`, 320 by 160 | image, focal `[0, 50]` | public | no | flat grey left, noise right: a crop around the left edge is flat |
+| 12 | `split-flipped.png`, 320 by 160 | image, focal `[0, 50]`, alt `""` | public | no | the mirror image: the same crop is noise; decorative alt text |
+| 13 | `portrait.jpg`, stored 300 by 200 | image, focal `[50, 30]` | public | no | EXIF orientation 6 (upright 200 by 300), a description and a GPS position no copy may hold |
+| 14 | `restricted.png`, 200 by 100 | image | restricted | no | signed addresses; smaller than `wide` |
+| 15 | `trashed.png` | image | public | yes | missing media; never served |
+| 21 | `brochure.pdf`, named `Brochüre 2026.pdf` | document | public | no | a non-ASCII name; a title in `en` only |
+| 22 | `minutes.txt` | document | restricted | no | a signed download; refused by `paper` |
+| 23 | `prices.csv` | document | public | yes | missing media; never served |
+
+Albums: 1 (`en`, `nl`) holds 11, 21, `proof` 12 and `backdrop` 13 in `en` and 12 in `nl`; 2 (`en`, `nl`) holds 14 and
+22, `backdrop` 14 in `nl`; 3 (`en`) holds only trashed items, 15 and 23; 4 (`en`) holds ids the library never had,
+999, 998 and 997; 5 (`nl`) holds 13 and 21; 6 (`en`, `nl`) holds 12 alone.
+
 ## Refusals
 
 Every refusal is `{"message": "<text>"}` and nothing else, `Content-Type: application/json`
@@ -2359,13 +2779,17 @@ non-empty.
 | 405 | any method but `GET` on `/path` |
 | 422 | a write or a draft's publish, of a routed type, whose placeholder value is no path segment, or whose path another entry holds, is past 255 characters or is answered by another locale or a route of the app's, `errors` keyed by the fields the patterns name or `uri`; a draft's save with a placeholder value that is no path segment ("Paths") |
 | 422 | a rich text field, `content` included, written with anything but a document of the closed schema (a node type, mark, member or attribute not listed, nesting not allowed, a link whose href is not taken, a `block` node), or a required one left out, null or blank; `where` or `sort` on one ("Rich text") |
+| 422 | an image or file field written with anything but an id, or the id of an item the library does not hold, a trashed one, or one of a kind the field does not take, unless the field already holds it; a required one left out, null or blank; `where` on one with an operator but `=`, `!=`, `in`, `not_in` or a value that is no id; `sort` by one ("Media") |
+| 403 | the media route's signed form with a signature or expiry missing, changed or past, or signed for another file; its body is not looked at ("Media", "The media route") |
+| 404 | the media route for a name of no file it serves: no item, a restricted item's file at the public route, a trashed item's, an original, a copy not written, a name of another shape; the same answer for each well-formed name, not JSON, its body not looked at ("Media", "The media route") |
 
 One fault at a time: where a request has several (an unknown type and `perPage=0`), which status
 wins is unspecified. PHP's own order is parse `where` as JSON and whole numbers, then the `perPage` cap, then `page`,
 then the type lookup, then `perPage` below 1, the locale, `where` and sorting, then the entry
 (`Operations.php:65-73`, `ContentStore.php:142-153`).
 
-There is no 403 on any read route ("Access"); the draft routes are no reads. A create, an update, a
+There is no 403 on any read route ("Access"); the draft routes are no reads, and the media route is no route of
+the API: its 403 is a signature's. A create, an update, a
 delete, a global's write and the draft routes check in their own order, under "Create", "Update",
 "Delete", "Globals" and "Drafts"; a term's, as an entry's.
 
@@ -2679,3 +3103,25 @@ delete, a global's write and the draft routes check in their own order, under "C
     write. So an entry from before its type had a route refuses any update while one of its locales cannot
     have its path, and two such locales cannot be put right one at a time. See "Paths", "Entries without a
     path"; untested by the suite, which cannot change a declaration.
+116. An image or file field takes a string id (`"11"`), as 39 and 62 take a string on an integer, and an id with a
+    fraction too small for a double (`11.0000000000000000001`). Refused by the contract (a value must have the
+    field's JSON type, the owner's decision); not tested.
+117. `where` on an image or file field compares the column with whatever it is given, cast to a whole number: `"11"`
+    and `11.0` find item 11, `"abc"` finds what holds id 0 (nothing), `true` what holds id 1, `0` and `-1` nothing;
+    and `<`, `<=`, `>`, `>=` compare ids, as `sort` orders by them (`ContentStore.php:2008-2028`, `1938-1956`). The
+    contract holds an image or file field to a relation's rules (422 for each, `11.0` unspecified); not tested.
+118. (Slice 13 requires a copy's `Content-Disposition` to be `inline` alone; see "Media", "The media route". PHP,
+    which named the image's upload name there, was changed to match.)
+119. A PHP host whose GD writes no AVIF answers `avif: null` and serves no AVIF copy; one whose GD writes no WebP
+    copies in the original's own kind (JPEG, or PNG for every other), which `src` and `webp` then name, `webp`
+    being null (`Library.php:542-548`, `Media.php:258-264`). The contract has both formats always; the reference
+    app, its CI job and the Rust and Go apps write both.
+120. The media route falls back to `mainstay.media.legacy_disk` (`public` by default), an earlier install's disk,
+    for a name not on the media disk (`MediaFileController.php:122-143`): an upgrade path, not copied; the reference
+    app sets it to null, so it serves only what it wrote.
+121. A copy of a size no field declares any more, and the admin's 640-wide preview of every image
+    (`<hash>-640.<format>`, `Library.php:206-209`), are served at the public route, whose name check
+    does not ask whether a size is declared (`MediaFileController.php:97-104`). The contract lets an app answer
+    such a copy 404 ("Media", "The media route"), which the Rust and Go apps do; the suite asks for neither.
+122. A trailing `/` after a file's name is the same file (the router strips it), and `HEAD` and `Range` are
+    answered as for any file (`206`). Unspecified.

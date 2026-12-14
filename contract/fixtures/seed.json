@@ -751,6 +751,247 @@
       "public": false,
       "route": "/news/about",
       "fields": []
+    },
+    {
+      "handle": "album",
+      "label": "Album",
+      "plural": "albums",
+      "public": true,
+      "fields": [
+        {
+          "name": "cover",
+          "type": "image",
+          "required": false,
+          "sizes": {
+            "square": [
+              120,
+              120
+            ],
+            "wide": [
+              300
+            ],
+            "huge": [
+              1200,
+              400
+            ]
+          }
+        },
+        {
+          "name": "backdrop",
+          "type": "image",
+          "required": false,
+          "localized": true,
+          "sizes": {
+            "thumb": [
+              160,
+              90
+            ]
+          }
+        },
+        {
+          "name": "leaflet",
+          "type": "file",
+          "required": false
+        },
+        {
+          "name": "proof",
+          "type": "image",
+          "required": false,
+          "internal": true,
+          "sizes": {
+            "thumb": [
+              160,
+              90
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "handle": "gallery",
+      "label": "Gallery",
+      "plural": "galleries",
+      "public": true,
+      "fields": [
+        {
+          "name": "photo",
+          "type": "image",
+          "required": true,
+          "sizes": {
+            "thumb": [
+              160,
+              90
+            ]
+          }
+        },
+        {
+          "name": "snap",
+          "type": "image",
+          "required": false,
+          "localized": true,
+          "sizes": {
+            "thumb": [
+              160,
+              90
+            ]
+          }
+        },
+        {
+          "name": "paper",
+          "type": "file",
+          "required": false,
+          "accept": [
+            "pdf"
+          ]
+        },
+        {
+          "name": "attachment",
+          "type": "file",
+          "required": false
+        },
+        {
+          "name": "album",
+          "type": "relation",
+          "required": false,
+          "to": [
+            "album"
+          ],
+          "many": false
+        }
+      ]
+    },
+    {
+      "handle": "emblem",
+      "label": "Emblem",
+      "shape": "global",
+      "public": true,
+      "fields": [
+        {
+          "name": "logo",
+          "type": "image",
+          "required": false,
+          "sizes": {
+            "thumb": [
+              160,
+              90
+            ]
+          }
+        },
+        {
+          "name": "sheet",
+          "type": "file",
+          "required": false
+        }
+      ]
+    }
+  ],
+  "media": [
+    {
+      "id": 11,
+      "file": "media/split.png",
+      "name": "split.png",
+      "visibility": "public",
+      "trashed": false,
+      "focal": [
+        0,
+        50
+      ],
+      "alt": {
+        "en": "Grey beside noise",
+        "nl": "Grijs naast ruis"
+      }
+    },
+    {
+      "id": 12,
+      "file": "media/split-flipped.png",
+      "name": "split-flipped.png",
+      "visibility": "public",
+      "trashed": false,
+      "focal": [
+        0,
+        50
+      ],
+      "alt": {
+        "en": "",
+        "nl": ""
+      }
+    },
+    {
+      "id": 13,
+      "file": "media/portrait.jpg",
+      "name": "portrait.jpg",
+      "visibility": "public",
+      "trashed": false,
+      "focal": [
+        50,
+        30
+      ],
+      "alt": {
+        "en": "Red over blue",
+        "nl": "Rood boven blauw"
+      }
+    },
+    {
+      "id": 14,
+      "file": "media/restricted.png",
+      "name": "restricted.png",
+      "visibility": "restricted",
+      "trashed": false,
+      "focal": [
+        50,
+        50
+      ],
+      "alt": {
+        "en": "A sun on grass",
+        "nl": "Een zon op gras"
+      }
+    },
+    {
+      "id": 15,
+      "file": "media/trashed.png",
+      "name": "trashed.png",
+      "visibility": "public",
+      "trashed": true,
+      "focal": [
+        50,
+        50
+      ],
+      "alt": {
+        "en": "Grey",
+        "nl": "Grijs"
+      }
+    },
+    {
+      "id": 21,
+      "file": "media/brochure.pdf",
+      "name": "Brochüre 2026.pdf",
+      "visibility": "public",
+      "trashed": false,
+      "title": {
+        "en": "Brochure"
+      },
+      "description": {
+        "en": "What we do",
+        "nl": "Wat we doen"
+      }
+    },
+    {
+      "id": 22,
+      "file": "media/minutes.txt",
+      "name": "minutes.txt",
+      "visibility": "restricted",
+      "trashed": false,
+      "title": {
+        "en": "Minutes",
+        "nl": "Notulen"
+      }
+    },
+    {
+      "id": 23,
+      "file": "media/prices.csv",
+      "name": "prices.csv",
+      "visibility": "public",
+      "trashed": true
     }
   ],
   "entries": {
@@ -1841,6 +2082,107 @@
           }
         }
       }
+    ],
+    "album": [
+      {
+        "id": 1,
+        "createdAt": "2026-03-01T10:00:00Z",
+        "updatedAt": "2026-03-01T11:00:00Z",
+        "fields": {
+          "cover": 11,
+          "leaflet": 21,
+          "proof": 12
+        },
+        "translations": {
+          "en": {
+            "title": "Split",
+            "backdrop": 13
+          },
+          "nl": {
+            "title": "Gesplitst",
+            "backdrop": 12
+          }
+        }
+      },
+      {
+        "id": 2,
+        "createdAt": "2026-03-02T10:00:00Z",
+        "updatedAt": "2026-03-02T11:00:00Z",
+        "fields": {
+          "cover": 14,
+          "leaflet": 22
+        },
+        "translations": {
+          "en": {
+            "title": "Restricted"
+          },
+          "nl": {
+            "title": "Beperkt",
+            "backdrop": 14
+          }
+        }
+      },
+      {
+        "id": 3,
+        "createdAt": "2026-03-03T10:00:00Z",
+        "updatedAt": "2026-03-03T11:00:00Z",
+        "fields": {
+          "cover": 15,
+          "leaflet": 23,
+          "proof": 15
+        },
+        "translations": {
+          "en": {
+            "title": "Trashed",
+            "backdrop": 15
+          }
+        }
+      },
+      {
+        "id": 4,
+        "createdAt": "2026-03-04T10:00:00Z",
+        "updatedAt": "2026-03-04T11:00:00Z",
+        "fields": {
+          "cover": 999,
+          "leaflet": 998
+        },
+        "translations": {
+          "en": {
+            "title": "Gone",
+            "backdrop": 997
+          }
+        }
+      },
+      {
+        "id": 5,
+        "createdAt": "2026-03-05T10:00:00Z",
+        "updatedAt": "2026-03-05T11:00:00Z",
+        "fields": {
+          "cover": 13,
+          "leaflet": 21
+        },
+        "translations": {
+          "nl": {
+            "title": "Leeg"
+          }
+        }
+      },
+      {
+        "id": 6,
+        "createdAt": "2026-03-06T10:00:00Z",
+        "updatedAt": "2026-03-06T11:00:00Z",
+        "fields": {
+          "cover": 12
+        },
+        "translations": {
+          "en": {
+            "title": "Flipped"
+          },
+          "nl": {
+            "title": "Gespiegeld"
+          }
+        }
+      }
     ]
   },
   "roles": [
@@ -2271,6 +2613,16 @@
         "publish_ticker"
       ],
       "secret": "mst_FakeTestTokenAdminTickerPublish00000000000000000"
+    },
+    {
+      "key": "admin_galleries",
+      "user": "admin@example.test",
+      "capabilities": [
+        "edit_galleries",
+        "edit_published_galleries",
+        "publish_galleries"
+      ],
+      "secret": "mst_FakeTestTokenAdminGalleries000000000000000000000"
     }
   ]
 }

@@ -8,10 +8,13 @@ use Carbon\CarbonImmutable;
 use Mainstay\Content\Document;
 use Mainstay\Content\Entry;
 use Mainstay\Content\GlobalSet;
+use Mainstay\Content\Media;
 use Mainstay\Content\PublicRead;
 use Mainstay\Content\Taxonomy;
 use Mainstay\Fields\Boolean;
 use Mainstay\Fields\Date;
+use Mainstay\Fields\File;
+use Mainstay\Fields\Image;
 use Mainstay\Fields\Internal;
 use Mainstay\Fields\Number;
 use Mainstay\Fields\Relation;
@@ -372,3 +375,54 @@ class Page extends Entry
 /* A private type whose one path names no field, and which a page can collide with. */
 #[Route('/news/about')]
 class Brief extends Entry {}
+
+/* Media, slice 13: the type the suite reads images and files through, its entries seeded. Two images
+   are cropped to a size and scaled to another, one larger than any original; one field is localized
+   and one internal. */
+#[PublicRead]
+class Album extends Entry
+{
+    #[Image(sizes: ['square' => [120, 120], 'wide' => [300], 'huge' => [1200, 400]])]
+    public ?Media $cover;
+
+    #[Image(localized: true, sizes: ['thumb' => [160, 90]])]
+    public ?Media $backdrop;
+
+    #[File]
+    public ?Media $leaflet;
+
+    #[Internal, Image(sizes: ['thumb' => [160, 90]])]
+    public ?Media $proof;
+}
+
+/* The suite writes images and files here: a required image, a localized one, a file field taking
+   PDFs only and one taking every document, and an album, embedded with its own. */
+#[PublicRead]
+class Gallery extends Entry
+{
+    #[Image(required: true, sizes: ['thumb' => [160, 90]])]
+    public ?Media $photo;
+
+    #[Image(localized: true, sizes: ['thumb' => [160, 90]])]
+    public ?Media $snap;
+
+    #[File(accept: ['pdf'])]
+    public ?Media $paper;
+
+    #[File]
+    public ?Media $attachment;
+
+    #[Relation(to: Album::class)]
+    public ?Album $album;
+}
+
+/* A global holding an image and a file. The suite writes it, so the seed leaves it unwritten. */
+#[PublicRead]
+class Emblem extends GlobalSet
+{
+    #[Image(sizes: ['thumb' => [160, 90]])]
+    public ?Media $logo;
+
+    #[File]
+    public ?Media $sheet;
+}

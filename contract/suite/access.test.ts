@@ -12,20 +12,20 @@ const otherLocale = locales[1]!
 /* Per fixture token, the types whose internal fields it reads. Written out rather than derived,
    so the rule in content-model.md is checked and not restated. */
 const internalsOf: Record<string, string[]> = {
-  admin: ['blog_post', 'memo', 'sample', 'banner', 'vault', 'ticker', 'person', 'dossier', 'tag'],
+  admin: ['blog_post', 'memo', 'sample', 'banner', 'vault', 'ticker', 'person', 'album', 'dossier', 'tag'],
   admin_reader: [],
   admin_blog: ['blog_post'],
-  admin_entries: ['blog_post', 'memo', 'sample', 'person', 'dossier'],
+  admin_entries: ['blog_post', 'memo', 'sample', 'person', 'album', 'dossier'],
   admin_other_verbs: [],
-  editor: ['blog_post', 'memo', 'sample', 'banner', 'vault', 'ticker', 'person', 'dossier', 'tag'],
+  editor: ['blog_post', 'memo', 'sample', 'banner', 'vault', 'ticker', 'person', 'album', 'dossier', 'tag'],
   editor_memos: ['memo'],
   article_editor: [],
   viewer: [],
   viewer_overreach: [],
   granted: ['memo'],
   starred: [],
-  restricted: ['memo', 'sample', 'banner', 'vault', 'ticker', 'person', 'dossier', 'tag'],
-  restricted_entries: ['memo', 'sample', 'person', 'dossier'],
+  restricted: ['memo', 'sample', 'banner', 'vault', 'ticker', 'person', 'album', 'dossier', 'tag'],
+  restricted_entries: ['memo', 'sample', 'person', 'album', 'dossier'],
   locked: ['banner', 'vault', 'tag', 'ticker'],
   stale: [],
   writer: ['sample'],
@@ -38,7 +38,7 @@ const internalsOf: Record<string, string[]> = {
   banner_writer: ['banner'],
   banner_edit_only: ['banner'],
   banner_publish_only: [],
-  banner_locked: ['blog_post', 'memo', 'sample', 'banner', 'vault', 'ticker', 'person', 'dossier', 'tag'],
+  banner_locked: ['blog_post', 'memo', 'sample', 'banner', 'vault', 'ticker', 'person', 'album', 'dossier', 'tag'],
   admin_labels: [],
   admin_terms: ['tag'],
   admin_cards: [],
@@ -46,6 +46,7 @@ const internalsOf: Record<string, string[]> = {
   writer_publish_only: [],
   admin_ticker_edit: ['ticker'],
   admin_ticker_publish: [],
+  admin_galleries: [],
 }
 const tokenKeys = Object.keys(internalsOf)
 const sees = (key: string, handle: string) => internalsOf[key]!.includes(handle)
