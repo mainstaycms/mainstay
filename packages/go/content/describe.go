@@ -82,6 +82,10 @@ func (f Field) jsonSchema() map[string]any {
 	if f.HoldsRefs() {
 		return f.relationSchema()
 	}
+	// No item is chosen by null, so the id admits it even where it is required.
+	if f.IsMedia() {
+		return map[string]any{"type": []string{"integer", "null"}}
+	}
 	schema := map[string]any{}
 	switch f.Type {
 	case Text:

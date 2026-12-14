@@ -9,6 +9,7 @@ import (
 	"go.laravel.com/db/sqlite"
 	framework "go.laravel.com/middleware"
 
+	"mainstay/actions"
 	"mainstay/commands"
 	"mainstay/middleware"
 	"mainstay/routes"
@@ -21,9 +22,17 @@ func Options() laravel.Options {
 			API:       routes.API,
 			APIPrefix: services.APIPrefix,
 			Health:    services.HealthPath,
+			Bare:      routes.Media,
+		},
+
+		// Media files, originals included, which no URL of this disk reaches: it
+		// has no mount.
+		Configure: func(cfg *config.Config, _ *config.Env) {
+			cfg.Filesystems.Disks[actions.MediaDisk] = config.LocalDisk{Root: "storage/app/media"}
 		},
 
 		Middleware: func(m *laravel.Middleware, cfg *config.Config) {
+			m.Global.Append(middleware.RequireSigningKey(cfg.App))
 			m.Global.Append(middleware.RejectMalformedPath{APIPrefix: services.APIPrefix})
 			// There are no HTML forms here, and a form sent to create is to be
 			// refused as one, not routed as the method it spoofs.

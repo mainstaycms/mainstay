@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"net/http"
 	"reflect"
@@ -20,11 +21,19 @@ import (
 	"mainstay/paths"
 )
 
-// LoadSeed replaces every entry of the declared types, and every role, account
-// and token, deletes every draft, with the seed's, ids and stamps of entries as given, in one
-// transaction.
-func LoadSeed(ctx context.Context, types content.Types, seed content.Seed) error {
+// LoadSeed replaces every entry of the declared types, and every media item, role,
+// account and token, deletes every draft, with the seed's, ids and stamps of entries as given, in one
+// transaction. files holds what the seed's media name.
+func LoadSeed(ctx context.Context, types content.Types, seed content.Seed, files fs.FS) error {
+	media, err := storeSeedMedia(ctx, types, seed.Media, files)
+	if err != nil {
+		return err
+	}
+
 	return db.Transaction(ctx, func(ctx context.Context) error {
+		if err := replaceMedia(ctx, media); err != nil {
+			return fmt.Errorf("seeding media: %w", err)
+		}
 		for _, declared := range types {
 			if err := replaceEntries(ctx, declared, seed.Entries[declared.Handle]); err != nil {
 				return fmt.Errorf("seeding %s: %w", declared.Handle, err)
@@ -223,7 +232,7 @@ func UpdateEntry(ctx context.Context, declared content.Type, id int64, update co
 		}
 		// What the entry holds is read with its row held, so no other writer
 		// changes it before this one commits.
-		if err := checkTargets(ctx, declared, update.Given(), storedRefs(ctx, declared, id, update.Locale)); err != nil {
+		if err := checkTargets(ctx, declared, update.Given(), storedValues(ctx, declared, id, update.Locale)); err != nil {
 			return content.Entry{}, err
 		}
 		if err := writeEntry(ctx, declared, id, update); err != nil {
@@ -514,7 +523,7 @@ func withURI(declared content.Type, locale string, query *db.Query) *db.Query {
 
 // scanType is a pointer for every field, so a null reads as nil.
 func scanType(field content.Field) reflect.Type {
-	if field.IsSingleID() {
+	if field.IsSingleID() || field.IsMedia() {
 		return reflect.TypeFor[*int64]()
 	}
 	switch field.Type {

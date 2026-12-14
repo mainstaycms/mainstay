@@ -3,6 +3,7 @@ package commands
 import (
 	"context"
 	"os"
+	"path/filepath"
 
 	laravel "go.laravel.com"
 	"go.laravel.com/console"
@@ -18,7 +19,7 @@ type Seed struct{}
 
 func (*Seed) Name() string { return "mainstay:seed" }
 func (*Seed) Description() string {
-	return "Replace every entry, account and token with those of a seed file"
+	return "Replace every entry, media item, account and token with those of a seed file"
 }
 
 func (*Seed) Arguments() []laravel.Argument {
@@ -36,7 +37,14 @@ func (*Seed) Run(ctx context.Context, c *console.Console) error {
 	if err != nil {
 		return err
 	}
-	if err := actions.LoadSeed(ctx, types, seed); err != nil {
+	// Media files are named beside the seed, and nothing outside its folder is
+	// read for one.
+	beside, err := os.OpenRoot(filepath.Dir(c.Args[0]))
+	if err != nil {
+		return err
+	}
+	defer beside.Close()
+	if err := actions.LoadSeed(ctx, types, seed, beside.FS()); err != nil {
 		return err
 	}
 

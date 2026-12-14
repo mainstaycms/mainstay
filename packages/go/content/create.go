@@ -170,6 +170,8 @@ func (f Field) fromString(text string) (any, error) {
 		return nil, errors.New("takes a list")
 	case RichText:
 		return nil, errors.New("takes a document")
+	case Image, File:
+		return nil, errors.New("takes an id")
 	}
 
 	return nil, errors.New("takes true or false")
@@ -196,6 +198,8 @@ func (f Field) fromLiteral(raw jsontext.Value) (any, error) {
 	switch {
 	case f.HoldsRefs():
 		return f.relationFrom(raw)
+	case f.IsMedia():
+		return targetID(raw)
 	case f.Type == RichText:
 		return f.document(raw)
 	case f.Type == Boolean:

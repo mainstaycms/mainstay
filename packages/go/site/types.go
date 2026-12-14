@@ -43,6 +43,9 @@ var Types = content.NewTypes(
 		ByLocale: map[string]string{"en": "/{section}/{slug}", "nl": "/{section}/pagina/{slug}"},
 	}}),
 	content.MustDeclare[Brief](content.Options{Plural: "briefs", Route: content.Route{Every: "/news/about"}}),
+	content.MustDeclare[Album](content.Options{Plural: "albums", Public: true}),
+	content.MustDeclare[Gallery](content.Options{Plural: "galleries", Public: true}),
+	content.MustDeclareGlobal[Emblem](content.Options{Public: true}),
 )
 
 type Article struct {
@@ -202,3 +205,25 @@ type Page struct {
 }
 
 type Brief struct{}
+
+// Album is what the contract suite reads images and files through.
+type Album struct {
+	Cover    *content.ImageID `json:"cover" sizes:"square:120x120,wide:300,huge:1200x400"`
+	Backdrop *content.ImageID `json:"backdrop" cms:"localized" sizes:"thumb:160x90"`
+	Leaflet  *content.FileID  `json:"leaflet"`
+	Proof    *content.ImageID `json:"proof" cms:"internal" sizes:"thumb:160x90"`
+}
+
+// Gallery and Emblem are written by the contract suite: the seed leaves them empty.
+type Gallery struct {
+	Photo      content.ImageID  `json:"photo" sizes:"thumb:160x90"`
+	Snap       *content.ImageID `json:"snap" cms:"localized" sizes:"thumb:160x90"`
+	Paper      *content.FileID  `json:"paper" accept:"pdf"`
+	Attachment *content.FileID  `json:"attachment"`
+	Album      *content.Ref     `json:"album" to:"album"`
+}
+
+type Emblem struct {
+	Logo  *content.ImageID `json:"logo" sizes:"thumb:160x90"`
+	Sheet *content.FileID  `json:"sheet"`
+}

@@ -67,6 +67,10 @@ const seedDocument = `{
     {"handle": "mood", "label": "Mood", "shape": "taxonomy", "plural": "moods", "public": true, "fields": []},
     {"handle": "song", "label": "Song", "plural": "songs", "public": true, "fields": [
       {"name": "moods", "type": "terms", "required": true, "of": "mood"}
+    ]},
+    {"handle": "poster", "label": "Poster", "plural": "posters", "public": true, "fields": [
+      {"name": "picture", "type": "image", "required": false, "sizes": {"thumb": [40, 40]}},
+      {"name": "sheet", "type": "file", "required": false, "accept": ["txt"]}
     ]}
   ],
   "entries": {
@@ -129,7 +133,7 @@ func seeded(t *testing.T, client *laraveltest.Client) *laraveltest.Client {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := actions.LoadSeed(client.Context(), tests.Types, seed); err != nil {
+	if err := actions.LoadSeed(client.Context(), tests.Types, seed, nil); err != nil {
 		t.Fatal(err)
 	}
 
@@ -161,7 +165,7 @@ func TestTypesAreListedInDeclarationOrder(t *testing.T) {
 	client := seededClient(t)
 
 	client.GetJSON(apiRoot+"/types").AssertOK().
-		AssertJSONCount("data", 8).
+		AssertJSONCount("data", 9).
 		AssertJSONPath("data.0.handle", "article").
 		AssertJSONPath("data.1.input.title", "BlogPost").
 		AssertJSONPath("data.0.input.properties.rating.type", []any{"number", "null"})

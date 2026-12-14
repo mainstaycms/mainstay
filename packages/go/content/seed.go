@@ -15,6 +15,7 @@ import (
 type seedFile struct {
 	Locales Locales                `json:"locales"`
 	Types   []Type                 `json:"types"`
+	Media   []seedMedia            `json:"media"`
 	Entries map[string][]seedEntry `json:"entries"`
 	Roles   []SeedRole             `json:"roles"`
 	Users   []SeedUser             `json:"users"`
@@ -23,6 +24,7 @@ type seedFile struct {
 
 // Seed is what a seed file has to store.
 type Seed struct {
+	Media []SeedMedia
 	// Entries are by type handle.
 	Entries map[string][]SeedEntry
 	Roles   []SeedRole
@@ -67,6 +69,11 @@ func ParseSeed(data []byte, locales Locales, declared Types) (Seed, error) {
 		return Seed{}, err
 	}
 
+	media, err := decodeSeedMedia(seed.Media, locales)
+	if err != nil {
+		return Seed{}, err
+	}
+
 	entries := map[string][]SeedEntry{}
 	for handle, seeded := range seed.Entries {
 		contentType, known := declared.Find(handle)
@@ -85,7 +92,7 @@ func ParseSeed(data []byte, locales Locales, declared Types) (Seed, error) {
 		entries[handle] = decoded
 	}
 
-	return Seed{Entries: entries, Roles: seed.Roles, Users: seed.Users, Tokens: seed.Tokens}, nil
+	return Seed{Media: media, Entries: entries, Roles: seed.Roles, Users: seed.Users, Tokens: seed.Tokens}, nil
 }
 
 func decodeSeedEntries(declared Type, locales Locales, seeded []seedEntry) ([]SeedEntry, error) {

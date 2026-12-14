@@ -175,7 +175,7 @@ func (p *whereParser) condition(key whereKey, operator Operator) error {
 	if !slices.Contains(requestOperators, operator) {
 		return fmt.Errorf("there is no operator %q", operator)
 	}
-	if key.field.Type == Relation && !slices.Contains(relationOperators, operator) {
+	if (key.field.Type == Relation || key.field.IsMedia()) && !slices.Contains(relationOperators, operator) {
 		return fmt.Errorf("%s is a relation, which %q does not compare", key.field.Name, operator)
 	}
 	if key.field.Type == Terms && !slices.Contains(termOperators, operator) {
@@ -326,7 +326,7 @@ func (k whereKey) read(raw jsontext.Value) (operand, error) {
 		return readNumber(raw, k.field.Type)
 	case Date, Moment:
 		return readTime(raw, k.field.Type)
-	case Relation, Terms:
+	case Relation, Terms, Image, File:
 		id, err := targetID(raw)
 
 		return operand{value: id}, err

@@ -261,7 +261,7 @@ func SaveDraft(ctx context.Context, declared content.Type, locales content.Local
 		}
 		held := nothingHeld
 		if shared != nil {
-			held = storedRefs(ctx, declared, shared.ID, given.Locale)
+			held = storedValues(ctx, declared, shared.ID, given.Locale)
 		}
 		if err := checkTargets(ctx, declared, given.Values, held); err != nil {
 			return nil, err

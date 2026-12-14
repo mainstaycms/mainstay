@@ -19,8 +19,9 @@ type Payload map[string]any
 
 // PayloadOf builds the served form of an entry or a global read in a locale: its
 // envelope, then every field of the type, null where nothing is stored. A
-// relation or terms field embeds the targets in embedded, which may be nil.
-func (t Type) PayloadOf(locale string, entry Entry, embedded map[Ref]Payload) Payload {
+// relation or terms field embeds the targets in embedded, which may be nil, and
+// an image or file field shows the item library holds for the reader.
+func (t Type) PayloadOf(locale string, entry Entry, embedded map[Ref]Payload, library Library) Payload {
 	payload := Payload{
 		"id":        entry.ID,
 		"type":      t.Handle,
@@ -40,6 +41,9 @@ func (t Type) PayloadOf(locale string, entry Entry, embedded map[Ref]Payload) Pa
 		}
 		if field.HoldsRefs() {
 			value = field.served(value, embedded)
+		}
+		if field.IsMedia() {
+			value = field.mediaServed(value, locale, library)
 		}
 		payload[field.Name] = value
 	}

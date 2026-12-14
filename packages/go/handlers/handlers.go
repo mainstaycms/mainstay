@@ -2,6 +2,7 @@
 package handlers
 
 import (
+	"cmp"
 	"errors"
 	"io"
 	"mime"
@@ -207,7 +208,21 @@ func QueryDepth(r *web.Request, query url.Values) (int, error) {
 // Payloads serves entries of a type as the caller reads it, declared being their
 // view of it, with their relations followed depth levels.
 func Payloads(r *web.Request, declared content.Type, locale string, depth int, entries ...content.Entry) ([]content.Payload, error) {
-	return actions.Payloads(r, services.From(r).Types, access.CallerOf(r).View, declared, locale, depth, entries)
+	caller := access.CallerOf(r)
+	var unsigned error
+	reader := actions.Reader{
+		View:           caller.View,
+		SeesRestricted: caller.HasToken(),
+		Address: func(item content.MediaItem, file string) string {
+			address, err := MediaAddress(r, item, file)
+			unsigned = cmp.Or(unsigned, err)
+
+			return address
+		},
+	}
+	payloads, err := actions.Payloads(r, services.From(r).Types, reader, declared, locale, depth, entries)
+
+	return payloads, cmp.Or(err, unsigned)
 }
 
 // Payload is Payloads of one entry, answered as it is.

@@ -73,7 +73,7 @@ func WriteGlobal(ctx context.Context, declared content.Type, update content.Upda
 
 		held := nothingHeld
 		if !update.Creating() {
-			held = storedRefs(ctx, declared, record.ID, update.Locale)
+			held = storedValues(ctx, declared, record.ID, update.Locale)
 		}
 		if err := checkTargets(ctx, declared, update.Given(), held); err != nil {
 			return content.Entry{}, err

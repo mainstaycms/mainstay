@@ -32,6 +32,11 @@ func TokenCaller(account Account, capabilities []string) Caller {
 	return Caller{hasToken: true, account: account, token: capabilities}
 }
 
+// HasToken says the caller sent a stored token, and so is not nobody.
+func (c Caller) HasToken() bool {
+	return c.hasToken
+}
+
 // View is the type as the caller reads it, without the internal fields they may
 // not see, and false where they may not read the type at all. Whatever answers a
 // request works from this view, so what is not in it cannot be served or sorted by.

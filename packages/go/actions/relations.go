@@ -15,18 +15,34 @@ import (
 // View is a type as a reader knows it, and false where they may not read it.
 type View func(content.Type) (content.Type, bool)
 
+// Reader is who payloads are built for.
+type Reader struct {
+	View View
+	// SeesRestricted is a reader holding a token: without one a restricted item
+	// is its id alone.
+	SeesRestricted bool
+	// Address is where the reader reaches a file of an item.
+	Address func(item content.MediaItem, file string) string
+}
+
 // Payloads serves entries of a type as one reader sees them: declared is that
 // reader's view of it, and their relations are followed depth levels. Each level
-// takes one query per target type, however many references it holds.
-func Payloads(ctx context.Context, types content.Types, view View, declared content.Type, locale string, depth int, entries []content.Entry) ([]content.Payload, error) {
-	embedded, err := embeddedTargets(ctx, types, view, locale, depth, []readOfType{{declared, entries}})
+// takes one query per target type, however many references it holds, and one for
+// its images and files.
+func Payloads(ctx context.Context, types content.Types, reader Reader, declared content.Type, locale string, depth int, entries []content.Entry) ([]content.Payload, error) {
+	level := []readOfType{{declared, entries}}
+	embedded, err := embeddedTargets(ctx, types, reader, locale, depth, level)
+	if err != nil {
+		return nil, err
+	}
+	library, err := libraryOf(ctx, reader, level)
 	if err != nil {
 		return nil, err
 	}
 
 	payloads := make([]content.Payload, len(entries))
 	for index, entry := range entries {
-		payloads[index] = declared.PayloadOf(locale, entry, embedded)
+		payloads[index] = declared.PayloadOf(locale, entry, embedded, library)
 	}
 
 	return payloads, nil
@@ -41,7 +57,7 @@ type readOfType struct {
 // embeddedTargets is the payload of every target the level names that the reader
 // may embed: its type theirs to read, itself not trashed and written in the
 // locale. What a field outside the reader's view names is never looked at.
-func embeddedTargets(ctx context.Context, types content.Types, view View, locale string, depth int, level []readOfType) (map[content.Ref]content.Payload, error) {
+func embeddedTargets(ctx context.Context, types content.Types, reader Reader, locale string, depth int, level []readOfType) (map[content.Ref]content.Payload, error) {
 	if depth == 0 {
 		return nil, nil
 	}
@@ -50,7 +66,7 @@ func embeddedTargets(ctx context.Context, types content.Types, view View, locale
 	var next []readOfType
 	for _, target := range types {
 		ids := named[target.Handle]
-		seen, mayRead := view(target)
+		seen, mayRead := reader.View(target)
 		if len(ids) == 0 || !mayRead {
 			continue
 		}
@@ -64,14 +80,18 @@ func embeddedTargets(ctx context.Context, types content.Types, view View, locale
 		return nil, nil
 	}
 
-	deeper, err := embeddedTargets(ctx, types, view, locale, depth-1, next)
+	deeper, err := embeddedTargets(ctx, types, reader, locale, depth-1, next)
+	if err != nil {
+		return nil, err
+	}
+	library, err := libraryOf(ctx, reader, next)
 	if err != nil {
 		return nil, err
 	}
 	embedded := map[content.Ref]content.Payload{}
 	for _, read := range next {
 		for _, entry := range read.entries {
-			embedded[content.Ref{Type: read.declared.Handle, ID: entry.ID}] = read.declared.PayloadOf(locale, entry, deeper)
+			embedded[content.Ref{Type: read.declared.Handle, ID: entry.ID}] = read.declared.PayloadOf(locale, entry, deeper, library)
 		}
 	}
 
@@ -152,11 +172,15 @@ func whereHoldsTerm(ctx context.Context, query *db.Query, column string, conditi
 	return query.WhereRaw(fmt.Sprintf(heldIn[dialect], dialect.Quote(column), live), jsonList(condition.Values))
 }
 
+// heldBy is what a field holds where a write lands, nil for nothing.
+type heldBy func(content.Field) (any, error)
+
 // checkTargets refuses, by field, a write naming a target that is not there: no
-// entry of its type, or a trashed one. A reference held returns for its field is
-// kept without a look. It runs in the write's transaction and locks no target, so
+// entry of its type, or a trashed one, and no item of the library the field
+// takes. A reference or an item held returns for its field is kept without a
+// look. It runs in the write's transaction and locks no target, so
 // a target trashed meanwhile leaves what a trash just after the write would.
-func checkTargets(ctx context.Context, declared content.Type, written map[string]any, held func(content.Field) ([]content.Ref, error)) error {
+func checkTargets(ctx context.Context, declared content.Type, written map[string]any, held heldBy) error {
 	added := map[string][]content.Ref{}
 	var all []content.Ref
 	for _, field := range declared.AllFields() {
@@ -168,8 +192,8 @@ func checkTargets(ctx context.Context, declared content.Type, written map[string
 		if err != nil {
 			return fmt.Errorf("reading what %s holds: %w", field.Name, err)
 		}
-		isKept := make(map[content.Ref]bool, len(kept))
-		for _, ref := range kept {
+		isKept := map[content.Ref]bool{}
+		for _, ref := range content.Refs(kept) {
 			isKept[ref] = true
 		}
 		for _, ref := range given {
@@ -180,12 +204,15 @@ func checkTargets(ctx context.Context, declared content.Type, written map[string
 		}
 	}
 
+	faults, err := mediaFaults(ctx, declared, written, held)
+	if err != nil {
+		return err
+	}
 	there, err := targetsThere(ctx, idsByType(slices.Values(all)))
 	if err != nil {
 		return err
 	}
 
-	faults := content.FieldErrors{}
 	for name, refs := range added {
 		if index := slices.IndexFunc(refs, func(ref content.Ref) bool { return !there[ref] }); index >= 0 {
 			faults[name] = []string{fmt.Sprintf("%s names %s %d, which is not there", name, refs[index].Type, refs[index].ID)}
@@ -217,14 +244,14 @@ func targetsThere(ctx context.Context, ids map[string][]int64) (map[content.Ref]
 }
 
 // nothingHeld is what a write holds where nothing is stored yet.
-func nothingHeld(content.Field) ([]content.Ref, error) {
+func nothingHeld(content.Field) (any, error) {
 	return nil, nil
 }
 
-// storedRefs is the references each relation of a stored entry or global holds,
-// a localized one those of the locale, which may not be written yet.
-func storedRefs(ctx context.Context, declared content.Type, id int64, locale string) func(content.Field) ([]content.Ref, error) {
-	return func(field content.Field) ([]content.Ref, error) {
+// storedValues is what each relation, image and file field of a stored entry or
+// global holds, a localized one that of the locale, which may not be written yet.
+func storedValues(ctx context.Context, declared content.Type, id int64, locale string) heldBy {
+	return func(field content.Field) (any, error) {
 		query := db.Table(declared.Table()).Where("id", "=", id)
 		if field.Localized {
 			query = translationOf(declared.LocalesTable(), id, locale)
@@ -233,16 +260,14 @@ func storedRefs(ctx context.Context, declared content.Type, id int64, locale str
 		if err != nil || column == nil {
 			return nil, err
 		}
-		value, err := field.FromColumn(column)
-
-		return content.Refs(value), err
+		return field.FromColumn(column)
 	}
 }
 
 // columnHeld is the field's column in the one row of the query, and nil where
 // there is no row or it holds null.
 func columnHeld(ctx context.Context, query *db.Query, field content.Field) (any, error) {
-	if field.IsSingleID() {
+	if field.IsSingleID() || field.IsMedia() {
 		ids, err := query.Pluck[*int64](ctx, field.Column())
 		if err != nil || len(ids) == 0 || ids[0] == nil {
 			return nil, err

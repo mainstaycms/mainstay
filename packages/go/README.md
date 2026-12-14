@@ -1,13 +1,19 @@
 # Mainstay, Go
 
-Slices 1 to 12 of Mainstay as a native app on [Laravel for Go](https://laravel.com/go/docs): the content
+Slices 1 to 13 of Mainstay as a native app on [Laravel for Go](https://laravel.com/go/docs): the content
 API of `contract/api.openapi.yaml` (entries with scalar fields, locales, API tokens, `where`
 filtering, creating, updating, translating and trashing entries, reading and writing globals, relations between entries and
-`depth`, taxonomies and terms fields, rich text, drafts and publishing, paths), mounted at `/api/mainstay`. It passes the black-box suite in `contract/suite`.
+`depth`, taxonomies and terms fields, rich text, drafts and publishing, paths, images and files), mounted at
+`/api/mainstay`, with the media routes at `/media`. It passes the black-box suite in `contract/suite`.
 
 ## Run it
 
 `DATABASE_URL` picks the database: `postgres://`, `mysql://` or `sqlite:`.
+
+Signed addresses of restricted files need `APP_KEY`: `go run . key:generate` writes a random one to
+`.env`, which is not committed. Without one of 32 random bytes (`APP_PREVIOUS_KEYS` likewise) every
+request but `/up` is a 500, with the reason in the log, and nothing is read or written. Commands run. A
+key that is set but not the cipher's length stops `serve` before it listens.
 
 ```
 DATABASE_URL=sqlite:storage/database.sqlite SERVER_PORT=8080 APP_URL=http://127.0.0.1:8080 \
@@ -24,7 +30,7 @@ databases; on SQLite they run in memory.
 
 The contract suite, from the repository root. It creates, updates and trashes entries in `sample`, `scrap`, `link`, `card`,
 `page`, `brief` and `label` and writes
-globals the seed leaves unwritten (`essay`, `notice` and `ticker` included), and saves, publishes and
+globals the seed leaves unwritten (`essay`, `notice`, `ticker` and `emblem` included) and entries in `gallery`, and saves, publishes and
 discards drafts, so seed again before each run:
 
 ```
@@ -53,6 +59,25 @@ The secret is the last line of output and is shown only then; the database holds
 There is no command yet to create accounts or roles, or to revoke a token (delete its row in
 `mainstay_tokens`). The only way to get accounts is `mainstay:seed`, whose fixture secrets are
 public: never load it into anything real.
+
+## Media
+
+An image field is a `content.ImageID` tagged with its sizes, `sizes:"square:120x120,wide:300"`, and a file
+field a `content.FileID`, of any document or those of `accept:"pdf,txt"`; a pointer is optional. Both are
+written as an item's id. `contract/content-model.md` ("Media") has the rules.
+
+Files live on the `media` disk, `storage/app/media`, which has no mount: `originals/`, which no route reads,
+as they keep EXIF and GPS, `copies/` and `documents/`. `GET /media/{file}` serves a public item and
+`GET /media/s/{file}?expires=&signature=` any item to who holds an address the app signed, for an hour, with
+HMAC-SHA256 by `APP_KEY` over the path and the expiry. A name is compared with the files there are for the
+item of its hash, so no request makes a path. Back up and share the disk with the database: an app on a
+second machine needs the same files and the same `APP_KEY`.
+
+Every copy (AVIF and WebP, without metadata) is written when the item is stored, never by a request. After
+declaring or changing a size, run `mainstay:sync`, which writes the copies that are missing. Copies of a size
+no longer declared stay on disk and are a 404. Nothing in this API uploads: items come from `mainstay:seed`.
+Encoding and decoding are pure Go (`golang.org/x/image`, `github.com/deepteams/webp`,
+`github.com/gen2brain/gav1d`), with no cgo and no system library.
 
 ## Filtering
 
@@ -256,7 +281,7 @@ The struct's name gives the handle (`blog_post`) and label (`Blog Post`); the `j
 the field. `string` is text, `int`/`int64` integer, `float64` number, `bool` boolean,
 `date.Date` date, `time.Time` moment, `content.Ref` and `[]content.Ref` relations ("Relations"), the latter tagged
 `of:"tag"` terms ("Taxonomies"; an optional list, `*[]content.Ref`, is `[]` where nothing is
-chosen), `content.Document` rich text ("Rich text"). A pointer is optional. `cms:"textarea"` is unbounded text,
+chosen), `content.Document` rich text ("Rich text"), `content.ImageID` and `content.FileID` media ("Media"). A pointer is optional. `cms:"textarea"` is unbounded text,
 `options:"a,b"` a select, `cms:"localized"` a value per locale. An entry type's `title` is implicit,
 required and localized, and so is its `content` field, optional ("Rich text"). `cms:"internal"` shows a field only to who may edit the type. `Plural` names the
 type's capabilities (`edit_<plural>`), and a type is private unless `Public` is set. `max` on a
@@ -272,7 +297,7 @@ A table per type, as in PHP: `<handle>` with `id`, a column per shared field, `c
 a unique `site_id` in place of `owner_id` and `deleted_at`. There are no migrations.
 
 `mainstay:sync` also creates `mainstay_roles`, `mainstay_users`, `mainstay_tokens`, `mainstay_drafts` and
-`mainstay_paths` where they are
+`mainstay_paths` and `mainstay_media` where they are
 missing, and does not compare ones that exist.
 
 `mainstay:sync` creates the tables and columns the declarations lack. It never drops anything:
@@ -283,8 +308,9 @@ does not see one declared as another, which reads then fail on. It also refuses 
 rows, and a field whose `localized` changed. PostgreSQL and SQLite apply a sync in one
 transaction; on MySQL a statement that fails leaves the earlier ones applied, and a half-made table may then need repair by hand.
 
-`mainstay:seed` loads the entries, roles, accounts and tokens of a seed file, replacing those there and
-deleting every draft and path (building the paths of the entries loaded), and refuses a file whose
+`mainstay:seed` loads the media, entries, roles, accounts and tokens of a seed file, replacing those there
+and deleting every draft and path (building the paths of the entries loaded). It reads each media file from
+beside the seed file and writes its copies, and refuses a file whose
 locale or type list is not the declared one. On PostgreSQL it also moves each id sequence past the
 seeded ids.
 

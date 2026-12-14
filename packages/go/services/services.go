@@ -26,10 +26,13 @@ const (
 	APIPrefix   = "/api/mainstay"
 	HealthPath  = "/up"
 	storagePath = "/storage"
+	// The media routes: a public file's, and beneath it the signed one.
+	MediaPath       = "/media"
+	SignedMediaPath = MediaPath + "/s"
 )
 
 func New(env *config.Env, app *laravel.App) Services {
-	addresses := paths.Addresses{Prefixes: site.Prefixes, Under: []string{APIPrefix, storagePath}, At: []string{HealthPath}}
+	addresses := paths.Addresses{Prefixes: site.Prefixes, Under: []string{APIPrefix, storagePath, MediaPath}, At: []string{HealthPath}}
 	if err := paths.Check(site.Types, site.Locales, addresses); err != nil {
 		panic(err)
 	}

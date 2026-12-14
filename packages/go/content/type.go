@@ -30,6 +30,9 @@ const (
 	Terms FieldType = "terms"
 	// RichText holds a Document, kept as JSON and neither filtered nor sorted on.
 	RichText FieldType = "richText"
+	// Image and File hold one item of the media library, by its id.
+	Image FieldType = "image"
+	File  FieldType = "file"
 )
 
 // The implicit fields of an entry type.
@@ -38,7 +41,7 @@ const (
 	ContentField = "content"
 )
 
-var fieldTypes = []FieldType{Text, Textarea, Integer, Number, Boolean, Date, Moment, Select, Relation, Terms, RichText}
+var fieldTypes = []FieldType{Text, Textarea, Integer, Number, Boolean, Date, Moment, Select, Relation, Terms, RichText, Image, File}
 
 type Field struct {
 	Name     string    `json:"name"`
@@ -61,6 +64,10 @@ type Field struct {
 	Many bool     `json:"many,omitempty"`
 	// Of is the taxonomy of a terms field.
 	Of string `json:"of,omitempty"`
+	// Sizes are those an image is shown at, by name: a width, or a width and a
+	// height to cut to. Accept is the extensions a file takes, nil for all.
+	Sizes  map[string][]int `json:"sizes,omitempty"`
+	Accept []string         `json:"accept,omitempty"`
 	// inPath marks a field the type's route builds a path from, which takes a
 	// path segment only.
 	inPath bool
@@ -303,6 +310,9 @@ func validateField(handle string, field Field) error {
 	}
 
 	if err := validateRelation(field); err != nil {
+		return fmt.Errorf("%s %w", where, err)
+	}
+	if err := validateMedia(field); err != nil {
 		return fmt.Errorf("%s %w", where, err)
 	}
 	if err := validateBounds(field); err != nil {

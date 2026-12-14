@@ -54,8 +54,9 @@ func (t Type) DecodeValues(raw map[string]json.RawMessage, localized bool) (map[
 }
 
 func (f Field) decode(raw json.RawMessage) (any, error) {
-	// A seed names a target as a write does, and a left out list is empty.
-	if f.HoldsRefs() {
+	// A seed names a target or an item as a write does, and a left out list is
+	// empty.
+	if f.HoldsRefs() || f.IsMedia() {
 		return f.created(jsontext.Value(raw))
 	}
 	if len(raw) == 0 || bytes.Equal(raw, jsonNull) {

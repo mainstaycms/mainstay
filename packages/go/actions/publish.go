@@ -102,7 +102,7 @@ func publishNewEntry(ctx context.Context, declared content.Type, locales content
 	if err != nil {
 		return Published{}, err
 	}
-	if err := checkPublication(ctx, declared, updates, func(string) func(content.Field) ([]content.Ref, error) { return nothingHeld }); err != nil {
+	if err := checkPublication(ctx, declared, updates, func(string) heldBy { return nothingHeld }); err != nil {
 		return Published{}, err
 	}
 
@@ -143,8 +143,8 @@ func publishEntry(ctx context.Context, declared content.Type, locales content.Lo
 	if err != nil {
 		return Published{}, err
 	}
-	stored := func(locale string) func(content.Field) ([]content.Ref, error) {
-		return storedRefs(ctx, declared, id, locale)
+	stored := func(locale string) heldBy {
+		return storedValues(ctx, declared, id, locale)
 	}
 	if err := checkPublication(ctx, declared, updates, stored); err != nil {
 		return Published{}, err
@@ -190,12 +190,12 @@ func publishGlobal(ctx context.Context, declared content.Type, locales content.L
 	if err != nil {
 		return Published{}, fmt.Errorf("holding the %s record: %w", declared.Handle, err)
 	}
-	stored := func(locale string) func(content.Field) ([]content.Ref, error) {
+	stored := func(locale string) heldBy {
 		if len(written) == 0 {
 			return nothingHeld
 		}
 
-		return storedRefs(ctx, declared, record.ID, locale)
+		return storedValues(ctx, declared, record.ID, locale)
 	}
 	if err := checkPublication(ctx, declared, updates, stored); err != nil {
 		return Published{}, err
@@ -211,7 +211,7 @@ func publishGlobal(ctx context.Context, declared content.Type, locales content.L
 
 // checkPublication refuses a target that is not there in any locale published,
 // with the faults of all of them together, before any is written.
-func checkPublication(ctx context.Context, declared content.Type, updates []content.Update, held func(locale string) func(content.Field) ([]content.Ref, error)) error {
+func checkPublication(ctx context.Context, declared content.Type, updates []content.Update, held func(locale string) heldBy) error {
 	faults := content.FieldErrors{}
 	for _, update := range updates {
 		// What a new entry or locale holds beside what the draft gave is no

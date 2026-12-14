@@ -27,7 +27,9 @@ type Options struct {
 // int and int64 integer, float64 number, bool boolean, date.Date date,
 // time.Time moment, Ref a relation to one entry and []Ref one to a list, whose
 // to:"a,b" tag names the target types, and []Ref tagged of:"a" holds the terms
-// of that taxonomy, and Document rich text. The tag cms:"textarea" makes a string unbounded,
+// of that taxonomy, and Document rich text. ImageID is an image, shown at the
+// sizes of its sizes:"thumb:160x90,wide:300" tag, and FileID a document, of the
+// extensions of its accept:"pdf,txt" tag or of any. The tag cms:"textarea" makes a string unbounded,
 // cms:"localized" keeps a value per locale, cms:"internal" shows it only to who
 // may edit the type, and options:"a,b" makes a string a select. The tags max:"8"
 // on text, min:"1" and max:"10" on a number, and default:"..." say what a create
@@ -101,6 +103,13 @@ func declaredField(structure string, source reflect.StructField) Field {
 		field.Type, field.Of, field.Many = Terms, of, false
 	}
 
+	if sizes, declares := source.Tag.Lookup("sizes"); declares {
+		field.Sizes = sizesOf(where, sizes)
+	}
+	if accept, declares := source.Tag.Lookup("accept"); declares {
+		field.Accept = strings.Split(accept, ",")
+	}
+
 	if tag := source.Tag.Get("cms"); tag != "" {
 		for _, flag := range strings.Split(tag, ",") {
 			switch {
@@ -128,6 +137,26 @@ func declaredField(structure string, source reflect.StructField) Field {
 	}
 
 	return field
+}
+
+// sizesOf reads a sizes tag: name:width or name:widthxheight, comma separated.
+func sizesOf(where, tag string) map[string][]int {
+	sizes := map[string][]int{}
+	for _, entry := range strings.Split(tag, ",") {
+		name, measures, _ := strings.Cut(entry, ":")
+		if _, twice := sizes[name]; twice {
+			panic(fmt.Sprintf("%s declares the size %q twice", where, name))
+		}
+		for _, measure := range strings.Split(measures, "x") {
+			length, err := strconv.Atoi(measure)
+			if err != nil {
+				panic(fmt.Sprintf("%s has a size %q that is not name:width or name:widthxheight", where, entry))
+			}
+			sizes[name] = append(sizes[name], length)
+		}
+	}
+
+	return sizes
 }
 
 func boundTag(where string, source reflect.StructField, name string) *float64 {
@@ -177,6 +206,10 @@ func fieldTypeOf(where string, valueType reflect.Type) FieldType {
 		return Relation
 	case reflect.TypeFor[Document]():
 		return RichText
+	case reflect.TypeFor[ImageID]():
+		return Image
+	case reflect.TypeFor[FileID]():
+		return File
 	}
 
 	panic(fmt.Sprintf("%s is a %s, which no field type holds", where, valueType))

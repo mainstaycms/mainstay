@@ -67,7 +67,7 @@ type change struct {
 	add     []column
 }
 
-// Sync creates the access, drafts and paths tables and what the declarations lack,
+// Sync creates the access, drafts, paths and media tables and what the declarations lack,
 // builds the paths routed entries lack, and describes what it did. It drops no table
 // or column. Where the database does not match a declaration it
 // returns an error naming every difference, before changing anything.
@@ -129,6 +129,11 @@ func syncTables(ctx context.Context, types content.Types) ([]string, error) {
 		return nil, err
 	}
 	done = append(done, pathsCreated...)
+	mediaCreated, err := createMediaTable(ctx)
+	if err != nil {
+		return nil, err
+	}
+	done = append(done, mediaCreated...)
 	for _, pending := range changes {
 		if err := apply(ctx, pending); err != nil {
 			return nil, fmt.Errorf("changing %s: %w", pending.table.name, err)
@@ -198,7 +203,7 @@ func tablesOf(declared content.Type) []table {
 // document may hold.
 func columnKind(field content.Field) content.FieldType {
 	switch {
-	case field.IsSingleID():
+	case field.IsSingleID() || field.IsMedia():
 		return content.Integer
 	case field.HoldsRefs() || field.Type == content.RichText:
 		return content.Textarea

@@ -170,7 +170,7 @@ func TestAGlobalHasNoPluralNoTitleAndCapabilitiesNamedByItsHandle(t *testing.T) 
 	if got := banner.Describe(); got.Shape != "global" || got.Input.Properties["title"] != nil || got.Routed {
 		t.Errorf("%+v", got)
 	}
-	if payload := banner.PayloadOf("en", Entry{Values: map[string]any{"heading": "h"}}, nil); payload["title"] != nil || len(payload) != 6 {
+	if payload := banner.PayloadOf("en", Entry{Values: map[string]any{"heading": "h"}}, nil, Library{}); payload["title"] != nil || len(payload) != 6 {
 		t.Errorf("%v", payload)
 	} else if _, routed := payload["uri"]; routed {
 		t.Errorf("a global has no uri: %v", payload)

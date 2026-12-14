@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"go.laravel.com/crypt"
 	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/laraveltest"
@@ -30,6 +31,7 @@ var Types = content.NewTypes(
 	content.MustDeclare[Tale](content.Options{Plural: "tales", Public: true}),
 	content.MustDeclareTaxonomy[Mood](content.Options{Plural: "moods", Public: true}),
 	content.MustDeclare[Song](content.Options{Plural: "songs", Public: true}),
+	content.MustDeclare[Poster](content.Options{Plural: "posters", Public: true}),
 )
 
 type Article struct {
@@ -90,6 +92,12 @@ type Tale struct {
 	Source  *content.Ref   `json:"source" to:"writer" cms:"internal"`
 }
 
+// Poster holds an image and a document.
+type Poster struct {
+	Picture *content.ImageID `json:"picture" sizes:"thumb:40x40"`
+	Sheet   *content.FileID  `json:"sheet" accept:"txt"`
+}
+
 // Mood is a taxonomy, and Song holds its terms.
 type Mood struct{}
 
@@ -108,8 +116,11 @@ func NewListening(t testing.TB, listener db.Listener, with ...laraveltest.Option
 			"APP_ENV":           "testing",
 			"APP_DEBUG":         "true",
 			"OTEL_SDK_DISABLED": "true",
+			// Signs the addresses of restricted files; a new one each run.
+			"APP_KEY": crypt.GenerateKey(crypt.AES256CBC),
 		}),
 		laraveltest.RefreshDatabase,
+		laraveltest.FakeDisk(actions.MediaDisk),
 	}, with...)
 
 	// The app has no migrations. The test database gets its tables from one, so
