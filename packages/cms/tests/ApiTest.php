@@ -17,6 +17,7 @@ use Mainstay\Facades\Mainstay;
 use Mainstay\Tests\Fixtures\Api\Colophon;
 use Mainstay\Tests\Fixtures\Api\Essay;
 use Mainstay\Tests\Fixtures\Api\Essayist;
+use Mainstay\Tests\Fixtures\Api\Plate;
 use Mainstay\Tests\Fixtures\Linked\Genre;
 use Mainstay\Tests\Fixtures\Linked\Person;
 use Mainstay\Tests\Fixtures\Linked\Story;
@@ -71,11 +72,20 @@ class ApiTest extends DatabaseTestCase
     }
 
     /* An image row, as RelationTest writes one. */
-    private function image(): int
+    private function image(string $visibility = 'public'): int
     {
         return DB::table('mainstay_media')->insertGetId([
             'hash' => hash('sha256', Str::random()), 'type' => 'image/png', 'name' => 'cover.png', 'bytes' => 1, 'width' => 64, 'height' => 64,
-            'focal_x' => 50, 'focal_y' => 50, 'alt' => json_encode(['en' => 'A cover']),
+            'focal_x' => 50, 'focal_y' => 50, 'alt' => json_encode(['en' => 'A cover']), 'visibility' => $visibility,
+            'created_at' => '2026-10-07 00:00:00', 'updated_at' => '2026-10-07 00:00:00',
+        ]);
+    }
+
+    private function document(string $visibility): int
+    {
+        return DB::table('mainstay_media')->insertGetId([
+            'hash' => hash('sha256', Str::random()), 'type' => 'application/pdf', 'name' => 'plan.pdf', 'bytes' => 1, 'width' => 0, 'height' => 0,
+            'focal_x' => 50, 'focal_y' => 50, 'alt' => '[]', 'visibility' => $visibility,
             'created_at' => '2026-10-07 00:00:00', 'updated_at' => '2026-10-07 00:00:00',
         ]);
     }
@@ -134,6 +144,44 @@ class ApiTest extends DatabaseTestCase
         $this->assertSame('Grace', $read->json('picks.1.title'));
         $this->assertSame('Noir', $read->json('genres.0.title'));
         $this->assertSame('Told', $read->json('content.content.0.content.0.attrs.data.story.title'));
+    }
+
+    #[Test]
+    public function a_restricted_image_or_file_is_its_id_to_nobody_wherever_it_is_held_and_signed_to_a_token(): void
+    {
+        $this->declare(Essay::class, Essayist::class, Colophon::class, Person::class, Story::class, Genre::class, Banner::class, Plate::class);
+        $this->artisan('mainstay:sync')->assertSuccessful();
+        $cover = $this->image('restricted');
+        $essay = $this->essay(['cover' => $cover]);
+        Mainstay::update(Essayist::class, $essay->author->id, ['essays' => [$essay->id]], overrideAccess: true);
+        $shown = $this->image('restricted');
+        $open = $this->image();
+        $leaflet = $this->document('restricted');
+        $plate = Mainstay::create(Plate::class, [
+            'title' => 'Plate', 'slug' => 'plate', 'leaflet' => $leaflet,
+            'content' => ['type' => 'doc', 'content' => [
+                ['type' => 'block', 'attrs' => ['type' => 'figure', 'data' => ['image' => $shown]]],
+                ['type' => 'block', 'attrs' => ['type' => 'figure', 'data' => ['image' => $open]]],
+            ]],
+        ], overrideAccess: true);
+        $secret = $this->token();
+
+        foreach ([0, 1] as $depth) {
+            $this->assertSame($cover, $this->read("/entries/essay/{$essay->id}?depth={$depth}")->json('cover'));
+        }
+        $this->assertSame($cover, $this->read('/entries/essay')->json('data.0.cover'));
+        $this->assertSame($cover, $this->read("/entries/essayist/{$essay->author->id}")->json('essays.0.cover'));
+        $public = $this->read("/entries/plate/{$plate->id}")->assertOk();
+        $this->assertSame($leaflet, $public->json('leaflet'));
+        $this->assertSame($shown, $public->json('content.content.0.attrs.data.image'));
+        $this->assertStringNotContainsString('signature=', $public->json('content.content.1.attrs.data.image.sizes.thumb.src'), 'A public image is whole to nobody.');
+
+        $this->assertStringContainsString('signature=', $this->read("/entries/essay/{$essay->id}", $secret)->json('cover.sizes.card.src'));
+        $this->assertStringContainsString('signature=', $this->read('/entries/essay', $secret)->json('data.0.cover.sizes.card.src'));
+        $this->assertStringContainsString('signature=', $this->read("/entries/essayist/{$essay->author->id}", $secret)->json('essays.0.cover.sizes.card.src'));
+        $read = $this->read("/entries/plate/{$plate->id}", $secret)->assertOk();
+        $this->assertStringContainsString('signature=', $read->json('leaflet.url'));
+        $this->assertStringContainsString('signature=', $read->json('content.content.0.attrs.data.image.sizes.thumb.src'));
     }
 
     #[Test]

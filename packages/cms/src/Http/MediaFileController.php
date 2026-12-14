@@ -71,11 +71,11 @@ class MediaFileController
         $response->headers->set('Content-Type', $type);
         $response->headers->set('X-Content-Type-Options', 'nosniff');
         $response->headers->set('Content-Security-Policy', "default-src 'none'; sandbox");
-        $response->headers->set('Content-Disposition', HeaderUtils::makeDisposition(
-            $document ? HeaderUtils::DISPOSITION_ATTACHMENT : HeaderUtils::DISPOSITION_INLINE,
-            $row->name,
-            $this->fallback($row->name),
-        ));
+        /* A copy goes out without the image's upload name, which no payload
+           shows and a camera's or an editor's choice may give away. */
+        $response->headers->set('Content-Disposition', $document
+            ? HeaderUtils::makeDisposition(HeaderUtils::DISPOSITION_ATTACHMENT, $row->name, $this->fallback($row->name))
+            : HeaderUtils::DISPOSITION_INLINE);
 
         if ($public) {
             $response->setCache(['public' => true, 'max_age' => 31_536_000, 'immutable' => true]);

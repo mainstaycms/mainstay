@@ -2,10 +2,12 @@
 
 namespace Mainstay\Api;
 
+use Mainstay\Auth\Gate;
 use Mainstay\Content\Block;
 use Mainstay\Content\ContentType;
 use Mainstay\Content\Draft;
 use Mainstay\Content\Entry;
+use Mainstay\Content\Media;
 use Mainstay\Fields\Date;
 use Mainstay\Mainstay;
 use ReflectionProperty;
@@ -16,6 +18,10 @@ use ReflectionProperty;
  | properties first -- the id, the type's handle, the locale, the path and
  | the stamps in RFC 3339 -- then each field the read handed over, as its
  | payload(): one the reader may not see was never set, so it is not there.
+ |
+ | A restricted image or file goes to a caller without a token as its id
+ | alone, wherever it is held -- an embedded entry and a block are read
+ | through here too -- so a signed address reaches only a token's holder.
  */
 final class Payload
 {
@@ -61,7 +67,8 @@ final class Payload
 
         foreach ($this->mainstay->fields($item::class) as $name => $field) {
             if (self::set($item, $name)) {
-                $fields[$name] = $field->payload($item->{$name}, $this->nested(...));
+                $value = $item->{$name};
+                $fields[$name] = self::withheld($value) ? $value->id : $field->payload($value, $this->nested(...));
             }
         }
 
@@ -73,6 +80,11 @@ final class Payload
     private function nested(ContentType|Block $item): array
     {
         return $item instanceof Block ? $this->fields($item) : $this->of($item);
+    }
+
+    private static function withheld(mixed $value): bool
+    {
+        return $value instanceof Media && $value->isRestricted() && Gate::user() === null;
     }
 
     /* Whether the read set it: a property it left unset is absent, rather

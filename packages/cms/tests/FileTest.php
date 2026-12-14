@@ -325,7 +325,7 @@ class FileTest extends DatabaseTestCase
         $this->assertStringNotContainsString('/storage/', $url);
         $response = $this->browser()->get($url)->assertOk();
         $this->assertSame('image/webp', $response->headers->get('Content-Type'));
-        $this->assertStringStartsWith('inline', $response->headers->get('Content-Disposition'));
+        $this->assertSame('inline', $response->headers->get('Content-Disposition'), 'A copy goes out without the upload name.');
         $this->assertSame('nosniff', $response->headers->get('X-Content-Type-Options'));
 
         $this->browser()->get(route('mainstay.media.file', "{$image->hash}.png"))->assertNotFound();
