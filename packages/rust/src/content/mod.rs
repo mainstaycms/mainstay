@@ -19,6 +19,7 @@ pub mod payload;
 pub mod readable;
 pub mod refusal;
 pub mod relation;
+pub mod schema;
 pub mod seed;
 pub mod store;
 pub mod submission;

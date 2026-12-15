@@ -6,7 +6,7 @@ use super::token::{self, Grant};
 use crate::content::content_type::ContentType;
 use crate::content::draft::DraftOf;
 use crate::content::owner::Owner;
-use crate::content::readable::Readable;
+use crate::content::readable::{Audience, Readable};
 use crate::content::refusal::Refusal;
 
 const SCHEME: &[u8] = b"bearer";
@@ -128,8 +128,22 @@ impl Caller {
     /// As [`Caller::read`], `None` for a type the caller is not to be listed.
     pub fn readable<'a>(&self, content_type: &'a ContentType) -> Option<Readable<'a>> {
         match self {
-            Self::Nobody => content_type.is_public.then(|| Readable::new(content_type, false)),
+            Self::Nobody => content_type.is_public.then(|| Readable::for_nobody(content_type)),
             Self::Token(grant) => Some(Readable::new(content_type, grant.may_edit(content_type))),
+        }
+    }
+
+    /// Every declared type the caller may read, in declaration order.
+    pub fn readables(&self) -> impl Iterator<Item = Readable<'static>> {
+        crate::content::types()
+            .iter()
+            .filter_map(|content_type| self.readable(content_type))
+    }
+
+    pub fn audience(&self) -> Audience {
+        match self {
+            Self::Nobody => Audience::Nobody,
+            Self::Token(_) => Audience::Token,
         }
     }
 }

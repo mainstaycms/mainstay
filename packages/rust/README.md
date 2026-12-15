@@ -1,10 +1,10 @@
 # Mainstay for Rust
 
-Slices 1, 2b, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13 and 14 of Mainstay as a native app on [Laravel for Rust](https://laravel.com/rust/docs): the
+Slices 1, 2b, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14 and 15 of Mainstay as a native app on [Laravel for Rust](https://laravel.com/rust/docs): the
 content API of `contract/` (types, entries, listing with filtering, sort and pagination, content locales,
 API tokens and permissions, creating, updating, translating and trashing entries, reading and writing globals,
 relation fields read to a `depth`, taxonomies, their terms and terms fields, rich text, drafts, publishing, paths,
-media and blocks), stored in PostgreSQL, MySQL or SQLite. The contract is in `../../contract`; this app passes its black-box
+media, blocks and `GET /schema`), stored in PostgreSQL, MySQL or SQLite. The contract is in `../../contract`; this app passes its black-box
 suite.
 
 ## Declaring content types
@@ -387,3 +387,11 @@ MAINSTAY_BASE_URL=http://127.0.0.1:8080/api/mainstay \
 DATABASE_URL=... MAINSTAY_TOKEN_COMMAND='env -C packages/rust target/debug/mainstay mainstay:token' \
 pnpm exec vitest run --config contract/suite/vitest.config.ts
 ```
+
+## Schema
+
+`GET /schema` answers the JSON Schema 2020-12 of every payload the caller may be handed: one definition per type it may read, plus `Document`, `Node`, `Image`, `ImageCopy` and `File`. It is made from the same field declarations as `/types` (`Field::payload_schema` beside `Field::input_schema`), so nothing is written by hand. The rules are in `../../contract/content-model.md` ("Schema"). Of this app:
+
+- A document depends only on which types the caller reads and which of them it sees the internal fields of, so one is built for each such class and kept in memory for the life of the process (`content/schema.rs`); the answer is `Cache-Control: private, no-store`.
+- A reference to several types names them only to a caller who reads every one; to nobody, where one is private, its `type` is any string, in `/schema` and in a type's `input`.
+- A rich text takes null whether or not it is required. A document's nodes are described by their `type` alone, and a block's data not at all. An image's `sizes` take any name.

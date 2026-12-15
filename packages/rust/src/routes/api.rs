@@ -1,12 +1,13 @@
 use laravel::http::middleware::{LimitBody, LimitUploads};
 use laravel::prelude::*;
 
-use crate::http::handlers::{about, draft_publications, drafts, entries, entry_types, globals, paths};
+use crate::http::handlers::{about, draft_publications, drafts, entries, entry_types, globals, paths, schema};
 
 pub fn routes(route: &mut Router) {
     route.get("/", about::show);
     route.get("/types", entry_types::index);
     route.get("/types/{type}", entry_types::show);
+    route.get("/schema", schema::show);
     route.get("/path", paths::show);
     route.get("/entries/{type}", entries::index);
     // The handler bounds the body itself, once it knows the caller may write; the framework's own

@@ -6,4 +6,5 @@ pub mod entry_types;
 pub mod globals;
 pub mod media;
 pub mod paths;
+pub mod schema;
 pub mod signed_media;

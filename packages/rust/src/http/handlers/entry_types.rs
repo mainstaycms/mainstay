@@ -2,14 +2,10 @@ use laravel::prelude::*;
 use serde_json::{Value, json};
 
 use crate::access::caller::Caller;
-use crate::content::{self, declared_type};
+use crate::content::declared_type;
 
 pub async fn index(caller: Caller) -> Json<Value> {
-    let descriptions: Vec<Value> = content::types()
-        .iter()
-        .filter_map(|content_type| caller.readable(content_type))
-        .map(|readable| readable.description())
-        .collect();
+    let descriptions: Vec<Value> = caller.readables().map(|readable| readable.description()).collect();
 
     Json(json!({ "data": descriptions }))
 }

@@ -1,6 +1,9 @@
 use serde_json::{Value, json};
 
+use super::content_type::ContentType;
+use super::readable::Audience;
 use super::relation::Relation;
+use super::schema::{self, DOCUMENT, FILE, IMAGE};
 
 pub const TITLE_FIELD_NAME: &str = "title";
 
@@ -278,9 +281,15 @@ impl Field {
         form
     }
 
-    /// The JSON Schema fragment of this field's value, nullable when the field is optional.
-    pub fn json_schema(&self) -> Value {
-        let mut schema = self.kind.json_schema();
+    /// The JSON Schema fragment of what a write may give this field, `input` in a type's description;
+    /// nullable when the field is optional.
+    pub fn input_schema(&self, audience: Audience) -> Value {
+        let mut schema = self.kind.json_schema(audience);
+
+        // A relation says for itself which of its forms take null.
+        if self.kind.relation().is_some() {
+            return schema;
+        }
 
         match self.kind {
             FieldKind::Text => schema["maxLength"] = json!(self.max_characters()),
@@ -295,18 +304,27 @@ impl Field {
             _ => {}
         }
 
-        let is_nullable = match self.kind.relation() {
-            // As PHP's: one target admits null even where required, and a list never does.
-            Some(relation) => !relation.is_many,
-            // As PHP's: no item chosen is null, required or not.
-            None => !self.is_required || self.kind.is_media(),
-        };
-
-        if is_nullable {
+        // As PHP's: no item chosen is null, required or not.
+        if !self.is_required || self.kind.is_media() {
             allow_null(&mut schema);
         }
 
         schema
+    }
+
+    /// The JSON Schema fragment of what a read hands out for this field: what `input_schema` takes,
+    /// beside the payloads of the targets and the media a read puts in place of their ids.
+    pub fn payload_schema(&self, audience: Audience) -> Value {
+        match self.kind {
+            FieldKind::Relation(relation) | FieldKind::Terms(relation) => {
+                relation_schema(relation, audience, Embeds::Readable)
+            }
+            // A stored value that is no document reads as null, a required field's too.
+            FieldKind::RichText(_) => json!({ "anyOf": [schema::reference_to(DOCUMENT), { "type": "null" }] }),
+            FieldKind::Image(_) => json!({ "anyOf": [schema::reference_to(IMAGE), self.input_schema(audience)] }),
+            FieldKind::File(_) => json!({ "anyOf": [schema::reference_to(FILE), self.input_schema(audience)] }),
+            _ => self.input_schema(audience),
+        }
     }
 }
 
@@ -342,7 +360,7 @@ impl FieldKind {
         }
     }
 
-    fn json_schema(self) -> Value {
+    fn json_schema(self, audience: Audience) -> Value {
         match self {
             Self::Text | Self::Textarea => json!({ "type": "string" }),
             Self::Integer | Self::Image(_) | Self::File(_) => json!({ "type": "integer" }),
@@ -351,34 +369,90 @@ impl FieldKind {
             Self::Date => json!({ "type": "string", "format": "date" }),
             Self::Moment => json!({ "type": "string", "format": "date-time" }),
             Self::Select(options) => json!({ "type": "string", "enum": options }),
-            Self::Relation(relation) | Self::Terms(relation) => relation_schema(relation),
-            // The root only: the nodes are the contract's to describe.
-            Self::RichText(_) => json!({
-                "type": "object",
-                "properties": { "type": { "const": "doc" }, "content": { "type": "array" } },
-                "required": ["type", "content"],
-            }),
+            Self::RichText(_) => document_schema(json!({ "type": "array" })),
+            Self::Relation(relation) | Self::Terms(relation) => relation_schema(relation, audience, Embeds::Nothing),
         }
     }
 }
 
-fn relation_schema(relation: Relation) -> Value {
-    let reference = if relation.to.len() == 1 {
-        json!({ "type": "integer" })
-    } else {
-        json!({
-            "type": "object",
-            "properties": { "type": { "enum": relation.to }, "id": { "type": "integer" } },
-            "required": ["type", "id"],
-            "additionalProperties": false,
-        })
+/// The root of a rich text document, its nodes described by `nodes`: the contract's to describe.
+pub fn document_schema(nodes: Value) -> Value {
+    json!({
+        "type": "object",
+        "properties": { "type": { "const": "doc" }, "content": nodes },
+        "required": ["type", "content"],
+    })
+}
+
+/// What a relation's schema holds beside the references.
+#[derive(Clone, Copy)]
+enum Embeds {
+    Nothing,
+    /// The payloads of the targets the caller may read.
+    Readable,
+}
+
+fn relation_schema(relation: Relation, audience: Audience, embeds: Embeds) -> Value {
+    let reference = reference_schema(relation, audience);
+    let payloads: Vec<Value> = match embeds {
+        Embeds::Nothing => Vec::new(),
+        Embeds::Readable => readable_targets(relation, audience)
+            .map(|target| schema::reference_to(target.handle))
+            .collect(),
     };
+    let mut forms = vec![reference];
+    forms.extend(payloads);
+    let is_reference_alone = forms.len() == 1;
 
     if relation.is_many {
-        json!({ "type": "array", "items": reference })
-    } else {
-        reference
+        let item = if is_reference_alone {
+            forms.remove(0)
+        } else {
+            json!({ "anyOf": forms })
+        };
+
+        return json!({ "type": "array", "items": item });
     }
+
+    if is_reference_alone {
+        let mut reference = forms.remove(0);
+        allow_null(&mut reference);
+        return reference;
+    }
+
+    forms.push(json!({ "type": "null" }));
+    json!({ "anyOf": forms })
+}
+
+/// How a reference is written: the target's id, or its type and id where there are several types.
+/// The types are named only to a caller who may read every one, since naming them tells it of the
+/// others; to anyone else the type is any string.
+fn reference_schema(relation: Relation, audience: Audience) -> Value {
+    if relation.to.len() == 1 {
+        return json!({ "type": "integer" });
+    }
+
+    let names_every_target = readable_targets(relation, audience).count() == relation.to.len();
+    let type_of_reference = if names_every_target {
+        json!({ "enum": relation.to })
+    } else {
+        json!({ "type": "string" })
+    };
+
+    json!({
+        "type": "object",
+        "properties": { "type": type_of_reference, "id": { "type": "integer" } },
+        "required": ["type", "id"],
+        "additionalProperties": false,
+    })
+}
+
+fn readable_targets(relation: Relation, audience: Audience) -> impl Iterator<Item = &'static ContentType> {
+    relation
+        .to
+        .iter()
+        .filter_map(|handle| super::types().iter().find(|declared| declared.handle == *handle))
+        .filter(move |target| audience.reads(target))
 }
 
 /// A whole bound is written without a point, as the seed file writes it.
@@ -404,7 +478,7 @@ mod tests {
 
     #[test]
     fn a_required_text_field_is_a_bounded_string() {
-        let schema = Field::text("status").json_schema();
+        let schema = Field::text("status").input_schema(Audience::Token);
 
         assert_eq!(schema, json!({ "type": "string", "maxLength": 255 }));
     }
@@ -414,7 +488,7 @@ mod tests {
         let score = Field::number("score").min(-1.5).max(10).default(2.5);
 
         assert_eq!(
-            score.json_schema(),
+            score.input_schema(Audience::Token),
             json!({ "type": "number", "minimum": -1.5, "maximum": 10 })
         );
         assert_eq!(
@@ -422,21 +496,23 @@ mod tests {
             json!({ "name": "score", "type": "number", "required": true, "min": -1.5, "max": 10, "default": 2.5 })
         );
         assert_eq!(
-            Field::text("code").max(8).json_schema(),
+            Field::text("code").max(8).input_schema(Audience::Token),
             json!({ "type": "string", "maxLength": 8 })
         );
     }
 
     #[test]
     fn an_optional_field_also_allows_null() {
-        let schema = Field::integer("status").optional().json_schema();
+        let schema = Field::integer("status").optional().input_schema(Audience::Token);
 
         assert_eq!(schema, json!({ "type": ["integer", "null"] }));
     }
 
     #[test]
     fn an_optional_select_lists_null_among_its_options() {
-        let schema = Field::select("status", &["draft", "live"]).optional().json_schema();
+        let schema = Field::select("status", &["draft", "live"])
+            .optional()
+            .input_schema(Audience::Token);
 
         assert_eq!(
             schema,
