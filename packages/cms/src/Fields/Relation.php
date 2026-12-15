@@ -264,6 +264,32 @@ class Relation extends Field
         return $this->many ? ['type' => 'array', 'items' => $one] : $one;
     }
 
+    /*
+     | A reference to one of several types names every target to a caller who
+     | may read them all. To one who may not read one of them it is any
+     | string: naming the target would tell that caller the private type is
+     | there, and a reference to it, which a read still hands out, would fail
+     | an enum of the others.
+     */
+    public function schema(?Closure $readable = null): array
+    {
+        $schema = parent::schema();
+
+        if (! $this->several() || $readable === null || count(array_filter($this->to, $readable)) === count($this->to)) {
+            return $schema;
+        }
+
+        $any = ['type' => 'string'];
+
+        if ($this->many) {
+            $schema['items']['properties']['type'] = $any;
+        } else {
+            $schema['properties']['type'] = $any;
+        }
+
+        return $schema;
+    }
+
     /* Each entry the read loaded as its own payload, and one it did not as
        the reference a write takes, so a reader tells them apart by shape. */
     public function payload(mixed $value, Closure $nested): mixed
@@ -279,7 +305,7 @@ class Relation extends Field
 
     public function payloadSchema(Closure $ref): array
     {
-        $schema = $this->schema();
+        $schema = $this->schema(fn (string $class) => $ref($class) !== null);
         $loaded = array_values(array_filter(array_map($ref, $this->to)));
         $widen = fn (array $one) => $loaded === [] ? $one : ['anyOf' => [$one, ...$loaded]];
 

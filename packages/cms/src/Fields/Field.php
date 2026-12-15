@@ -331,7 +331,14 @@ abstract class Field
         return ($rules[0] ?? null) === 'required' ? ['nullable', ...array_slice($rules, 1)] : $rules;
     }
 
-    public function schema(): array
+    /*
+     | `$readable` says whether the caller may read a type the field points
+     | at; null is a caller who may read every one. Only a relation's
+     | description names a type, so only its description depends on it.
+     |
+     | @param  (Closure(class-string): bool)|null  $readable
+     */
+    public function schema(?Closure $readable = null): array
     {
         $json = $this->json();
 

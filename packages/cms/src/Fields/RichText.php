@@ -95,9 +95,13 @@ class RichText extends Field
         ];
     }
 
+    /* Null even where the field is required: a stored value that is no
+       document reads as null to the API, NotADocument being the field left
+       out (cast()). */
     public function payloadSchema(Closure $ref): array
     {
         $schema = $this->schema();
+        $schema['type'] = ['object', 'null'];
         $schema['properties']['content']['items'] = $ref(Document::class);
 
         return $schema;

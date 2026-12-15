@@ -2,6 +2,7 @@
 
 namespace Mainstay;
 
+use Closure;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Collection;
 use Illuminate\Support\HtmlString;
@@ -488,9 +489,10 @@ class Mainstay
      | neither required nor named: a payload the query layer hands such a
      | reader never holds it, and would fail a schema that required it beside
      | `additionalProperties: false`, and the schema would tell every consumer
-     | the field is there.
+     | the field is there. `$readable` says which types the reader may read,
+     | as Field::schema() takes it: a relation names no other to it.
      */
-    public function schema(string $type, bool $internal = false): array
+    public function schema(string $type, bool $internal = false, ?Closure $readable = null): array
     {
         $fields = array_filter($this->fields($type), fn (Field $field) => $internal || ! $field->internal);
 
@@ -500,7 +502,7 @@ class Mainstay
             /* An empty PHP array encodes as `[]`, and JSON Schema wants an
                object there -- ajv in strict mode and the .d.ts generator both
                refuse the array. */
-            'properties' => array_map(fn (Field $field) => $field->schema(), $fields) ?: new stdClass,
+            'properties' => array_map(fn (Field $field) => $field->schema($readable), $fields) ?: new stdClass,
             /*
              | Every key, because JSON Schema's `required` asks whether the key
              | is present in the object, not whether an editor has to fill the

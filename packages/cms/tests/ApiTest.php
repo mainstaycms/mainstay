@@ -134,6 +134,30 @@ class ApiTest extends DatabaseTestCase
     }
 
     #[Test]
+    public function a_relation_to_several_types_names_only_the_types_the_caller_may_read(): void
+    {
+        $essay = $this->essay();
+        $secret = $this->token();
+        $reference = fn (array $definition) => $definition['properties']['picks']['items']['anyOf'][0]['properties']['type'];
+
+        foreach (['/schema', '/types', '/types/essay'] as $path) {
+            foreach (['person', 'story', 'genre', 'banner'] as $private) {
+                $this->assertStringNotContainsString("\"{$private}\"", $this->read($path)->assertOk()->getContent(), "{$path} names {$private} to nobody.");
+            }
+        }
+
+        /* Still handed out, as any string. */
+        $this->assertSame(['type' => 'string'], $this->read('/types/essay')->json('input.properties.picks.items.properties.type'));
+        $this->assertSame(['type' => 'string'], $reference($this->read('/schema')->json('$defs.essay')));
+        $read = json_decode($this->read("/entries/essay/{$essay->id}")->assertOk()->getContent(), false);
+        $this->assertSame('person', $read->picks[1]->type);
+        $this->assertNull(self::mismatch($read, ($defs = $this->read('/schema')->json('$defs'))['essay'], $defs, 'essay'));
+
+        $this->assertSame(['enum' => ['essayist', 'person']], $this->read('/types/essay', $secret)->json('input.properties.picks.items.properties.type'));
+        $this->assertSame(['enum' => ['essayist', 'person']], $reference($this->read('/schema', $secret)->json('$defs.essay')));
+    }
+
+    #[Test]
     public function what_only_a_token_reads_is_its_id_to_nobody(): void
     {
         $essay = $this->essay();
@@ -470,6 +494,16 @@ class ApiTest extends DatabaseTestCase
             $isNull($this->read('/path?uri=/ledes/lede')->assertOk()->json(), 'lede', $stored);
             $isNull($this->read("/entries/shade/{$shade->id}")->assertOk()->json(), 'gloss', $stored);
             $isNull($this->read('/globals/imprint')->assertOk()->json(), 'notice', $stored);
+
+            /* What /schema says of each, required as the fields are. */
+            foreach ([null, $secret] as $caller) {
+                $defs = $this->read('/schema', $caller)->assertOk()->json('$defs');
+                $read = json_decode($this->read("/entries/lede/{$lede->id}?depth=1", $caller)->assertOk()->getContent(), false);
+                $this->assertNull(self::mismatch($read, $defs['lede'], $defs, 'lede'), $stored);
+                $read = json_decode($this->read('/globals/imprint', $caller)->assertOk()->getContent(), false);
+                $this->assertNull(self::mismatch($read, $defs['imprint'], $defs, 'imprint'), $stored);
+            }
+
             $isNull($this->read("/drafts/{$drafted}", $secret)->assertOk()->json('entry'), 'lede', $stored);
             $isNull($this->read("/drafts/{$emptied}", $secret)->assertOk()->json('entry'), 'lede', $stored);
             $isNull(app(Operations::class)->get('lede', $lede->id), 'lede', $stored);

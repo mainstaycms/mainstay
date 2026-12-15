@@ -191,7 +191,11 @@ final class Operations
             'public' => (new ReflectionClass($type))->getAttributes(PublicRead::class) !== [],
             /* What a write takes, which a read hands back with what the
                fields point at loaded: /schema has that. */
-            'input' => $this->mainstay->schema($type, internal: Gate::about($type)->allows('viewInternal', [$type, $type])),
+            'input' => $this->mainstay->schema(
+                $type,
+                internal: Gate::about($type)->allows('viewInternal', [$type, $type]),
+                readable: fn (string $target) => Gate::about($target)->allows('viewAny', [$target, $target]),
+            ),
         ];
     }
 

@@ -38,6 +38,8 @@ abstract class ContentType
      |
      | @var list<string>
      */
+    // Read and written by reflection, which the analyser cannot follow.
+    // @phpstan-ignore property.onlyWritten
     private array $withoutDocument = [];
 
     /*

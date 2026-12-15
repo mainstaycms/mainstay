@@ -608,6 +608,8 @@ class RelationTest extends DatabaseTestCase
         $this->assertSame(['type' => ['integer', 'null']], $registry->fields(Story::class)['author']->schema());
         $this->assertSame(['type' => 'array', 'items' => ['type' => 'integer']], $registry->fields(Story::class)['genres']->schema());
         $this->assertSame(['person', 'story'], $registry->fields(Story::class)['picks']->schema()['items']['properties']['type']['enum']);
+        $this->assertSame(['type' => 'string'], $registry->fields(Story::class)['picks']->schema(fn (string $class) => $class === Person::class)['items']['properties']['type'], 'A target the caller may not read is not named to it.');
+        $this->assertSame(['type' => ['integer', 'null']], $registry->fields(Story::class)['author']->schema(fn () => false), 'A reference to one type names none.');
 
         /* A type that is not registered is refused the first time a reference
            to it is written or read. */
