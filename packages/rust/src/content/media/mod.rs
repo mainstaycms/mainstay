@@ -13,7 +13,6 @@ use serde_json::{Map, Value, json};
 
 use self::files::Store;
 use self::size::{Format, Size};
-use super::content_type::ContentType;
 use super::field::FieldKind;
 use super::store::IDS_PER_QUERY;
 pub use store::{NewItem, add, write_missing_copies};
@@ -139,7 +138,7 @@ pub struct Served {
 
 /// What is served under `file`: a copy at a size some field declares, or a document, of an item out
 /// of the trash. An original is under no name.
-pub async fn served(file: &str, types: &[ContentType]) -> laravel::Result<Option<Served>> {
+pub async fn served(file: &str, sizes: &[Size]) -> laravel::Result<Option<Served>> {
     let is_a_hash = |hash: &&str| hash.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'));
     let Some(hash) = file.get(..HASH_CHARACTERS).filter(is_a_hash) else {
         return Ok(None);
@@ -147,9 +146,7 @@ pub async fn served(file: &str, types: &[ContentType]) -> laravel::Result<Option
     let Some(item) = items(live().filter(col("hash").eq(hash))).await?.pop() else {
         return Ok(None);
     };
-    let sizes = size::declared(types);
-
-    Ok(item.served(file, &sizes).map(|(store, name, media_type)| Served {
+    Ok(item.served(file, sizes).map(|(store, name, media_type)| Served {
         path: files::path(store, &name),
         media_type: media_type.to_owned(),
         download_as: item.dimensions.is_none().then(|| item.name.clone()),

@@ -8,7 +8,9 @@ use serde::Deserialize;
 use serde_json::value::to_raw_value;
 use serde_json::{Map, Value};
 
+use super::blocks::Block;
 use super::content_type::ContentType;
+use super::document;
 use super::field::{Field, FieldKind, TEXT_MAX_LENGTH};
 use super::media::{CENTRE, NewItem, Translated};
 use super::value::stored_value;
@@ -17,6 +19,8 @@ use super::value::stored_value;
 #[derive(Debug, Deserialize)]
 pub struct SeedFile {
     types: Vec<Value>,
+    #[serde(default)]
+    blocks: Vec<Value>,
     #[serde(default)]
     pub media: Vec<SeedMedia>,
     pub entries: HashMap<String, Vec<SeedEntry>>,
@@ -119,10 +123,16 @@ pub struct SeedEntry {
 }
 
 impl SeedFile {
-    /// Reads the file and checks it against the declared types, which it must list as declared, and
-    /// the configured locales, the only ones an entry may be written in.
-    pub fn parse(json: &str, types: &[ContentType], locales: &[String]) -> Result<Self, String> {
+    /// Reads the file and checks it against the declared types and blocks, which it must list as
+    /// declared, and the configured locales, the only ones an entry may be written in.
+    pub fn parse(json: &str, types: &[ContentType], blocks: &[Block], locales: &[String]) -> Result<Self, String> {
         let seed: Self = serde_json::from_str(json).map_err(|error| error.to_string())?;
+
+        let declared: Vec<Value> = blocks.iter().map(Block::contract_form).collect();
+
+        if seed.blocks != declared {
+            return Err("its blocks are not the ones the app declares".to_owned());
+        }
 
         seed.validate(types, locales)?;
 
@@ -194,7 +204,13 @@ fn check_values(values: &Map<String, Value>, content_type: &ContentType, is_loca
     fields().try_for_each(|field| {
         // References and documents are held to the shape a write's are; whether targets are seeded
         // is the file's business, since they may name entries loaded later or each other.
-        if field.kind.relation().is_some() || field.kind == FieldKind::RichText || field.kind.is_media() {
+        // A content naming blocks is stored as given: a read is held to what no write stores. So is a
+        // value that is no document at all, which a read answers as null.
+        let given = values.get(field.name).filter(|value| !value.is_null());
+        let is_document = matches!(field.kind, FieldKind::RichText(named) if named.is_empty())
+            && given.is_none_or(document::is_stored);
+
+        if field.kind.relation().is_some() || is_document || field.kind.is_media() {
             let written = values.get(field.name).map(to_raw_value).transpose();
             let written = written.map_err(|error| error.to_string())?;
 
@@ -247,7 +263,7 @@ pub fn column_value(values: &Map<String, Value>, field: Field) -> Result<Expr, S
         FieldKind::Relation(relation) if relation.is_single_id() => {
             expr(read(stored, Value::as_i64).ok_or_else(invalid)?)
         }
-        FieldKind::Relation(_) | FieldKind::RichText => expr(stored.map(Value::to_string)),
+        FieldKind::Relation(_) | FieldKind::RichText(_) => expr(stored.map(Value::to_string)),
         FieldKind::Terms(_) => return Err(format!("{} is kept in rows, not a column", field.name)),
         FieldKind::Moment => expr(read(stored, |value| value.as_str()?.parse::<Timestamp>().ok()).ok_or_else(invalid)?),
     })
@@ -276,10 +292,12 @@ mod tests {
             r#"{{"types":[{types}],"entries":{{"{handle}":[{{"id":1,"createdAt":"2026-01-01T09:00:00Z","updatedAt":"2026-01-01T09:00:00Z","fields":{fields},"translations":{translations}}}]}}}}"#
         );
 
-        SeedFile::parse(&json, &note(), &["en".to_owned(), "nl".to_owned()])
+        SeedFile::parse(&json, &note(), &[], &["en".to_owned(), "nl".to_owned()])
     }
 
     const HI: &str = r#"{"en":{"title":"Hi"}}"#;
+
+    const ESSAY: &str = r#"{"handle":"essay","label":"Essay","plural":"essays","public":true,"fields":[{"name":"lede","type":"richText","required":true}]}"#;
 
     #[test]
     fn a_seed_of_the_declared_types_and_fields_parses() {
@@ -317,6 +335,31 @@ mod tests {
         assert!(parse(TYPE, "note", r#"{"title":"Hi"}"#, HI).is_err());
         assert!(parse(TYPE, "note", "{}", r#"{"en":{"title":"Hi","text":"x"}}"#).is_err());
         assert!(parse(TYPE, "note", r#"{"extra":1}"#, HI).is_err());
+    }
+
+    #[test]
+    fn a_shared_document_is_held_to_the_schema_and_a_value_that_is_no_document_is_stored_as_given() {
+        let essay = || {
+            vec![
+                ContentType::new("essay", "Essay", "essays")
+                    .public()
+                    .fields([Field::rich_text("lede")]),
+            ]
+        };
+        let parse = |lede: &str| {
+            let json = format!(
+                r#"{{"types":[{ESSAY}],"entries":{{"essay":[{{"id":1,"createdAt":"2026-01-01T09:00:00Z","updatedAt":"2026-01-01T09:00:00Z","fields":{{"lede":{lede}}},"translations":{HI}}}]}}}}"#
+            );
+
+            SeedFile::parse(&json, &essay(), &[], &["en".to_owned()])
+        };
+
+        for lede in ["42", r#""x""#, "{}", r#"{"type":"doc"}"#] {
+            assert!(parse(lede).is_ok(), "{lede}");
+        }
+        for lede in ["null", r#"{"type":"doc","content":[{"type":"image"}]}"#] {
+            assert!(parse(lede).is_err(), "{lede}");
+        }
     }
 
     #[test]

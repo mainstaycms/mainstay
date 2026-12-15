@@ -3,6 +3,9 @@
 use laravel::time::Timestamp;
 use serde_json::{Map, Value, json};
 
+use super::super::blocks;
+use super::super::document;
+use super::super::field::FieldKind;
 use super::super::global;
 use super::super::readable::Readable;
 use super::super::store::{self, Entry};
@@ -118,7 +121,13 @@ fn overlay(fields: &mut Map<String, Value>, readable: Readable<'_>, held: &Held,
     for field in readable.fields() {
         if let Some(value) = held.get(field, locale) {
             let is_empty_list = value.is_null() && field.kind.relation().is_some_and(|relation| relation.is_many);
-            let value = if is_empty_list { json!([]) } else { value.clone() };
+            let value = match field.kind {
+                _ if is_empty_list => json!([]),
+                // Read as the live content is, against the blocks declared now.
+                FieldKind::RichText(_) if !document::is_stored(value) => Value::Null,
+                FieldKind::RichText(named) if !named.is_empty() => blocks::read(value.clone(), named),
+                _ => value.clone(),
+            };
 
             fields.insert(field.name.to_owned(), value);
         }

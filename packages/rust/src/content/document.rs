@@ -20,20 +20,36 @@ const LINK_SCHEMES: [&str; 4] = ["http:", "https:", "mailto:", "tel:"];
 
 /// The document as written, member order included, or why it is not one.
 ///
-/// Its depth is bounded by [`unique_json::DEEPEST_DOCUMENT`], which bounds every walk of it here and
-/// wherever it is read or answered.
+/// Its depth is bounded by [`unique_json::DEEPEST_DOCUMENT`], which bounds every walk of it here; one
+/// stored is read to [`unique_json::DEEPEST_STORED`].
 pub fn read(written: &str) -> Result<Value, String> {
+    let mut document = parse(written)?;
+
+    check_node(&mut document, &ROOT, false)?;
+
+    Ok(document)
+}
+
+/// Whether a stored value is a document, which a read answers as stored: an object whose `type` is
+/// `"doc"` and whose `content` is a list. Anything else, which no write stores, reads as null.
+pub fn is_stored(value: &Value) -> bool {
+    value["type"] == "doc" && value["content"].is_array()
+}
+
+/// A document, or a part of one, as written and not yet held to the schema.
+pub(super) fn parse(written: &str) -> Result<Value, String> {
     // A parsed number no longer tells 2.0 from 2, and a document's numbers are all whole.
     if has_point_or_exponent(written) {
         return Err("a number in a document is a whole number, without point or exponent".to_owned());
     }
 
-    let mut document = unique_json::parse_document(written)
-        .map_err(|_| "the document names a member twice, nests too deep or holds a number out of range".to_owned())?;
+    unique_json::parse_document(written)
+        .map_err(|_| "the document names a member twice, nests too deep or holds a number out of range".to_owned())
+}
 
-    check_node(&mut document, &ROOT, false)?;
-
-    Ok(document)
+/// Holds one block node of the schema, a paragraph or a list among them, to it.
+pub(super) fn check_block_node(node: &mut Value) -> Result<(), String> {
+    check_node(node, &BLOCKS, false)
 }
 
 /// What a node of this type holds in `content`, and the fewest it holds.

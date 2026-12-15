@@ -1,7 +1,7 @@
 //! The geometry of an image's copies: the sizes a field declares, the region each is cut from, what
 //! it measures and what it is named. Pure: nothing here reads or writes.
 
-use crate::content::content_type::ContentType;
+use crate::content::field::Field;
 use crate::content::field::FieldKind;
 
 /// The narrowest a half or a quarter of a size is made.
@@ -142,12 +142,12 @@ pub fn with_fractions(name: &str, dimensions: &[u32]) -> Vec<(String, Size)> {
     sizes
 }
 
-/// Every size any image field of any type declares, fractions included, each once: what every image
-/// is copied at.
-pub fn declared(types: &[ContentType]) -> Vec<Size> {
+/// Every size any of the image fields declares, fractions included, each once: what every image is
+/// copied at.
+pub fn declared(fields: impl IntoIterator<Item = Field>) -> Vec<Size> {
     let mut sizes = Vec::new();
 
-    for field in types.iter().flat_map(ContentType::all_fields) {
+    for field in fields {
         let FieldKind::Image(declared) = field.kind else {
             continue;
         };

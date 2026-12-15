@@ -1,5 +1,6 @@
 use std::sync::LazyLock;
 
+pub mod blocks;
 pub mod change;
 pub mod column;
 pub mod content_type;
@@ -29,7 +30,9 @@ pub mod terms;
 mod unique_json;
 pub mod value;
 
+use blocks::Block;
 use content_type::ContentType;
+use field::Field;
 use refusal::Refusal;
 
 /// The declared types, in declaration order.
@@ -41,7 +44,9 @@ pub fn types() -> &'static [ContentType] {
     static TYPES: LazyLock<Vec<ContentType>> = LazyLock::new(|| {
         let types = crate::content_types::declare();
 
-        if let Err(problem) = content_type::validate_all(&types) {
+        let checked = content_type::validate_all(&types).and_then(|()| blocks::validate_all(blocks(), &types));
+
+        if let Err(problem) = checked {
             panic!("invalid content types: {problem}");
         }
 
@@ -49,6 +54,21 @@ pub fn types() -> &'static [ContentType] {
     });
 
     &TYPES
+}
+
+/// The declared blocks, checked with the types by [`types`].
+pub fn blocks() -> &'static [Block] {
+    static BLOCKS: LazyLock<Vec<Block>> = LazyLock::new(crate::content_types::declare_blocks);
+
+    &BLOCKS
+}
+
+/// Every field a type or a block declares.
+pub fn every_field() -> impl Iterator<Item = Field> {
+    let in_types = types().iter().flat_map(ContentType::all_fields);
+    let in_blocks = blocks().iter().flat_map(|block| block.declared_fields.iter().copied());
+
+    in_types.chain(in_blocks)
 }
 
 pub fn declared_type(handle: &str) -> Result<&'static ContentType, Refusal> {

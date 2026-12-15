@@ -21,8 +21,9 @@ pub enum FieldKind {
     Relation(Relation),
     /// A list of one taxonomy's terms: a list relation to it, kept in rows of its own.
     Terms(Relation),
-    /// A ProseMirror document, stored as JSON (`document.rs`).
-    RichText,
+    /// A ProseMirror document, stored as JSON (`document.rs`), holding the blocks named among its
+    /// text where it names any (`blocks/`).
+    RichText(&'static [&'static str]),
     /// The id of an image of the library, shown at these sizes: `[width]` or `[width, height]`.
     Image(&'static [(&'static str, &'static [u32])]),
     /// The id of a document of the library of one of these extensions, of any where none is named.
@@ -123,7 +124,7 @@ impl Field {
     }
 
     pub fn rich_text(name: &'static str) -> Self {
-        Self::new(name, FieldKind::RichText)
+        Self::new(name, FieldKind::RichText(&[]))
     }
 
     pub fn image(name: &'static str, sizes: &'static [(&'static str, &'static [u32])]) -> Self {
@@ -157,9 +158,11 @@ impl Field {
         Self::text(TITLE_FIELD_NAME).localized()
     }
 
-    /// The implicit second field of every entry type.
-    pub fn content() -> Self {
-        Self::rich_text(CONTENT_FIELD_NAME).optional().localized()
+    /// The implicit second field of every entry type, holding the blocks the type names.
+    pub fn content(blocks: &'static [&'static str]) -> Self {
+        Self::new(CONTENT_FIELD_NAME, FieldKind::RichText(blocks))
+            .optional()
+            .localized()
     }
 
     pub fn optional(self) -> Self {
@@ -333,7 +336,7 @@ impl FieldKind {
             Self::Select(_) => "select",
             Self::Relation(_) => "relation",
             Self::Terms(_) => "terms",
-            Self::RichText => "richText",
+            Self::RichText(_) => "richText",
             Self::Image(_) => "image",
             Self::File(_) => "file",
         }
@@ -350,7 +353,7 @@ impl FieldKind {
             Self::Select(options) => json!({ "type": "string", "enum": options }),
             Self::Relation(relation) | Self::Terms(relation) => relation_schema(relation),
             // The root only: the nodes are the contract's to describe.
-            Self::RichText => json!({
+            Self::RichText(_) => json!({
                 "type": "object",
                 "properties": { "type": { "const": "doc" }, "content": { "type": "array" } },
                 "required": ["type", "content"],

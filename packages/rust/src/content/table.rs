@@ -61,7 +61,7 @@ impl Column {
             FieldKind::Terms(_) => return None,
             FieldKind::Text | FieldKind::Select(_) => ColumnKind::String,
             // A document too: a database's JSON type refuses its NULs (PostgreSQL) or its depth (MySQL).
-            FieldKind::Textarea | FieldKind::RichText => ColumnKind::Text,
+            FieldKind::Textarea | FieldKind::RichText(_) => ColumnKind::Text,
             FieldKind::Relation(relation) if relation.is_single_id() => ColumnKind::BigInteger,
             // A list, or a type and an id, as JSON.
             FieldKind::Relation(_) => ColumnKind::Text,

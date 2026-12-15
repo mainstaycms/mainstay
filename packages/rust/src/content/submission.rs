@@ -10,11 +10,11 @@ use serde_json::{Map, Value};
 
 use super::change::{Adding, Change};
 use super::content_type::ContentType;
-use super::field::{Field, FieldKind};
+use super::field::Field;
 use super::paths::route::is_slug;
 use super::refusal::Refusal;
 use super::unique_json;
-use super::value::{reread, stored_value, trimmed};
+use super::value::{Rules, reread, stored_value_as, trimmed};
 
 /// A create or an update as sent: its locale and its data, the values not yet read.
 #[derive(Debug)]
@@ -58,14 +58,11 @@ impl<'a> Submission<'a> {
         let given = content_type
             .all_fields()
             .filter(|field| self.data.contains_key(field.name))
-            .map(|field| match field.kind {
-                FieldKind::Boolean => field,
-                _ => field.optional(),
-            });
+            .map(|field| Rules::Draft.of(field));
         let mut values = Map::new();
         let mut errors = InvalidInput::new();
 
-        self.read(content_type, given, &mut values, &mut errors);
+        self.read(content_type, given, Rules::Draft, &mut values, &mut errors);
 
         finished(values, errors)
     }
@@ -82,7 +79,13 @@ impl<'a> Submission<'a> {
         let mut values = Map::new();
         let mut errors = InvalidInput::new();
 
-        self.read(content_type, content_type.all_fields(), &mut values, &mut errors);
+        self.read(
+            content_type,
+            content_type.all_fields(),
+            Rules::Live,
+            &mut values,
+            &mut errors,
+        );
 
         finished(values, errors)
     }
@@ -122,6 +125,7 @@ impl<'a> Submission<'a> {
         self.read(
             content_type,
             content_type.all_fields().filter(is_given),
+            Rules::Live,
             &mut given,
             errors,
         );
@@ -130,6 +134,7 @@ impl<'a> Submission<'a> {
             content_type
                 .all_fields()
                 .filter(|field| is_added(field) && !is_given(field)),
+            Rules::Live,
             &mut left_out,
             errors,
         );
@@ -173,6 +178,7 @@ impl<'a> Submission<'a> {
         &self,
         content_type: &ContentType,
         fields: impl Iterator<Item = Field>,
+        rules: Rules,
         values: &mut Map<String, Value>,
         errors: &mut InvalidInput,
     ) {
@@ -181,7 +187,7 @@ impl<'a> Submission<'a> {
                 content_type.is_in_path(field.name) && value.as_str().is_some_and(|text| !is_slug(text))
             };
 
-            match stored_value(field, self.data.get(field.name).copied()) {
+            match stored_value_as(field, self.data.get(field.name).copied(), rules) {
                 Ok(value) if is_no_segment(&value) => {
                     errors.add(field.name, "the value is not a lowercase slug");
                 }

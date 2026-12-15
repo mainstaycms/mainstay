@@ -17,7 +17,7 @@ pub async fn mainstay_sync(console: &mut Console) -> laravel::Result<()> {
     }
 
     // A size declared since an image was stored has no copy yet.
-    let written = media::write_missing_copies(size::declared(content::types())).await?;
+    let written = media::write_missing_copies(size::declared(content::every_field())).await?;
     if written > 0 {
         console.success(format!("wrote {written} copies of images"));
     }

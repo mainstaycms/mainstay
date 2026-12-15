@@ -61,7 +61,7 @@ async fn replace_media(seed: &SeedFile) -> laravel::Result<()> {
     let config = laravel::config();
     let seed_file = Path::new(&config.section::<Content>().seed_file);
     let directory = seed_file.parent().unwrap_or(Path::new("."));
-    let sizes = size::declared(content::types());
+    let sizes = size::declared(content::every_field());
 
     for item in &seed.media {
         let file = directory.join(&item.file);
@@ -164,6 +164,6 @@ async fn read_seed_file() -> laravel::Result<SeedFile> {
     let path = &content_config.seed_file;
     let json = std::fs::read_to_string(path).with_context(|| format!("the seed file `{path}` can't be read"))?;
 
-    SeedFile::parse(&json, content::types(), &content_config.locales)
+    SeedFile::parse(&json, content::types(), content::blocks(), &content_config.locales)
         .map_err(|problem| laravel::Error::msg(format!("the seed file `{path}` is invalid: {problem}")))
 }

@@ -1,6 +1,7 @@
 //! The content types this site serves. A real site replaces this file with its own, then runs
-//! `mainstay:sync`. These twenty-six are the contract's fixtures (`contract/fixtures/seed.json`).
+//! `mainstay:sync`. These types and blocks are the contract's fixtures (`contract/fixtures/seed.json`).
 
+use crate::content::blocks::Block;
 use crate::content::content_type::ContentType;
 use crate::content::field::Field;
 
@@ -160,5 +161,48 @@ pub fn declare() -> Vec<ContentType> {
             Field::image("logo", &[("thumb", &[160, 90])]).optional(),
             Field::file("sheet", &[]).optional(),
         ]),
+        // These two name blocks, which their content holds among its text.
+        ContentType::new("landing", "Landing", "landings")
+            .public()
+            .route("/landing/{slug}")
+            .blocks(&["hero", "grid", "column", "figure", "callout"])
+            .fields([Field::text("slug").localized()]),
+        ContentType::new("showcase", "Showcase", "showcases")
+            .public()
+            .blocks(&["hero", "grid", "column", "figure", "callout"]),
+    ]
+}
+
+/// The site blocks, which a type or another block holds by handle.
+pub fn declare_blocks() -> Vec<Block> {
+    vec![
+        Block::new("hero").fields([
+            Field::text("headline").max(40),
+            Field::textarea("intro").optional(),
+            Field::select("tone", &["light", "dark"]).default("light"),
+            Field::boolean("wide").default(false),
+        ]),
+        Block::new("tile").fields([
+            Field::text("title"),
+            Field::integer("span").min(1).max(4).default(1),
+            Field::number("weight").optional().min(0).max(10),
+            Field::date("day").optional(),
+            Field::moment("at").optional(),
+            Field::relation("person", &["person"]).optional(),
+            Field::relation_list("refs", &["person", "dossier"]).optional(),
+            Field::relation("sample", &["sample"]).optional(),
+        ]),
+        Block::new("figure").fields([
+            Field::image("photo", &[("strip", &[200, 50])]),
+            Field::text("caption").optional(),
+            Field::file("attachment", &["pdf"]).optional(),
+        ]),
+        Block::new("callout").fields([Field::rich_text("body").optional()]),
+        Block::new("grid")
+            .fields([Field::integer("columns").min(1).max(6).default(3)])
+            .blocks(&["tile"]),
+        Block::new("column")
+            .blocks(&["tile", "figure", "callout", "column"])
+            .text(),
     ]
 }

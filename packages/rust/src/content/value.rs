@@ -6,6 +6,7 @@ use serde::Deserialize;
 use serde_json::value::{RawValue, to_raw_value};
 use serde_json::{Value, json};
 
+use super::blocks;
 use super::document;
 use super::field::{Field, FieldKind};
 use super::relation::read_id;
@@ -68,14 +69,37 @@ pub fn takes(field: Field, value: &Value) -> bool {
     to_raw_value(value).is_ok_and(|written| stored_value(field, Some(&written)).is_ok_and(|stored| !stored.is_null()))
 }
 
-/// What the field stores for what was sent, `None` being a field left out.
+/// What a write asks of a value.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Rules {
+    Live,
+    /// A draft's save, which does not ask `required`.
+    Draft,
+}
+
+impl Rules {
+    /// The field as these rules hold a value to it. A required boolean has no empty state.
+    pub fn of(self, field: Field) -> Field {
+        match (self, field.kind) {
+            (Self::Live, _) | (Self::Draft, FieldKind::Boolean) => field,
+            (Self::Draft, _) => field.optional(),
+        }
+    }
+}
+
+/// What the field stores for what a write that goes live sent, `None` being a field left out.
 pub fn stored_value(field: Field, sent: Option<&RawValue>) -> Result<Value, String> {
+    stored_value_as(field, sent, Rules::Live)
+}
+
+/// As [`stored_value`], under the rules given, which the fields of blocks are held to as well.
+pub fn stored_value_as(field: Field, sent: Option<&RawValue>, rules: Rules) -> Result<Value, String> {
     let Some(written) = sent else {
         return match field.default {
             Some(default) => {
                 let written = to_raw_value(&default.to_json()).map_err(|error| error.to_string())?;
 
-                stored_value(field, Some(&written))
+                stored_value_as(field, Some(&written), rules)
             }
             None => no_value(field),
         };
@@ -98,9 +122,10 @@ pub fn stored_value(field: Field, sent: Option<&RawValue>) -> Result<Value, Stri
     }
 
     // A document is taken as written: nothing in it is trimmed. A blank string in its place is not.
-    if field.kind == FieldKind::RichText {
+    if let FieldKind::RichText(named) = field.kind {
         return match written.get().as_bytes().first() {
-            Some(b'{') => document::read(written.get()),
+            Some(b'{') if named.is_empty() => document::read(written.get()),
+            Some(b'{') => blocks::write(written.get(), named, rules),
             Some(b'n') => no_value(field),
             Some(b'"') if reread::<String>(written).is_ok_and(|text| trimmed(&text).is_empty()) => no_value(field),
             _ => Err(wrong_type()),
@@ -168,7 +193,7 @@ fn string_value(field: Field, kind: FieldKind, text: &str) -> Result<Value, Stri
         | FieldKind::Boolean
         | FieldKind::Relation(_)
         | FieldKind::Terms(_)
-        | FieldKind::RichText
+        | FieldKind::RichText(_)
         | FieldKind::Image(_)
         | FieldKind::File(_) => Err(wrong_type()),
     }

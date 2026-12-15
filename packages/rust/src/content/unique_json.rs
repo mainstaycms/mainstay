@@ -12,6 +12,11 @@ use serde_json::{Map, Value};
 /// stack for this many, `app::THREAD_STACK_BYTES`.
 pub const DEEPEST_DOCUMENT: usize = 2048;
 
+/// The most a stored document is read to, past [`DEEPEST_DOCUMENT`]: a database edited by hand may
+/// hold what no write stores, and a read answers it; deeper reads as null. Parsing one takes most of
+/// the stack, so `app::THREAD_STACK_BYTES` is sized for this.
+pub const DEEPEST_STORED: usize = 10_000;
+
 /// Nesting is bounded by `serde_json`'s own recursion limit.
 pub fn parse(text: &str) -> serde_json::Result<Value> {
     serde_json::from_str::<Unique>(text).map(|unique| unique.0)
@@ -30,12 +35,12 @@ pub fn parse_document(text: &str) -> serde_json::Result<Value> {
     deep::<Unique>(text, DEEPEST_DOCUMENT).map(|unique| unique.0)
 }
 
-/// A document as stored: held to the same depth, and nothing else asked of it.
+/// A document as stored: held to [`DEEPEST_STORED`], and nothing else asked of it.
 pub fn stored_document(text: &str) -> serde_json::Result<Value> {
-    deep(text, DEEPEST_DOCUMENT)
+    deep(text, DEEPEST_STORED)
 }
 
-fn deep<'a, T: Deserialize<'a>>(text: &'a str, most: usize) -> serde_json::Result<T> {
+pub(super) fn deep<'a, T: Deserialize<'a>>(text: &'a str, most: usize) -> serde_json::Result<T> {
     // Counted before parsing, as nothing else stops the parser from overflowing the stack.
     if nests_deeper_than(text, most) {
         return Err(serde_json::Error::custom("nests too deep"));
@@ -51,7 +56,7 @@ fn deep<'a, T: Deserialize<'a>>(text: &'a str, most: usize) -> serde_json::Resul
 
 /// Whether more than `most` arrays and objects are ever open at once. On a text that is no JSON it
 /// counts as the parser does, up to where the parser gives up.
-fn nests_deeper_than(json: &str, most: usize) -> bool {
+pub(super) fn nests_deeper_than(json: &str, most: usize) -> bool {
     let mut open = 0_usize;
     let mut is_in_string = false;
     let mut is_escaped = false;
@@ -184,9 +189,10 @@ mod tests {
     #[test]
     fn a_document_is_parsed_to_the_depth_taken_and_no_deeper() {
         assert!(parse_document(&lists(DEEPEST_DOCUMENT)).is_ok());
-        assert!(stored_document(&lists(DEEPEST_DOCUMENT)).is_ok());
+        assert!(parse_document(&lists(DEEPEST_DOCUMENT + 1)).is_err());
+        assert!(stored_document(&lists(DEEPEST_STORED)).is_ok());
         for text in [
-            lists(DEEPEST_DOCUMENT + 1),
+            lists(DEEPEST_STORED + 1),
             "[".repeat(1 << 20),
             "{\"a\":".repeat(1 << 18),
         ] {

@@ -10,8 +10,10 @@ use std::collections::HashMap;
 
 use serde_json::Value;
 
+use super::blocks;
 use super::content_type::ContentType;
 use super::declared_entry_type;
+use super::field::Field;
 use super::media::{self, Item};
 use super::payload::entry_payload;
 use super::relation::{Relation, Target, ids_by_type};
@@ -102,20 +104,26 @@ pub async fn payload(
         .ok_or_else(|| laravel::Error::msg("an entry has a payload"))
 }
 
-/// A field the reader may not see is not in the entry, so nothing behind it is read.
-fn targets_of((content_type, entry): &(&'static ContentType, Entry)) -> impl Iterator<Item = Target> {
+/// What the entry's fields hold, those of its blocks among them. A field the reader may not see is
+/// not in the entry, so nothing behind it is read.
+fn held_by<'a>(content_type: &'a ContentType, entry: &'a Entry) -> impl Iterator<Item = (Field, &'a Value)> {
     content_type
         .all_fields()
-        .filter_map(|field| Some((field.kind.relation()?, entry.fields.get(field.name)?)))
+        .filter_map(|field| Some((field, entry.fields.get(field.name)?)))
+        .flat_map(|(field, value)| blocks::held(field, value))
+}
+
+fn targets_of((content_type, entry): &(&'static ContentType, Entry)) -> impl Iterator<Item = Target> {
+    held_by(content_type, entry)
+        .filter_map(|(field, value)| Some((field.kind.relation()?, value)))
         .flat_map(|(relation, stored)| relation.targets(stored))
 }
 
-/// The ids of the items the entry's fields hold, those the reader may not see not being in it.
+/// The ids of the items the entry's fields hold.
 fn media_of<'a>(content_type: &'a ContentType, entry: &'a Entry) -> impl Iterator<Item = i64> + 'a {
-    content_type
-        .all_fields()
-        .filter(|field| field.kind.is_media())
-        .filter_map(|field| entry.fields.get(field.name)?.as_i64())
+    held_by(content_type, entry)
+        .filter(|(field, _)| field.kind.is_media())
+        .filter_map(|(_, value)| value.as_i64())
 }
 
 fn payload_of(
@@ -126,34 +134,42 @@ fn payload_of(
     items: &HashMap<i64, Item>,
 ) -> laravel::Result<Value> {
     for field in content_type.all_fields() {
-        if field.kind.is_media() {
-            let Some(value) = entry.fields.get_mut(field.name) else {
-                continue;
-            };
-
-            if let Some(item) = value.as_i64().and_then(|id| items.get(&id))
-                && let Some(shown) = item.payload(field.kind, locale, address)?
-            {
-                *value = shown;
-            }
-
-            continue;
-        }
-
-        let Some(relation) = field.kind.relation() else {
+        let Some(value) = entry.fields.get_mut(field.name) else {
             continue;
         };
 
-        match entry.fields.get_mut(field.name) {
-            Some(Value::Array(references)) => references
-                .iter_mut()
-                .for_each(|reference| embed(relation, reference, embedded)),
-            Some(reference) => embed(relation, reference, embedded),
-            None => {}
+        for (field, value) in blocks::held_mut(field, value) {
+            show(field, value, locale, embedded, items)?;
         }
     }
 
     Ok(entry_payload(entry, content_type, locale))
+}
+
+/// The value as read: an item in place of its id, the payloads embedded in place of their references.
+fn show(
+    field: Field,
+    value: &mut Value,
+    locale: &str,
+    embedded: &HashMap<Target, Value>,
+    items: &HashMap<i64, Item>,
+) -> laravel::Result<()> {
+    if field.kind.is_media() {
+        if let Some(item) = value.as_i64().and_then(|id| items.get(&id))
+            && let Some(shown) = item.payload(field.kind, locale, address)?
+        {
+            *value = shown;
+        }
+    } else if let Some(relation) = field.kind.relation() {
+        match value {
+            Value::Array(references) => references
+                .iter_mut()
+                .for_each(|reference| embed(relation, reference, embedded)),
+            reference => embed(relation, reference, embedded),
+        }
+    }
+
+    Ok(())
 }
 
 fn embed(relation: Relation, reference: &mut Value, embedded: &HashMap<Target, Value>) {

@@ -12,7 +12,7 @@ use laravel::prelude::*;
 use laravel::task;
 
 use crate::content;
-use crate::content::media::{self, Served};
+use crate::content::media::{self, Served, size};
 
 /// For a public file, whose name never changes what it serves.
 const CACHED_FOR_GOOD: &str = "public, max-age=31536000, immutable";
@@ -20,7 +20,7 @@ const CACHED_NOWHERE: &str = "private, no-store";
 const POLICY: &str = "default-src 'none'; sandbox";
 
 pub async fn show(Params(file): Params<String>, headers: HeaderMap) -> laravel::Result<Response> {
-    let served = media::served(&file, content::types())
+    let served = media::served(&file, &size::declared(content::every_field()))
         .await?
         .filter(|served| !served.is_restricted);
 

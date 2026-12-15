@@ -5,6 +5,7 @@ use laravel::db::{self, Values};
 use serde_json::{Map, Value};
 
 use super::super::content_type::ContentType;
+use super::super::field::CONTENT_FIELD_NAME;
 use super::super::locale::requested_locale;
 use super::super::readable::Readable;
 use super::super::refusal::Refusal;
@@ -70,6 +71,12 @@ async fn merge_into_held_row(save: &Save<'_>) -> laravel::Result<Option<(View, S
     let live = view::live(readable, subject, written, locale).await?;
     let nothing = Map::new();
     let live_fields = live.record.as_ref().map_or(&nothing, |record| &record.fields);
+
+    if let Subject::Entry(entry_id) = subject
+        && !values.contains_key(CONTENT_FIELD_NAME)
+    {
+        store::refuse_repeated_ids(content_type, entry_id, locale).await?;
+    }
 
     targets::refuse_missing(content_type, &values, live_fields, None).await?;
     merge(&mut draft.held, content_type, values, &live, locale);

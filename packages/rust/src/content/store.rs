@@ -1,11 +1,14 @@
 use laravel::db::{self, AnyRow, Builder, Condition, Order, Values, col, expr};
 use laravel::time::Timestamp;
 use laravel::time::civil::Date;
+use laravel::validation::InvalidInput;
 use serde_json::{Map, Value, json};
 
+use super::blocks;
 use super::change::Change;
 use super::content_type::ContentType;
-use super::field::{Field, FieldKind};
+use super::document;
+use super::field::{CONTENT_FIELD_NAME, Field, FieldKind};
 use super::filter::{Comparison, Filter, Test};
 use super::listing::{Pagination, SortKey};
 use super::owner::Owner;
@@ -189,6 +192,10 @@ pub(super) async fn apply(content_type: &ContentType, locale: &str, id: i64, cha
         return Err(not_found(content_type, locale));
     }
 
+    if !change.given.contains_key(CONTENT_FIELD_NAME) {
+        refuse_repeated_ids(content_type, id, locale).await?;
+    }
+
     let held = refuse_new_references(content_type, Some(id), locale, change).await?;
 
     // Stamped again with the row held: a writer that waited for it would otherwise commit
@@ -203,6 +210,34 @@ pub(super) async fn apply(content_type: &ContentType, locale: &str, id: i64, cha
 
     write_translation(content_type, id, locale, change).await?;
     terms::replace(content_type, id, &change.given, &held).await?;
+
+    Ok(())
+}
+
+/// A `422` where the content stored in the locale gives one id to two blocks, as one stored before
+/// that was refused may. A write that leaves the content out keeps it, so it is asked here.
+pub(super) async fn refuse_repeated_ids(content_type: &ContentType, id: i64, locale: &str) -> laravel::Result<()> {
+    if content_type.blocks.is_empty() {
+        return Ok(());
+    }
+
+    let stored: Vec<Option<String>> = db::table(content_type.locales_table())
+        .filter(col("parent_id").eq(id))
+        .filter(col("locale").eq(locale))
+        .pluck(CONTENT_FIELD_NAME)
+        .await?;
+    let is_repeated = stored
+        .into_iter()
+        .flatten()
+        .filter_map(|stored| unique_json::stored_document(&stored).ok())
+        .any(|document| blocks::repeats_an_id(&document));
+
+    if is_repeated {
+        let mut errors = InvalidInput::new();
+        errors.add(CONTENT_FIELD_NAME, "two blocks of one content have one id");
+
+        return Err(errors.into());
+    }
 
     Ok(())
 }
@@ -250,7 +285,9 @@ async fn held_references(
     for is_localized in [false, true] {
         let fields: Vec<Field> = given_fields(content_type, is_localized, given)
             .into_iter()
-            .filter(|field| matches!(field.kind, FieldKind::Relation(_)) || field.kind.is_media())
+            .filter(|field| {
+                matches!(field.kind, FieldKind::Relation(_)) || field.kind.is_media() || blocks::holds_blocks(*field)
+            })
             .collect();
 
         if fields.is_empty() {
@@ -523,9 +560,15 @@ fn value(field: Field, row: &AnyRow) -> laravel::Result<Value> {
             None if relation.is_many => json!([]),
             None => Value::Null,
         },
-        FieldKind::RichText => match row.try_get::<Option<String>>(column)? {
-            Some(stored) => unique_json::stored_document(&stored)?,
-            None => Value::Null,
+        // What no write stores is no error to a read.
+        FieldKind::RichText(named) => match row
+            .try_get::<Option<String>>(column)?
+            .map(|stored| unique_json::stored_document(&stored))
+        {
+            Some(Ok(document)) if !document::is_stored(&document) => Value::Null,
+            Some(Ok(document)) if named.is_empty() => document,
+            Some(Ok(document)) => blocks::read(document, named),
+            Some(Err(_)) | None => Value::Null,
         },
         FieldKind::Terms(_) => return Err(laravel::Error::msg("a terms field has no column")),
     })

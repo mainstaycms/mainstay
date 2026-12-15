@@ -27,7 +27,7 @@ impl ListingColumn {
                 // which is no column to compare. Terms are rows, which `where` asks about.
                 .find(|field| {
                     field.name == name
-                        && field.kind != FieldKind::RichText
+                        && !matches!(field.kind, FieldKind::RichText(_))
                         && !matches!(field.kind, FieldKind::Relation(relation) if !relation.is_single_id())
                 })
                 .map(Self::Field),
@@ -77,7 +77,7 @@ impl ListingColumn {
             | FieldKind::Select(_)
             | FieldKind::Relation(_)
             | FieldKind::Terms(_)
-            | FieldKind::RichText
+            | FieldKind::RichText(_)
             | FieldKind::Image(_)
             | FieldKind::File(_) => None,
         }

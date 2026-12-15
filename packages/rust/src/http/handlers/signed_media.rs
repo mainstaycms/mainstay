@@ -3,7 +3,7 @@
 use laravel::prelude::*;
 
 use crate::content;
-use crate::content::media;
+use crate::content::media::{self, size};
 use crate::http::handlers::media::answer;
 
 pub async fn show(Params(file): Params<String>, request: Request) -> laravel::Result<Response> {
@@ -12,7 +12,7 @@ pub async fn show(Params(file): Params<String>, request: Request) -> laravel::Re
         laravel::abort!(403);
     }
 
-    let served = media::served(&file, content::types()).await?;
+    let served = media::served(&file, &size::declared(content::every_field())).await?;
 
     answer(served, &file, request.headers()).await
 }

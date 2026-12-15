@@ -66,6 +66,8 @@ pub struct ContentType {
     pub is_public: bool,
     /// What its entries' paths are built from; they have none without it.
     pub route: Option<Route>,
+    /// The blocks its content holds at its top level, by handle.
+    pub blocks: &'static [&'static str],
     pub declared_fields: Vec<Field>,
 }
 
@@ -79,6 +81,7 @@ impl ContentType {
             plural,
             is_public: false,
             route: None,
+            blocks: &[],
             declared_fields: Vec::new(),
         }
     }
@@ -106,6 +109,12 @@ impl ContentType {
 
     pub fn is_taxonomy(&self) -> bool {
         self.shape == Shape::Taxonomy
+    }
+
+    /// The blocks its content holds, by handle (`blocks::Block`).
+    pub fn blocks(mut self, handles: &'static [&'static str]) -> Self {
+        self.blocks = handles;
+        self
     }
 
     pub fn public(mut self) -> Self {
@@ -138,7 +147,7 @@ impl ContentType {
     /// `title` and `content` first where the type has them, then the declared fields, which is the order of every
     /// payload.
     pub fn all_fields(&self) -> impl Iterator<Item = Field> {
-        let implicit = (!self.is_global()).then(|| [Field::title(), Field::content()]);
+        let implicit = (!self.is_global()).then(|| [Field::title(), Field::content(self.blocks)]);
 
         implicit
             .into_iter()
@@ -152,6 +161,7 @@ impl ContentType {
 
         for (position, field) in self.declared_fields.iter().enumerate() {
             validate_field(field)?;
+            validate_column(field)?;
 
             let is_taken = self.declared_fields[..position]
                 .iter()
@@ -195,6 +205,10 @@ impl ContentType {
             form["route"] = route.contract_form();
         }
 
+        if !self.blocks.is_empty() {
+            form["blocks"] = json!(self.blocks);
+        }
+
         form
     }
 }
@@ -210,7 +224,7 @@ pub fn validate_all(types: &[ContentType]) -> Result<(), String> {
             return Err(format!("type `{}` is declared twice", content_type.handle));
         }
 
-        validate_targets(content_type, types)?;
+        validate_targets(content_type.handle, &content_type.declared_fields, types)?;
         validate_terms(content_type, types)?;
     }
 
@@ -218,8 +232,8 @@ pub fn validate_all(types: &[ContentType]) -> Result<(), String> {
 }
 
 /// A relation points at declared entry types, each named once.
-fn validate_targets(content_type: &ContentType, types: &[ContentType]) -> Result<(), String> {
-    for field in &content_type.declared_fields {
+pub(super) fn validate_targets(owner: &str, fields: &[Field], types: &[ContentType]) -> Result<(), String> {
+    for field in fields {
         let FieldKind::Relation(relation) = field.kind else {
             continue;
         };
@@ -235,8 +249,8 @@ fn validate_targets(content_type: &ContentType, types: &[ContentType]) -> Result
 
         if !is_valid {
             return Err(format!(
-                "relation `{}` of `{}` must name declared entry types, each once",
-                field.name, content_type.handle
+                "relation `{}` of `{owner}` must name declared entry types, each once",
+                field.name
             ));
         }
     }
@@ -271,7 +285,7 @@ fn validate_terms(content_type: &ContentType, types: &[ContentType]) -> Result<(
     Ok(())
 }
 
-fn is_snake_case(name: &str) -> bool {
+pub(super) fn is_snake_case(name: &str) -> bool {
     let mut characters = name.chars();
 
     characters.next().is_some_and(|first| first.is_ascii_lowercase())
@@ -306,15 +320,9 @@ fn validate_handle(handle: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn validate_field(field: &Field) -> Result<(), String> {
+/// What holds of a field wherever its value is a column of a type's tables.
+fn validate_column(field: &Field) -> Result<(), String> {
     let name = field.name;
-    let mut characters = name.chars();
-    let starts_with_letter = characters.next().is_some_and(|first| first.is_ascii_lowercase());
-    let is_camel_case = characters.all(|c| c.is_ascii_alphanumeric());
-
-    if !starts_with_letter || !is_camel_case {
-        return Err(format!("field name `{name}` is not camelCase"));
-    }
 
     if RESERVED_FIELD_NAMES.contains(&name.snake().as_str()) {
         return Err(format!("field name `{name}` is reserved"));
@@ -322,6 +330,20 @@ fn validate_field(field: &Field) -> Result<(), String> {
 
     if name.snake().len() > LONGEST_COLUMN {
         return Err(format!("field name `{name}` is too long for a column"));
+    }
+
+    Ok(())
+}
+
+/// What holds of a field of a type and of a block alike.
+pub(super) fn validate_field(field: &Field) -> Result<(), String> {
+    let name = field.name;
+    let mut characters = name.chars();
+    let starts_with_letter = characters.next().is_some_and(|first| first.is_ascii_lowercase());
+    let is_camel_case = characters.all(|c| c.is_ascii_alphanumeric());
+
+    if !starts_with_letter || !is_camel_case {
+        return Err(format!("field name `{name}` is not camelCase"));
     }
 
     if field.kind == FieldKind::Select(&[]) {

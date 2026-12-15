@@ -1,10 +1,10 @@
 # Mainstay for Rust
 
-Slices 1, 2b, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 and 13 of Mainstay as a native app on [Laravel for Rust](https://laravel.com/rust/docs): the
+Slices 1, 2b, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13 and 14 of Mainstay as a native app on [Laravel for Rust](https://laravel.com/rust/docs): the
 content API of `contract/` (types, entries, listing with filtering, sort and pagination, content locales,
 API tokens and permissions, creating, updating, translating and trashing entries, reading and writing globals,
-relation fields read to a `depth`, taxonomies, their terms and terms fields, rich text, drafts, publishing, paths
-and media), stored in PostgreSQL, MySQL or SQLite. The contract is in `../../contract`; this app passes its black-box
+relation fields read to a `depth`, taxonomies, their terms and terms fields, rich text, drafts, publishing, paths,
+media and blocks), stored in PostgreSQL, MySQL or SQLite. The contract is in `../../contract`; this app passes its black-box
 suite.
 
 ## Declaring content types
@@ -96,7 +96,8 @@ term matches nothing. The rules are in `../../contract/content-model.md` ("Taxon
 `Field::rich_text("lede")` holds a ProseMirror document as JSON, and every entry type and taxonomy has
 one, `content`. A write takes only the nodes, marks, attributes, nesting and link hrefs of the closed
 schema in `../../contract/content-model.md` ("Rich text"), checked in `src/content/document.rs`;
-anything else is a 422 and nothing is stored. No HTML is made or answered, so whoever renders a document
+anything else is a 422 and nothing is stored (the `content` of a type naming blocks takes `block` nodes
+besides, "Blocks"). No HTML is made or answered, so whoever renders a document
 escapes it ("Rendering"). Neither `where` nor `sort` takes one. Of this app:
 
 - A document is stored as JSON in a text column (`LONGTEXT` on MySQL), not the database's JSON type:
@@ -105,9 +106,40 @@ escapes it ("Rendering"). Neither `where` nor `sort` takes one. Of this app:
   `-0` is stored as `0`.
 - Besides the 1 MiB body, only its depth is bounded: a document nesting more than 2048 arrays and
   objects (1021 quotes, or about 510 lists, in each other) is a 422. PHP takes 252 quotes.
-- A document is read, answered and dropped by recursion, so the app's threads have a 16 MiB stack
+- A document is read, answered and dropped by recursion, so the app's threads have a 64 MiB stack
   (`RUST_MIN_STACK`, which it sets itself).
-- A document stored around the app, by a database edited by hand, is answered as stored.
+- A document stored around the app, by a database edited by hand, is answered as stored, up to 10 000
+  arrays and objects in each other; deeper, or no JSON, reads as null.
+
+## Blocks
+
+A site block is a part of a page with fields of its own, declared beside the types (`declare_blocks` in
+`src/content_types.rs`). An entry type names the blocks its `content` holds at its top level, and a block
+the blocks it holds inside it, and whether text among them:
+
+```rust
+Block::new("hero").fields([Field::text("headline").max(40)]),
+Block::new("grid").blocks(&["hero"]),
+Block::new("column").blocks(&["grid", "column"]).text(),
+
+ContentType::new("landing", "Landing", "landings").blocks(&["hero", "grid", "column"]),
+```
+
+A block takes any field a type does but terms, none of them localized, internal or named `id`; an invalid
+declaration stops the app as it boots. Globals and taxonomies name no blocks. A write is checked block by
+block, anything wrong in it is a 422 keyed by `content` and writes nothing, and a read answers each block's
+data as an entry's fields. The rules are in `../../contract/content-model.md` ("Blocks"). Of this app:
+
+- Blocks are not limited in number or depth: the 1 MiB body and the 2048 arrays and objects of a document
+  ("Rich text") are what bound them, which is 1022 columns in each other.
+- A read makes the queries it would without blocks: one per target type at each level and one for media,
+  however many blocks there are. It shows a target in every block that names it, so many blocks naming one
+  large entry make a large answer.
+- A content stored around the app is read with what no write stores left out, and never fails a read. A
+  block with no id or a repeated one is answered a new one each read, and a write that leaves such a repeated
+  id in place is a 422.
+- Every image is also copied at the sizes blocks' image fields declare: after declaring one, run
+  `mainstay:sync`.
 
 ## Media
 
@@ -340,7 +372,8 @@ nothing.
 
 `db:seed` removes every draft and path and replaces every media item, entry, role, account and token with those of `MAINSTAY_SEED_FILE` (default
 `../../contract/fixtures/seed.json`). That file's token secrets are public, so never seed a real
-site with it. The seeder refuses a file whose type list is not the one declared or that writes an entry in a locale
+site with it. The seeder stores the content of a type naming blocks as given, unchecked. It refuses a file whose type or block
+list is not the one declared or that writes an entry in a locale
 that is not configured.
 The framework answers only the `APP_URL` host outside the `local` and `testing` environments, so
 set `APP_ENV=local` or a matching `APP_URL` when reaching the app by another host name.
