@@ -12,11 +12,13 @@ every app passes the same black-box suite over HTTP.
   discarded and who may, paths: the route a type declares, the path each entry answers to in each
   locale, what a path may not be and `GET /path`; media: image and file fields, an image's copies, how a
   read answers and a write names them, and the route that serves their files; blocks: the site blocks a type
-  names, held in its content with their data as fields of their own, nested, read and written), with the PHP
-  source of each rule and the PHP behaviour not copied.
+  names, held in its content with their data as fields of their own, nested, read and written; `GET /schema`: the
+  JSON Schema 2020-12 of every payload a caller may be handed, what of it is fixed and what is each app's own), with
+  the PHP source of each rule and the PHP behaviour not copied.
 - `fixtures/seed.json`: the types, blocks, media, entries, roles, accounts and tokens every app serves for the suite.
 - `fixtures/media/`: the files of the seed's media, small and committed.
-- `suite/`: the black-box suite (vitest, TypeScript, no dependency beyond the repo's vitest).
+- `suite/`: the black-box suite (vitest, TypeScript, no dependency beyond the repo's vitest). It checks `/schema` with
+  an evaluator of its own (`suite/jsonschema.ts`) of the closed vocabulary "Schema" allows, not with a validator package.
 - `php/`: the PHP reference app: the fixture types, the seed loader, a server and its `artisan`. It keeps
   media in `php/storage/` (gitignored). It
   loads the site plugin as shipped, which gives entries their paths; the plugin's catch-all route, which
@@ -25,7 +27,7 @@ every app passes the same black-box suite over HTTP.
 
 Still to extract: the export/import format, and the rest of the API beyond reading entries and types,
 creating, updating and trashing entries (blocks in their content included), reading and writing globals,
-drafts, finding an entry by its path, and reading media and serving its files.
+drafts, finding an entry by its path, reading media and serving its files, and `/schema`.
 
 ## Running the suite
 
@@ -87,7 +89,11 @@ The database is SQLite in `contract/php/database.sqlite`. For a server, give bot
   with every copy of an image, a restricted item as its id alone to a caller without a token, and written
   by id; blocks in the content of a type that names them, each checked against its declaration, its data
   written and read as fields of its own (relations to a depth, images with their copies, a restricted item as
-  its id to nobody), what a write never stores left out of a read; and, outside the prefix, the media route, which serves copies (`Content-Disposition: inline`,
+  its id to nobody), what a write never stores left out of a read; `GET /schema`, one definition at each readable
+  type's handle that takes every payload the caller is handed and refuses a key added or left out, in the closed
+  vocabulary, for nobody the public types and for a token every type with the internal fields it sees, as `/types`
+  says, naming no private type to nobody (a reference to several types, one of them private, has any string as its
+  `type`, in `/schema` and `/types` alike), `Cache-Control` `private` or `no-store`; and, outside the prefix, the media route, which serves copies (`Content-Disposition: inline`,
   no filename) and documents, public ones to anyone and restricted ones by a signed address, which only a
   read with a token hands out, and never an original.
 - Resize images itself: every copy `content-model.md`, "Media", "Sizes and copies" names, a block's image fields'

@@ -1,4 +1,4 @@
-# Content model, slices 1, 2b, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13 and 14
+# Content model, slices 1, 2b, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14 and 15
 
 The language-neutral model of what every Mainstay app serves: entries with
 scalar fields only (slice 1), in more than one content locale (slice 2b, "Locales"), to nobody or to
@@ -10,11 +10,12 @@ globals, read and written (slice 7, "Globals"), and relation fields between entr
 text"), drafts, saved, read, published and discarded (slice 11, "Drafts"), and paths: the route a type
 declares, the path each entry answers to in each locale and `GET /path` (slice 12, "Paths"), and media:
 image and file fields, read with the copies of an image and served by the media route (slice 13, "Media"), and
-blocks: the site blocks a type names, held in its content with their data as fields of their own (slice 14, "Blocks").
+blocks: the site blocks a type names, held in its content with their data as fields of their own (slice 14, "Blocks"), and
+`GET /schema`, the JSON Schema of every payload a caller may be handed (slice 15, "Schema").
 Read off the PHP package (`packages/cms/src`) and, for paths, its site plugin (`packages/site/src`, cited
 `site/`); citations are `file:line` there.
 Out of scope and so unspecified: restoring and deleting for good, revisions, login, admin screens,
-uploading and managing media, `/schema`, MCP, and what "Paths", "Media" and "Blocks" name admin-only or Blade
+uploading and managing media, MCP, and what "Paths", "Media" and "Blocks" name admin-only or Blade
 rendering (the front page, public pages, redirects, `<picture>`, a block's view). An app may ignore a query parameter it does not know; the suite sends none.
 
 ## Routes
@@ -28,6 +29,7 @@ body. Requests send `Accept: application/json`.
 | `GET /` | `{"name":"mainstay","version":"<non-empty string>"}` (`routes/api.php:15-18`) |
 | `GET /types` | `{"data":[description, ...]}`, the types the caller may read, in declaration order (`ApiController.php:32-35`, `Operations.php:44-47`) |
 | `GET /types/{type}` | one description, not wrapped (`Operations.php:49-55`) |
+| `GET /schema` | the JSON Schema 2020-12 of every payload the caller may be handed, not wrapped; see "Schema" |
 | `GET /entries/{type}` | `{"data":[payload, ...],"meta":{...}}` |
 | `GET /entries/{type}/{id}` | one payload, not wrapped |
 | `GET /path?uri=&locale=&depth=` | the payload of the entry at a path, not wrapped; see "Paths" |
@@ -163,7 +165,10 @@ type's, "Rich text") and every declared field the caller may see (an internal on
 anyone else), with the fragment above; an optional field's `type` becomes `[type, "null"]` and
 a `select`'s `enum` gains `null` (`Field.php:321-341`). `required` lists every property
 name, optional ones too, in any order, since JSON Schema asks for the key, not for a value
-(`Mainstay.php:504-512`). `title` is the handle in StudlyCase (`BlogPost`).
+(`Mainstay.php:504-512`). `title` is the handle in StudlyCase (`BlogPost`). No description names a type the
+caller may not read, anywhere in it: a reference to several types one of which is private is described to nobody
+as "Relations", "Declaring a relation" says. What a read hands out, with what the fields point at
+loaded, is `GET /schema`'s ("Schema").
 
 ## The entry payload
 
@@ -1160,6 +1165,13 @@ widens its fragment's `type` with `"null"` **whether or not it is required**: PH
 property, which a relation to one must declare nullable (`Relation.php:96-105`, `Field.php:321-341`).
 That is kept so a description reads the same from every app.
 
+The `enum` names every type in `to` only to a caller who may read every one of them (any token). To a caller
+who may not read one of them (nobody, where a type in `to` is private) the `type` member is
+`{"type":"string"}` instead, list or not, nullable or not, the rest of the fragment unchanged: an `enum`
+would name the private type to it, and the reference to a target of that type, which a read still hands it
+("Reading: depth"), must be taken all the same (`Relation.php:267-291`, `Operations.php:194-198`; "Schema",
+"Each field type").
+
 Relation fields are never sort keys: `sort` naming one is a 422 (see "Where and sort" below).
 
 ### Reading: depth
@@ -1320,7 +1332,7 @@ in the rows it writes back). The loader takes shared relations only.
 
 ### Left to later slices
 
-Restoring a target or deleting it for good, and `/schema`'s payload description (`payloadSchema`). Terms
+Restoring a target or deleting it for good. How `/schema` describes a relation is under "Schema". Terms
 are under "Taxonomies". A relation field inside a block reads and writes as this section says, its depth
 counted from the entry holding the content ("Blocks", "Relations, media and access"); a rich text document
 holds no reference to an entry.
@@ -2369,8 +2381,8 @@ trashing, restoring and deleting it for good, listing the library, the capabilit
 (`upload_media`, `edit_others_media`, `Policies/MediaPolicy.php`), `mainstay:media:reprocess` and
 `mainstay:media:move`, the admin's own 640-wide preview copy, and a signed-in editor's session reaching a
 restricted or trashed file at the public route (`MediaPolicy.php:23-30`, `Http/EditorSession.php`). Blade only:
-`Media::picture()`, `url()`, `temporaryUrl()`, `srcset`. Images in blocks are under "Blocks". Later slices: the
-payload description of `/schema`. **No route of this contract uploads, changes, lists or trashes media**: the
+`Media::picture()`, `url()`, `temporaryUrl()`, `srcset`. Images in blocks are under "Blocks"; how `/schema`
+describes an image or file, under "Schema". **No route of this contract uploads, changes, lists or trashes media**: the
 suite reads what the seed put there ("Seeding media").
 
 ### The library
@@ -2791,8 +2803,8 @@ for a type with a page, a `#[Route]` or the admin's `HoldsPage` (`Mainstay.php:9
 lets a routed taxonomy and a global edited as a page, the parts plugin's, name blocks: not in this contract.)
 
 A type's description says nothing of its blocks: `input.properties.content` is the document root of "Rich text", as for
-a type that names none (`RichText.php:76-85`; PHP's own `/schema`, out of scope, describes no block either,
-`Api/Schema.php:118-120`).
+a type that names none (`RichText.php:76-85`); `/schema` need not describe a block either, and PHP's describes none
+(`Api/Schema.php:118-120`, "Schema", "Each field type").
 
 ### The block node
 
@@ -2996,6 +3008,187 @@ a read at any depth, a draft, its publish, an embedding.
 The suite updates no seeded showcase: it gives showcase 1's content back in a draft equal to what is live (204), and
 saves a draft of it that it discards.
 
+## Schema
+
+`GET /schema` (slice 15) answers the JSON Schema 2020-12 of **every payload the caller may be handed**: one
+definition per type it may read, describing that type's entry or global payload exactly as every read, listing,
+`GET /path`, write answer (create, update, global `PUT`) and draft publish answers it to that caller, embedded
+payloads and media included (`routes/api.php:20`, `ApiController.php:35-38`, `Operations.php:65-68`,
+`Api/Schema.php`). It is a read: no capability is asked, nothing is written. What a write **takes** is not in it:
+that is each type's description, `input` ("The type description"), and the rules of "Create", "Update" and
+"Globals" ("Payloads and writes" below).
+
+### The document
+
+```json
+{"$schema":"https://json-schema.org/draft/2020-12/schema","$defs":{
+  "article":{"type":"object","properties":{"id":{"type":"integer"},"type":{"const":"article"},...},"required":[...],"additionalProperties":false},
+  ...,
+  "Media":{...},"File":{...},"Node":{...}}}
+```
+
+Fixed:
+
+- The answer is a JSON object holding `$schema`, exactly `https://json-schema.org/draft/2020-12/schema`, and `$defs`,
+  an object. It may hold `$id`, `title`, `description` and `$comment` beside them, and nothing else.
+- Each type the caller may read has **one definition, at its handle** (`$defs.article`, `Schema.php:54`): exactly the
+  types `GET /types` lists the same caller ("Access", "Nobody and what is not public"), none more. Every other
+  definition (an image, a file, a node of a document; PHP's `Media`, `File`, `Node`, `Schema.php:63`) has a name
+  beginning with an upper case ASCII letter, which no handle does; those names, and which such definitions there
+  are, are the app's own.
+- Every `$ref` is local, `#/$defs/<name>` (the name a JSON Pointer token, `~0`/`~1` escaped, percent-encoded where a URI
+  needs it), and names a definition the document holds. No remote reference, no `$id`-relative one, no `$anchor`.
+- **The vocabulary** is closed, so any consumer and the suite can evaluate every keyword: `$schema` (the root only),
+  `$id`, `$defs`, `$ref`, `$comment`, `title`, `description`, `type`, `const`, `enum`, `properties`, `required`,
+  `additionalProperties`, `items` (one schema), `anyOf`, `oneOf`, `allOf`, `maxLength`, `minimum`, `maximum` and
+  `format`, the last only as `date` or `date-time`. `type` names only the seven JSON Schema types. Nothing else:
+  no `default`, `examples`, `readOnly`, `pattern`, `minLength`, `uniqueItems`, `if`, `not`, `$dynamicRef` or
+  `unevaluatedProperties`. Every keyword that bears on a value is read as an assertion, `format` included, as the suite evaluates it (`suite/jsonschema.ts`); a consumer whose validator reads
+  `format` as an annotation loses nothing, since every payload meets it.
+
+### A type's definition
+
+Written out, not behind a `$ref`, `allOf` or `anyOf` (`Schema.php:54-60`):
+
+- `"type": "object"`, `"additionalProperties": false`, and `properties` holding **exactly the keys of the payload**
+  for that caller: `id`, `type`, `locale`, `uri` (an entry type's, a taxonomy's included; never a global's),
+  `createdAt`, `updatedAt` ("The entry payload", "The global payload"), then `title` and `content` (an entry type's,
+  "Rich text", "The implicit content") and every declared field the caller may see, internal ones only where it sees
+  that type's internals ("Access"). These are exactly `input.properties` of `GET /types/{type}` for the same caller,
+  with the six keys a read adds.
+- `required` lists **every** key of `properties`, in any order: a payload never leaves a key out, null being how it
+  says nothing is there (`Schema.php:58`).
+- `properties.type` is exactly `{"const": "<handle>"}`.
+
+So a payload with a key added (an internal field to a caller who may not see it among them) or one left out is
+refused by the definition.
+
+What the six keys take, fixed: `id` an integer and nothing else; `type` the handle alone; `locale` a string; `uri` a
+string or null; `createdAt`, `updatedAt` a moment (`date-time`). Free: whether `locale` narrows to the content locales,
+`uri` to a string beginning `/`, and the stamps to never null (PHP admits null in both, `Schema.php:49-50`, which no
+payload holds).
+
+### Each field type
+
+A field's property takes exactly what a payload of that field holds, which is what "Field types" and each section say a
+read answers. Fixed, and tested value by value on every declared field of the fixture:
+
+| `type` | the property takes | and refuses at least |
+| --- | --- | --- |
+| `text` | a string of at most `max` characters (255 where not declared; characters as JSON Schema counts them, code points) | a longer string, a number, a boolean |
+| `textarea` | any string | a number, a boolean |
+| `integer` | a whole number within `min` and `max` where declared, inclusive | one past either bound, `1.5`, `"1"`, `true` |
+| `number` | a number within `min` and `max` where declared, inclusive | one past either bound, `"1"`, `true` |
+| `boolean` | `true`, `false` | `0`, `"true"` |
+| `date` | a string, `format: date` (`YYYY-MM-DD`) | `05-03-2026`, `today`, a number |
+| `moment` | a string, `format: date-time` | a date alone, `now`, a number |
+| `select` | each of `options` | any other string, a number |
+| `relation`, to one | the reference ("Relations", "Declaring a relation"), **null whether or not required**, and the payload of each target type the caller may read, as that type's definition takes it | a list; to one type a string or an object; to several a bare id, a member missing or added, and a `type` not in `to` where the caller may read every type in it |
+| `relation`, a list | a list of what one takes, null not among them; `[]` | null, a bare reference, `[null]` |
+| `terms` | a list of term ids, and of the taxonomy's payloads where the caller may read it; `[]` | null, `[null]`, `["1"]`, a bare id |
+| `richText` (`content` too) | a document (an object, `type` `"doc"`, `content` a list of nodes) **and null, whether or not required** | `{"type":"paragraph",...}`, `{"type":"doc"}` with no `content`, a node with no `type`, a string, a list |
+| `image` | the image as "Media", "Reading an image" says, the id alone (missing, or restricted to a caller without a token), and null, whether or not required | a string id, `{}`, a list, a file's payload, an image's with a key added or left out |
+| `file` | the document as "Media", "Reading a file" says, the id alone, and null, whether or not required | a string id, `{}`, a list, an image's payload, a document's with a key added or left out |
+
+Every scalar field (`text` to `select`) **takes and refuses exactly what its `input` fragment does** ("The type
+description"): the same type, nullability (null where optional, never where required), bound and options. A localized
+field is described once: a payload holds its value in the locale read, under the same fragment.
+
+Rich text reads null where it is required for the one reason "Rich text", "Reading" gives: a stored value that is no
+document (essay 1's `lede`). So its property takes null where its `input`, which a write is held to, does not. A relation
+to one, an image and a file take null whether or not required in `input` too ("Relations", "Declaring a relation";
+"Media", "Declaring an image or a file field").
+
+An embedded entry is described by its own type's definition **for the same caller**, internal fields and all, at every
+depth: so a token that sees samples' internals but not links' is described a link without its internals embedding a
+sample with them, as it reads them ("Relations", "Reading: depth"). A target type the caller may not read has no
+definition, and a field pointing at it takes the reference alone (nobody reading a story's `file`, a `dossier`, is told an
+integer or null).
+
+A reference to several types where the caller may not read one of them takes **any string** as its `type`, beside
+its `id`, and names no handle of a type the caller may not read (nobody reading `link.either`, to `sample` and the
+private `scrap`, is told a reference whose `type` is a string, and `sample`'s definition). A read still hands that caller
+the reference to a private target (`{"type":"scrap","id":3}`), which the schema must take; in the closed vocabulary
+only `const` or `enum` take one string and refuse the rest, and both name it, while `not` and `pattern` are not in
+it. So any string is the smallest honest description: the schema takes a reference naming a type `to` does not name,
+which no read hands out and every write refuses (a 422, "Relations", "Writing a relation"). How it is written is free
+(`{"type":"string"}`, or an `anyOf` beside an `enum` of the readable targets) as long as it takes every string and names
+no private handle. To a caller who may read every type in `to` the `type` takes each handle in it and nothing else.
+
+Free: how nodes of a document are described beyond the above (PHP lists the node types, `Schema.php:121-135`, and
+describes neither marks nor attributes); whether a block's data in a content is described (PHP describes none:
+`attrs` is any object); whether an image's `sizes` are narrowed to the field's declared sizes (PHP: any name); how
+null is said (`"type": [..., "null"]`, `anyOf` with `{"type":"null"}`); `anyOf` or `oneOf` between a reference and the
+payloads it may be (they never overlap); and whether a definition is written out at each use or reached by `$ref`.
+Narrower is allowed only where every payload the app hands out is still taken.
+
+### Who is told what
+
+| Caller | definitions | internal fields |
+| --- | --- | --- |
+| nobody | the public types | none |
+| any token | every type | of each type whose internals the token sees ("What each caller reads"; a global's through `edit_<handle>` or `edit_globals`, a taxonomy's through `manage`) |
+
+- Nobody is never refused: `GET /schema` answers it the public types (`Schema.php:66-70`, the same `viewAny` as
+  `GET /types`). A token that is not stored is the 401 ("Access", "The 401"), before anything else.
+- Nothing about a type the caller may not read is in the document, nor in `GET /types` or any `GET /types/{type}` it
+  answers that caller: no definition, no field of it, and its handle nowhere in the text, as a key, a `const`, an
+  `enum` member, a `$ref` or any other string. A reference to several types names its targets only to a caller who
+  may read every one of them; to any other its `type` is any string ("Each field type"; "Relations", "Declaring a
+  relation").
+- Nothing about an internal field the caller may not see is in the document: no property, no `required` name, in its
+  type's definition or anywhere else.
+- No capability but reading and seeing internals changes the document: a token that may write nothing is told what one
+  that may write everything is, as long as both see the same internals.
+- The document is computed for each request from the declared types and the caller's account as it is then (role,
+  grants, denials and the token's capabilities, "What each caller reads"). A change applies to the next request.
+- A restricted image or file is described as any other: an object or its id, since a caller without a token reads it as
+  its id ("Media", "Access"). A signed address is a string like any other.
+- Drafts are not described: a draft's own payload (`GET /drafts/...`, `POST /drafts`) is not in the document. What a
+  publish answers is an ordinary payload, and is.
+
+### Payloads and writes
+
+`/types` and `/schema` are two views of one declaration. For each type and caller: the field keys of the definition
+are `input.properties`; every scalar field's fragment takes what its `input` fragment takes; and a relation, terms,
+image or file property takes everything its `input` fragment takes (a reference, an id, null as said above) and,
+beside it, the payloads a read embeds. Neither is the write rules: a write takes what `input` refuses (a string
+stripped at both ends, a blank string as null where optional, `5.0` as an id or a whole number, "Create", "The data")
+and refuses what `input` takes (a target or media item that is not there, a path taken, a required field null, a
+document the closed schema of "Rich text", "The document", refuses). No app is to read either schema as the write rules:
+a write answers its own 422s. What every write answers, its 200 or 201 payload, is taken by `/schema` for the writer.
+
+### Status codes, headers and caching
+
+| Status | When |
+| --- | --- |
+| 200 | every caller with no token or a stored one; `Content-Type: application/json` |
+| 401 | `Authorization: Bearer <secret>` naming no stored token; `{"message"}` and `WWW-Authenticate: Bearer` ("The 401") |
+| 405 | `POST`, `PUT`, `PATCH`, `DELETE`; the message is not looked at |
+
+- No 403, no 404 and no 422: the route takes no parameter and ignores any query parameter, `locale`, `depth`, `where`
+  and unknown ones alike, as `/types` ignores `locale`. Two requests of one caller with the same declarations and
+  account answer the same document.
+- `Cache-Control` names `private` or `no-store` (or both) on the 200, for every caller: the answer depends on the
+  `Authorization` header, so no shared cache may hand one caller's document to another (PHP: `no-cache, private`,
+  Laravel's default). An app may add `ETag` and answer a matching `If-None-Match` with 304 for the same caller; no
+  app need, and the suite sends neither.
+- Never a 500: a declaration that registers is described.
+
+### No limits
+
+None: the document grows with the declared types and fields, and is computed per request. The suite's is a few dozen
+kilobytes.
+
+### The fixture schema
+
+No new type, token or entry: the suite reads `/schema` as nobody and as tokens that see no internals (`viewer`), all of
+them (`admin`), some (`admin_links`, `admin_samples`, `admin_entries`), a taxonomy's through `manage` (`admin_labels`,
+`admin_terms`), globals' (`admin_globals`, `banner_writer`), and with denials or a stale grant (`restricted`,
+`restricted_entries`, `stale`); it validates every seeded entry each reads at every depth it may ask for, every
+global it reads that is written, and the payloads of entries it writes to `sample`, `scrap`, `link`, `card`, `label`,
+`page`, `gallery`, `landing` and `essay`, and a sample's draft it publishes.
+
 ## Refusals
 
 Every refusal is `{"message": "<text>"}` and nothing else, `Content-Type: application/json`
@@ -3048,6 +3241,8 @@ non-empty.
 | 422 | an image or file field written with anything but an id, or the id of an item the library does not hold, a trashed one, or one of a kind the field does not take, unless the field already holds it; a required one left out, null or blank; `where` on one with an operator but `=`, `!=`, `in`, `not_in` or a value that is no id; `sort` by one ("Media") |
 | 403 | the media route's signed form with a signature or expiry missing, changed or past, or signed for another file; its body is not looked at ("Media", "The media route") |
 | 404 | the media route for a name of no file it serves: no item, a restricted item's file at the public route, a trashed item's, an original, a copy not written, a name of another shape; the same answer for each well-formed name, not JSON, its body not looked at ("Media", "The media route") |
+| 401 | `GET /schema` with a bearer token that is not stored; nobody is never refused it ("Schema") |
+| 405 | any method but `GET` on `/schema` ("Schema") |
 
 One fault at a time: where a request has several (an unknown type and `perPage=0`), which status
 wins is unspecified. PHP's own order is parse `where` as JSON and whole numbers, then the `perPage` cap, then `page`,
@@ -3426,3 +3621,29 @@ delete, a global's write and the draft routes check in their own order, under "C
     Go apps read them, **fixed in PHP** ("Rich text", "Reading"; "Blocks", "Reading blocks"). A required rich text
     field reads null there too, as the owner decided: the API answers null while the typed property, which cannot
     hold null, stays unset for a PHP site's own templates. `ContentTest`, `RichTextTest` and `ApiTest` hold it.
+129. A required rich text field's property in `/schema` refused null (`{"type":"object",...}`), while every read answers
+    such a field null where it stores no document, as the owner decided with slice 14 (128): the seed's essay 1 read by
+    any caller failed the schema it was handed. A schema refusing what the API gives, **fixed in PHP** with this slice:
+    `RichText::payloadSchema()` admits null whether or not the field is required (`Fields/RichText.php:98-108`), its
+    `input` (what a write takes) unchanged; `ApiTest::a_required_rich_text_field_holding_no_document_reads_as_null_and_one_the_caller_may_not_see_stays_out`
+    holds it, and the suite tests it ("Schema", "Each field type"). `mainstay:typescript` writes such a field `| null`
+    now, as the payload is.
+130. PHP's definitions admit null for `createdAt` and `updatedAt`, any string for `locale` and `uri`, any size name in an
+    image's `sizes`, and describe a document's nodes by their type alone, a block's data not at all (`Api/Schema.php:45-50`,
+    `73-135`). No payload holds what that admits beyond the contract; the contract leaves how narrow each is to the app
+    ("Schema", "A type's definition", "Each field type").
+131. A reference to several types named its targets' handles, a private type's included, to nobody (`Relation.php:255-266`),
+    in `/schema` as in `input`: `link.either`'s `enum` was `["sample","scrap"]` to every caller. The owner decided that a
+    relation to several types names only the targets the caller may read, in `/schema` and in `input`. A read still hands
+    nobody the reference to a private target, `{"type":"scrap","id":3}`, and the closed vocabulary takes that string only
+    by naming it, so to a caller who may not read every target the reference's `type` is any string in both
+    (`{"type":"string"}` in `input`), and stays the `enum` of `to` for one who may read them all. An `enum` of the public
+    targets alone would refuse what a read hands out. **Fixed in PHP** (`Relation.php:267-291`, `Mainstay.php:495`,
+    `Operations.php:194-198`); `ApiTest::a_relation_to_several_types_names_only_the_types_the_caller_may_read` and
+    `RelationTest` hold it, and the suite asserts that nobody's `/schema`, `/types` and every `/types/{type}` it reads
+    name no private handle anywhere in their text, that nobody's schema and `input` take the reference to a private
+    target, and that every token is still told each target ("Schema", "Who is told what").
+132. Each definition's `title` is the PHP class's base name (`Schema.php:56`), which the other apps have no counterpart for;
+    free. PHP's own definitions are `Media`, `File` and `Node`; free beyond starting with a capital.
+133. PHP answers `HEAD /schema` as a `GET` without the body (the router) and adds `Access-Control-Allow-Origin: *` to every
+    API answer the reference app serves. Unspecified, as on every route.

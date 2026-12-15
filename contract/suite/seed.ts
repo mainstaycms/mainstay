@@ -232,11 +232,13 @@ const TEXT_MAX_LENGTH = 255
 
 const boundsOf = (min?: number, max?: number): Payload => ({ ...(min === undefined ? {} : { minimum: min }), ...(max === undefined ? {} : { maximum: max }) })
 
-/* A relation to one entry admits null even where it is required, as PHP's schema says. */
-const relationSchemaOf = (field: FieldDeclaration): Payload => {
+/* A relation to one entry admits null even where it is required, as PHP's schema says. A reference to several types
+   names them only to a reader who may read every one; to any other its type is any string. */
+const relationSchemaOf = (field: FieldDeclaration, reader: Reader): Payload => {
   const to = targetsOf(field)
+  const typeOfReference: Payload = to.every(reader.reads) ? { enum: to } : { type: 'string' }
   const one: Payload = to.length > 1
-    ? { type: 'object', properties: { type: { enum: to }, id: { type: 'integer' } }, required: ['type', 'id'], additionalProperties: false }
+    ? { type: 'object', properties: { type: typeOfReference, id: { type: 'integer' } }, required: ['type', 'id'], additionalProperties: false }
     : { type: 'integer' }
   return isList(field) ? { type: 'array', items: one } : { ...one, type: [one.type as string, 'null'] }
 }
@@ -244,9 +246,9 @@ const relationSchemaOf = (field: FieldDeclaration): Payload => {
 /* The root of a document only: its nodes are not described. */
 const DOCUMENT_SCHEMA: Payload = { type: 'object', properties: { type: { const: 'doc' }, content: { type: 'array' } }, required: ['type', 'content'] }
 
-const jsonSchemaOf = (field: FieldDeclaration): Payload => {
+const jsonSchemaOf = (field: FieldDeclaration, reader: Reader): Payload => {
   const { type, required, options, min, max } = field
-  if (isPointer(field)) return relationSchemaOf(field)
+  if (isPointer(field)) return relationSchemaOf(field, reader)
   /* An image or file is null where none is chosen, so its id admits null even where it is required. */
   if (type === 'image' || type === 'file') return { type: ['integer', 'null'] }
   const schemas: Record<Exclude<FieldType, 'relation' | 'terms' | 'image' | 'file'>, Payload> = {
@@ -267,9 +269,10 @@ const jsonSchemaOf = (field: FieldDeclaration): Payload => {
   return schema
 }
 
-export const descriptionOf = (handle: string, internal = false): Payload => {
+export const descriptionOf = (handle: string, internal: boolean | Reader = false): Payload => {
   const type = typeNamed(handle)
-  const fields = fieldsOf(type, internal)
+  const reader = readerOf(handle, internal)
+  const fields = fieldsOf(type, reader.sees(handle))
   return {
     handle,
     label: type.label,
@@ -279,7 +282,7 @@ export const descriptionOf = (handle: string, internal = false): Payload => {
     input: {
       type: 'object',
       title: studly(handle),
-      properties: Object.fromEntries(fields.map((field) => [field.name, jsonSchemaOf(field)])),
+      properties: Object.fromEntries(fields.map((field) => [field.name, jsonSchemaOf(field, reader)])),
       required: fields.map(({ name }) => name).sort(),
       additionalProperties: false,
     },

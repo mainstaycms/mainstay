@@ -160,7 +160,7 @@ describe('a token', () => {
   it.each(tokenKeys)('%s is described every type, as it reads it', async (key) => {
     const listed = await get('/types', as(key))
     expectJson(listed, 200)
-    const expected = handles.map((handle) => normalizedDescription(descriptionOf(handle, sees(key, handle))))
+    const expected = handles.map((handle) => normalizedDescription(descriptionOf(handle, tokenSeeing(internalsOf[key]!))))
     expect((listed.body as { data: Payload[] }).data.map(normalizedDescription)).toEqual(expected)
     for (const [index, handle] of handles.entries()) {
       const answer = await get(`/types/${handle}`, as(key))
@@ -178,10 +178,15 @@ describe('a token', () => {
     expectRefusal(await listing('memo', '?locale=de', as('viewer')), 422)
   })
 
+  /* But for a reference to several types one of which is private, whose targets only the token is told. */
   it.each(['/', ...publicTypes.map(({ handle }) => `/types/${handle}`)])('with no capability reads %s as nobody does', async (path) => {
     const answer = await get(path, as('viewer'))
     expectJson(answer, 200)
-    expect(answer.body).toEqual((await get(path)).body)
+    const nobodys = (await get(path)).body
+    if (path === '/') return expect(answer.body).toEqual(nobodys)
+    const handle = path.slice('/types/'.length)
+    expect(normalizedDescription(answer.body as Payload)).toEqual(normalizedDescription(descriptionOf(handle, tokenSeeing([]))))
+    expect(normalizedDescription(nobodys as Payload)).toEqual(normalizedDescription(descriptionOf(handle)))
   })
 })
 

@@ -6,7 +6,7 @@ info:
     What every Mainstay app (PHP, Rust, Go) serves under its API prefix. Extracted from
     packages/cms/routes/api.php and Mainstay\Http\ApiController; PHP is the reference until the
     black-box suite exists, then the suite is. Entry and global payloads are shaped per site by
-    GET /schema (JSON Schema 2020-12), so they are open objects here. The prefix below is the
+    GET /schema (JSON Schema 2020-12, content-model.md, "Schema"), so they are open objects here. The prefix below is the
     default; PHP makes it configurable (MAINSTAY_API_PREFIX). Routes PHP's plugins add under the
     prefix (the MCP endpoint, form submissions) are not described here. On any route, a path that
     is not valid UTF-8 is a 400. Refusals are listed on every operation that can
@@ -27,17 +27,54 @@ paths:
         "401": { $ref: "#/components/responses/Refusal" }
   /schema:
     get:
-      summary: JSON Schema 2020-12 document of everything the caller may read.
+      summary: The JSON Schema 2020-12 of every payload the caller may be handed.
+      description: >
+        One definition per type the caller may read (nobody the public types, a token all of them, exactly
+        what GET /types lists), at $defs.<handle>: type object, additionalProperties false, properties exactly
+        the payload's keys for that caller (id, type, locale, uri on an entry type, createdAt, updatedAt, then
+        the fields it may see, internal ones only where it sees that type's internals), every one in required,
+        properties.type {const: <handle>}. Every other definition (an image, a file, a node) is named with a
+        capital, its name the app's own. $ref only as #/$defs/<name>; the vocabulary is closed ($schema, $id,
+        $defs, $ref, $comment, title, description, type, const, enum, properties, required,
+        additionalProperties, items, anyOf, oneOf, allOf, maxLength, minimum, maximum, format date or
+        date-time). A field's property takes what a read of it holds: a scalar exactly what its input fragment
+        in GET /types/{type} takes; a relation, terms, image or file its reference or id (null as input says)
+        and the payloads a read embeds, an embedded entry as its own type's definition for the same caller,
+        and a target type the caller may not read only as its reference; rich text a document or null, even
+        where required. No private type's handle is named to a caller who may not read it, anywhere: a reference
+        to several types, one of which the caller may not read, takes any string as its type (input in GET
+        /types says {type: string} there too). What a write takes is input and the write rules, not this. Drafts' own payloads are
+        not described. No query parameter is taken: any is ignored. Nobody is never refused; only a token that
+        is not stored is the 401. See content-model.md, "Schema".
       responses:
         "401": { $ref: "#/components/responses/Refusal" }
-        "200": { $ref: "#/components/responses/Object" }
+        "200":
+          description: "{$schema: \"https://json-schema.org/draft/2020-12/schema\", $defs: {...}}"
+          headers:
+            Cache-Control:
+              description: Names private or no-store, so no shared cache hands one caller's document to another.
+              schema: { type: string }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [$schema, $defs]
+                additionalProperties: false
+                properties:
+                  $schema: { const: "https://json-schema.org/draft/2020-12/schema" }
+                  $defs: { type: object, additionalProperties: { type: object } }
+                  $id: { type: string }
+                  title: { type: string }
+                  description: { type: string }
+                  $comment: { type: string }
+        "405": { $ref: "#/components/responses/Refusal" }
   /types:
     get:
       summary: "The types the caller may read: nobody the public ones, a token all of them; shape entry, global or taxonomy."
       responses:
         "401": { $ref: "#/components/responses/Refusal" }
         "200":
-          description: "{data: [type description]}; a description's routed says whether the type declares a route (content-model.md, \"Paths\")."
+          description: "{data: [type description]}; a description's routed says whether the type declares a route (content-model.md, \"Paths\"). No description names a type the caller may not read: a reference to several types, one of them private, has {type: string} as its type to nobody (\"Relations\", \"Declaring a relation\")."
   /types/{type}:
     get:
       parameters: [{ $ref: "#/components/parameters/Type" }]
