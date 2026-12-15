@@ -54,7 +54,8 @@ const seedDocument = `{
     ]},
     {"handle": "vault", "label": "Vault", "shape": "global", "public": false, "fields": [
       {"name": "text", "type": "text", "required": false, "localized": true},
-      {"name": "lead", "type": "relation", "required": false, "localized": true, "to": ["writer"]}
+      {"name": "lead", "type": "relation", "required": false, "localized": true, "to": ["writer"]},
+      {"name": "body", "type": "richText", "required": false, "localized": true}
     ]},
     {"handle": "writer", "label": "Writer", "plural": "writers", "public": true, "fields": [
       {"name": "mentor", "type": "relation", "required": false, "to": ["writer"]}
@@ -71,6 +72,15 @@ const seedDocument = `{
     {"handle": "poster", "label": "Poster", "plural": "posters", "public": true, "fields": [
       {"name": "picture", "type": "image", "required": false, "sizes": {"thumb": [40, 40]}},
       {"name": "sheet", "type": "file", "required": false, "accept": ["txt"]}
+    ]},
+    {"handle": "layout", "label": "Layout", "plural": "layouts", "public": false, "blocks": ["panel"], "fields": []}
+  ],
+  "blocks": [
+    {"handle": "panel", "blocks": ["panel"], "text": true, "fields": [
+      {"name": "note", "type": "text", "required": false},
+      {"name": "writer", "type": "relation", "required": false, "to": ["writer"]},
+      {"name": "picture", "type": "image", "required": false, "sizes": {"thumb": [40, 40]}},
+      {"name": "body", "type": "richText", "required": false}
     ]}
   ],
   "entries": {

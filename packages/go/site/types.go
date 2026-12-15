@@ -17,6 +17,19 @@ var Locales = content.NewLocales("en", "nl")
 // Prefixes is where each content locale is served: "" for the root.
 var Prefixes = map[string]string{"en": "", "nl": "/nl"}
 
+// Blocks are the site's blocks, which a type names by handle.
+var Blocks = content.NewBlocks(
+	content.MustDeclareBlock[Hero](content.BlockOptions{}),
+	content.MustDeclareBlock[Tile](content.BlockOptions{}),
+	content.MustDeclareBlock[Figure](content.BlockOptions{}),
+	content.MustDeclareBlock[Callout](content.BlockOptions{}),
+	content.MustDeclareBlock[Grid](content.BlockOptions{Blocks: []string{"tile"}}),
+	content.MustDeclareBlock[Column](content.BlockOptions{Blocks: []string{"tile", "figure", "callout", "column"}, Text: true}),
+)
+
+// pageBlocks are what a landing and a showcase take at their top level.
+var pageBlocks = []string{"hero", "grid", "column", "figure", "callout"}
+
 var Types = content.NewTypes(
 	content.MustDeclare[Article](content.Options{Plural: "articles", Public: true}),
 	content.MustDeclare[BlogPost](content.Options{Plural: "blog_posts", Public: true}),
@@ -46,7 +59,9 @@ var Types = content.NewTypes(
 	content.MustDeclare[Album](content.Options{Plural: "albums", Public: true}),
 	content.MustDeclare[Gallery](content.Options{Plural: "galleries", Public: true}),
 	content.MustDeclareGlobal[Emblem](content.Options{Public: true}),
-)
+	content.MustDeclare[Landing](content.Options{Plural: "landings", Public: true, Blocks: pageBlocks, Route: content.Route{Every: "/landing/{slug}"}}),
+	content.MustDeclare[Showcase](content.Options{Plural: "showcases", Public: true, Blocks: pageBlocks}),
+).WithBlocks(Blocks)
 
 type Article struct {
 	Slug        string     `json:"slug" cms:"localized"`
@@ -181,7 +196,8 @@ type Card struct {
 	Labels []content.Ref  `json:"labels" of:"label"`
 }
 
-// Essay and Notice are written by the contract suite: the seed leaves them empty.
+// Essay and Notice are written by the contract suite: the seed holds one essay,
+// whose lede is no document, and no notice.
 type Essay struct {
 	Lede content.Document `json:"lede"`
 }
@@ -227,3 +243,45 @@ type Emblem struct {
 	Logo  *content.ImageID `json:"logo" sizes:"thumb:160x90"`
 	Sheet *content.FileID  `json:"sheet"`
 }
+
+type Hero struct {
+	Headline string  `json:"headline" max:"40"`
+	Intro    *string `json:"intro" cms:"textarea"`
+	Tone     string  `json:"tone" options:"light,dark" default:"light"`
+	Wide     bool    `json:"wide" default:"false"`
+}
+
+type Tile struct {
+	Title  string         `json:"title"`
+	Span   int64          `json:"span" min:"1" max:"4" default:"1"`
+	Weight *float64       `json:"weight" min:"0" max:"10"`
+	Day    *date.Date     `json:"day"`
+	At     *time.Time     `json:"at"`
+	Person *content.Ref   `json:"person" to:"person"`
+	Refs   *[]content.Ref `json:"refs" to:"person,dossier"`
+	Sample *content.Ref   `json:"sample" to:"sample"`
+}
+
+type Figure struct {
+	Photo      content.ImageID `json:"photo" sizes:"strip:200x50"`
+	Caption    *string         `json:"caption"`
+	Attachment *content.FileID `json:"attachment" accept:"pdf"`
+}
+
+type Callout struct {
+	Body *content.Document `json:"body"`
+}
+
+type Grid struct {
+	Columns int64 `json:"columns" min:"1" max:"6" default:"3"`
+}
+
+type Column struct{}
+
+// Landing is written by the contract suite: the seed leaves it empty.
+type Landing struct {
+	Slug string `json:"slug" cms:"localized"`
+}
+
+// Showcase is seeded with blocks, some written around the API.
+type Showcase struct{}

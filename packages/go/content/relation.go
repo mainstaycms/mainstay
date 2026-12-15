@@ -211,7 +211,12 @@ func (f Field) ColumnValue(value any) any {
 func (f Field) FromColumn(column any) (any, error) {
 	switch {
 	case f.Type == RichText && column != nil:
-		return Document(column.(string)), nil
+		// What no write stores is no error to a read: anything but a document reads
+		// as null.
+		if document := Document(column.(string)); isStoredDocument(document) {
+			return document, nil
+		}
+		return nil, nil
 	case !f.HoldsRefs():
 		return column, nil
 	case column == nil && f.IsList():

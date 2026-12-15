@@ -116,6 +116,10 @@ func (t Type) ParseDraft(body []byte, locales Locales) (Draft, error) {
 			faults[name] = []string{name + " " + err.Error()}
 		}
 		draft.Values[name] = value
+		// Held as stored, so a block keeps the id the save gave it.
+		if document, isContent := value.(Document); isContent && field.HoldsBlocks() {
+			request.data[name] = document
+		}
 		// Held as what it means, so a null reads and publishes as the false it is compared as.
 		if field.Type == Boolean && value == false {
 			request.data[name] = jsontext.Value("false")
@@ -134,6 +138,9 @@ func (t Type) ParseDraft(body []byte, locales Locales) (Draft, error) {
 func (f Field) drafted(raw jsontext.Value) (any, error) {
 	if f.Required && f.Type != Boolean && f.isEmpty(raw) {
 		return nil, nil
+	}
+	if f.HoldsBlocks() && raw.Kind() == jsontext.KindBeginObject {
+		return f.blockDocument(raw, drafted)
 	}
 
 	return f.created(raw)
@@ -202,6 +209,9 @@ func (f Field) holdsSame(live, given any) bool {
 }
 
 func (f Field) comparable(value any) any {
+	if f.HoldsBlocks() {
+		return f.comparableContent(value)
+	}
 	switch held := value.(type) {
 	case time.Time:
 		return formatMoment(held)

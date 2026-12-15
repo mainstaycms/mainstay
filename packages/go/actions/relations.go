@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 
 	"go.laravel.com/db"
 
@@ -30,7 +31,7 @@ type Reader struct {
 // takes one query per target type, however many references it holds, and one for
 // its images and files.
 func Payloads(ctx context.Context, types content.Types, reader Reader, declared content.Type, locale string, depth int, entries []content.Entry) ([]content.Payload, error) {
-	level := []readOfType{{declared, entries}}
+	level := []readOfType{readingBlocks(declared, entries)}
 	embedded, err := embeddedTargets(ctx, types, reader, locale, depth, level)
 	if err != nil {
 		return nil, err
@@ -54,6 +55,15 @@ type readOfType struct {
 	entries  []content.Entry
 }
 
+// readingBlocks reads the blocks of a level's entries, ahead of what they name.
+func readingBlocks(declared content.Type, entries []content.Entry) readOfType {
+	for _, entry := range entries {
+		declared.ReadBlocks(entry)
+	}
+
+	return readOfType{declared, entries}
+}
+
 // embeddedTargets is the payload of every target the level names that the reader
 // may embed: its type theirs to read, itself not trashed and written in the
 // locale. What a field outside the reader's view names is never looked at.
@@ -74,7 +84,7 @@ func embeddedTargets(ctx context.Context, types content.Types, reader Reader, lo
 		if err != nil {
 			return nil, fmt.Errorf("reading %s targets: %w", target.Handle, err)
 		}
-		next = append(next, readOfType{seen, entries})
+		next = append(next, readingBlocks(seen, entries))
 	}
 	if len(next) == 0 {
 		return nil, nil
@@ -103,13 +113,15 @@ func namedTargets(level []readOfType) map[string][]int64 {
 	named := map[content.Ref]bool{}
 	for _, read := range level {
 		for _, field := range read.declared.AllFields() {
-			if !field.HoldsRefs() {
-				continue
-			}
 			for _, entry := range read.entries {
-				for _, ref := range content.Refs(entry.Values[field.Name]) {
-					if slices.Contains(field.Targets(), ref.Type) {
-						named[ref] = true
+				for pointing, value := range field.Pointers(entry.Values[field.Name]) {
+					if !pointing.HoldsRefs() {
+						continue
+					}
+					for _, ref := range content.Refs(value) {
+						if slices.Contains(pointing.Targets(), ref.Type) {
+							named[ref] = true
+						}
 					}
 				}
 			}
@@ -175,37 +187,92 @@ func whereHoldsTerm(ctx context.Context, query *db.Query, column string, conditi
 // heldBy is what a field holds where a write lands, nil for nothing.
 type heldBy func(content.Field) (any, error)
 
+// heldItem is an item as a field holds it: what a field takes is part of it, so
+// one an image field holds is new to a file field.
+type heldItem struct {
+	takes content.FieldType
+	// The extensions a file field takes.
+	accept string
+	id     int64
+}
+
+type namedItem struct {
+	heldItem
+	field content.Field
+}
+
+// pointedAt is the targets and items a field's value names.
+func pointedAt(field content.Field, value any) ([]content.Ref, []namedItem) {
+	var refs []content.Ref
+	var items []namedItem
+	for pointing, value := range field.Pointers(value) {
+		refs = append(refs, content.Refs(value)...)
+		if id, held := value.(int64); held && pointing.IsMedia() {
+			items = append(items, namedItem{heldItem{pointing.Type, strings.Join(pointing.Accept, ","), id}, pointing})
+		}
+	}
+
+	return refs, items
+}
+
 // checkTargets refuses, by field, a write naming a target that is not there: no
 // entry of its type, or a trashed one, and no item of the library the field
 // takes. A reference or an item held returns for its field is kept without a
-// look. It runs in the write's transaction and locks no target, so
-// a target trashed meanwhile leaves what a trash just after the write would.
+// look, for a content wherever in it. A content of blocks that the write leaves
+// out is refused where the stored one has one id on two blocks. It runs in the
+// write's transaction and locks no target, so a target trashed meanwhile leaves
+// what a trash just after the write would.
 func checkTargets(ctx context.Context, declared content.Type, written map[string]any, held heldBy) error {
+	faults := content.FieldErrors{}
 	added := map[string][]content.Ref{}
 	var all []content.Ref
+	var items []addedItem
 	for _, field := range declared.AllFields() {
-		given := content.Refs(written[field.Name])
-		if !field.HoldsRefs() || len(given) == 0 {
+		value, given := written[field.Name]
+		if !given {
+			if !field.HoldsBlocks() {
+				continue
+			}
+			kept, err := held(field)
+			if err != nil {
+				return fmt.Errorf("reading what %s holds: %w", field.Name, err)
+			}
+			if field.RepeatsAnID(kept) {
+				faults[field.Name] = []string{field.Name + " holds two blocks with one id"}
+			}
+			continue
+		}
+
+		refs, named := pointedAt(field, value)
+		if len(refs) == 0 && len(named) == 0 {
 			continue
 		}
 		kept, err := held(field)
 		if err != nil {
 			return fmt.Errorf("reading what %s holds: %w", field.Name, err)
 		}
-		isKept := map[content.Ref]bool{}
-		for _, ref := range content.Refs(kept) {
+		keptRefs, keptItems := pointedAt(field, kept)
+		isKept, holdsItem := map[content.Ref]bool{}, map[heldItem]bool{}
+		for _, ref := range keptRefs {
 			isKept[ref] = true
 		}
-		for _, ref := range given {
+		for _, item := range keptItems {
+			holdsItem[item.heldItem] = true
+		}
+		for _, ref := range refs {
 			if !isKept[ref] {
 				added[field.Name] = append(added[field.Name], ref)
 				all = append(all, ref)
 			}
 		}
+		for _, item := range named {
+			if !holdsItem[item.heldItem] {
+				items = append(items, addedItem{field.Name, item.field, item.id})
+			}
+		}
 	}
 
-	faults, err := mediaFaults(ctx, declared, written, held)
-	if err != nil {
+	if err := checkItems(ctx, items, faults); err != nil {
 		return err
 	}
 	there, err := targetsThere(ctx, idsByType(slices.Values(all)))

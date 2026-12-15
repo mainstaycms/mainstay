@@ -17,6 +17,9 @@ type Options struct {
 	Plural string
 	// Public lets a caller without a token read the type.
 	Public bool
+	// Blocks are those an entry type's content takes at its top level, by the
+	// handles of the site's blocks.
+	Blocks []string
 	// Route gives each entry a path per locale.
 	Route Route
 }
@@ -64,6 +67,7 @@ func mustDeclare[T any](options Options, shape Shape) Type {
 		Public: options.Public,
 		Fields: []Field{},
 		Route:  options.Route,
+		Blocks: options.Blocks,
 	}
 
 	for field := range structure.Fields() {

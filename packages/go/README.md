@@ -1,9 +1,9 @@
 # Mainstay, Go
 
-Slices 1 to 13 of Mainstay as a native app on [Laravel for Go](https://laravel.com/go/docs): the content
+Slices 1 to 14 of Mainstay as a native app on [Laravel for Go](https://laravel.com/go/docs): the content
 API of `contract/api.openapi.yaml` (entries with scalar fields, locales, API tokens, `where`
 filtering, creating, updating, translating and trashing entries, reading and writing globals, relations between entries and
-`depth`, taxonomies and terms fields, rich text, drafts and publishing, paths, images and files), mounted at
+`depth`, taxonomies and terms fields, rich text, drafts and publishing, paths, images and files, blocks), mounted at
 `/api/mainstay`, with the media routes at `/media`. It passes the black-box suite in `contract/suite`.
 
 ## Run it
@@ -197,8 +197,34 @@ What is checked is what is stored: the bytes of the document as the body held th
 since the databases' JSON types reorder members, rewrite numbers or refuse a NUL or a depth. The framework's
 encoder compacts an answer and may write a string's escapes its own way; members keep their order and numbers
 their digits. A body with a name twice anywhere is refused whole. A document nesting more than 4500 nodes is a
-422, as the encoder could not write it back; below that only the body's 1 MiB limits one, and a listing of such
+422, as the encoder could not store a draft of it; below that only the body's 1 MiB limits one, and a listing of such
 documents is as large as they are together. Rich text is no `where` or `sort` key.
+
+## Blocks
+
+A site block is a Go struct, declared like a type and named by handle where it may stand. `contract/content-model.md`
+("Blocks") has the rules.
+
+```go
+var Blocks = content.NewBlocks(
+	content.MustDeclareBlock[Hero](content.BlockOptions{}),
+	content.MustDeclareBlock[Column](content.BlockOptions{Blocks: []string{"hero", "column"}, Text: true}),
+)
+
+var Types = content.NewTypes(
+	content.MustDeclare[Landing](content.Options{Plural: "landings", Blocks: []string{"hero", "column"}}),
+).WithBlocks(Blocks)
+```
+
+A block's fields are a type's, without `localized`, `internal`, terms or the name `id`. Only an entry type's
+`content` holds blocks. A write refuses anything not declared, and two blocks with one id; a block without an id
+is given one. The text around and inside blocks is stored byte for byte, and each block's data with every
+declared field. A read leaves out what no write stores, so declarations can change under stored content: a removed
+block or field is not there, and an added field reads its default or empty. `mainstay:seed` stores a seed's
+blocks as given. A content with blocks holds at most 2048
+arrays and objects one inside another, as it is stored, which is about a thousand blocks inside each other.
+Images of block fields are copied like any other. A read takes no query per block, but nothing limits how often
+blocks name one target, so an answer embeds it that often.
 
 ## Drafts
 

@@ -135,12 +135,11 @@ func libraryOf(ctx context.Context, reader Reader, level []readOfType) (content.
 	named := map[int64]bool{}
 	for _, read := range level {
 		for _, field := range read.declared.AllFields() {
-			if !field.IsMedia() {
-				continue
-			}
 			for _, entry := range read.entries {
-				if id, held := entry.Values[field.Name].(int64); held {
-					named[id] = true
+				for pointing, value := range field.Pointers(entry.Values[field.Name]) {
+					if id, held := value.(int64); held && pointing.IsMedia() {
+						named[id] = true
+					}
 				}
 			}
 		}
@@ -150,37 +149,31 @@ func libraryOf(ctx context.Context, reader Reader, level []readOfType) (content.
 	return content.Library{Items: items, Address: reader.Address}, err
 }
 
-// mediaFaults is, by field, each item a write newly names that is not in the
-// library, is trashed, or is of a kind the field does not take.
-func mediaFaults(ctx context.Context, declared content.Type, written map[string]any, held heldBy) (content.FieldErrors, error) {
-	added := map[string]int64{}
-	fields := map[string]content.Field{}
-	for _, field := range declared.AllFields() {
-		id, given := written[field.Name].(int64)
-		if !field.IsMedia() || !given {
-			continue
-		}
-		kept, err := held(field)
-		if err != nil {
-			return nil, fmt.Errorf("reading what %s holds: %w", field.Name, err)
-		}
-		if kept != id {
-			added[field.Name], fields[field.Name] = id, field
-		}
-	}
+// addedItem is an item a write newly names, in the field written.
+type addedItem struct {
+	name  string
+	field content.Field
+	id    int64
+}
 
-	faults := content.FieldErrors{}
-	items, err := mediaByID(ctx, slices.Collect(maps.Values(added)), false)
+// checkItems faults each item added that is not in the library, is trashed, or
+// is of a kind its field does not take.
+func checkItems(ctx context.Context, added []addedItem, faults content.FieldErrors) error {
+	ids := make([]int64, len(added))
+	for index, one := range added {
+		ids[index] = one.id
+	}
+	items, err := mediaByID(ctx, ids, false)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	for name, id := range added {
-		if item, there := items[id]; !there || !fields[name].Takes(item) {
-			faults[name] = []string{fmt.Sprintf("%s names media %d, which is not there or not of a kind it takes", name, id)}
+	for _, one := range added {
+		if item, there := items[one.id]; !there || !one.field.Takes(item) {
+			faults[one.name] = []string{fmt.Sprintf("%s names media %d, which is not there or not of a kind it takes", one.name, one.id)}
 		}
 	}
 
-	return faults, nil
+	return nil
 }
 
 // MediaFile is one file of an item, and what it is served as.

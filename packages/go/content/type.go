@@ -68,6 +68,9 @@ type Field struct {
 	// height to cut to. Accept is the extensions a file takes, nil for all.
 	Sizes  map[string][]int `json:"sizes,omitempty"`
 	Accept []string         `json:"accept,omitempty"`
+	// listed is the blocks a content takes at its top level, out of registry.
+	listed   []string
+	registry Blocks
 	// inPath marks a field the type's route builds a path from, which takes a
 	// path segment only.
 	inPath bool
@@ -94,6 +97,10 @@ type Type struct {
 	// Public lets a caller without a token read the type.
 	Public bool    `json:"public"`
 	Fields []Field `json:"fields"`
+	// Blocks are those its content takes at its top level, by handle.
+	Blocks []string `json:"blocks,omitempty"`
+	// registry is every block of the site, which WithBlocks gives.
+	registry Blocks
 	// Route gives each entry a path per locale.
 	Route Route `json:"route,omitzero"`
 }
@@ -200,7 +207,7 @@ func (t Type) AllFields() []Field {
 
 	implicit := []Field{
 		{Name: TitleField, Type: Text, Required: true, Localized: true},
-		{Name: ContentField, Type: RichText, Localized: true},
+		{Name: ContentField, Type: RichText, Localized: true, listed: t.Blocks, registry: t.registry},
 	}
 
 	fields := append(implicit, t.Fields...)
@@ -299,6 +306,14 @@ func validateField(handle string, field Field) error {
 		return fmt.Errorf("%s is a reserved name", where)
 	case len(field.Column()) > maxColumnLength:
 		return fmt.Errorf("%s is longer than a column name may be", where)
+	}
+
+	return validateShape(where, field)
+}
+
+// validateShape holds a field, of a type or of a block, to what its type takes.
+func validateShape(where string, field Field) error {
+	switch {
 	case slices.ContainsFunc(field.Options, func(option string) bool { return utf8.RuneCountInString(option) > MaxTextLength }):
 		return fmt.Errorf("%s has an option longer than %d characters", where, MaxTextLength)
 	case !slices.Contains(fieldTypes, field.Type):

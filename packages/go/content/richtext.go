@@ -6,6 +6,7 @@ import (
 	"encoding/json/jsontext"
 	"errors"
 	"fmt"
+	"io"
 	"regexp"
 	"slices"
 	"strconv"
@@ -17,8 +18,9 @@ import (
 type Document = jsontext.Value
 
 // maxNodeDepth is how many nodes a document nests, the root counted. Each is two
-// levels of JSON, and an answer wraps a document in a few more, so past this one
-// that was stored could not be encoded: the encoder stops at 10000.
+// levels of JSON, and a draft wraps a document in a few more, so past this one
+// that was taken could not be stored: the encoder stops at 10000. An answer
+// splices documents in (handlers.JSON), so what embeds one adds nothing to it.
 const maxNodeDepth = 4500
 
 type nodeRule struct {
@@ -55,18 +57,76 @@ func (f Field) document(raw jsontext.Value) (any, error) {
 	if raw.Kind() != jsontext.KindBeginObject || !raw.IsValid() {
 		return nil, errors.New("takes a document")
 	}
-	// encoding/json keeps a number as written, which a level of 2.0 is judged by.
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.UseNumber()
-	var root any
-	if err := decoder.Decode(&root); err != nil {
-		return nil, errors.New("takes a document")
+	if f.HoldsBlocks() {
+		return f.blockDocument(raw, written)
+	}
+	root, err := decodedNode(raw)
+	if err != nil {
+		return nil, err
 	}
 	if err := checkNode(root, []string{"doc"}, false, 1); err != nil {
 		return nil, err
 	}
 
 	return raw.Clone(), nil
+}
+
+// isStoredDocument says a stored value is a document, which a read answers as
+// stored: JSON whose root is an object with a "type" of "doc" and a "content"
+// that is a list, a member named twice read as the last, as PHP and Rust read
+// it. Anything else no write stores, and reads as null. Text nesting past what
+// the encoder answers is none either.
+func isStoredDocument(raw jsontext.Value) bool {
+	decoder := jsontext.NewDecoder(bytes.NewReader(raw), jsontext.AllowDuplicateNames(true), jsontext.AllowInvalidUTF8(true))
+	if token, err := decoder.ReadToken(); err != nil || token.Kind() != jsontext.KindBeginObject {
+		return false
+	}
+	isDoc, holdsList := false, false
+	for decoder.PeekKind() != jsontext.KindEndObject {
+		token, err := decoder.ReadToken()
+		if err != nil {
+			return false
+		}
+		// Read before the value, which voids the token.
+		name := token.String()
+		value, err := decoder.ReadValue()
+		if err != nil {
+			return false
+		}
+		switch name {
+		case "type":
+			text, err := unquote(value)
+			isDoc = err == nil && text == "doc"
+		case "content":
+			holdsList = value.Kind() == jsontext.KindBeginArray
+		}
+	}
+	if _, err := decoder.ReadToken(); err != nil {
+		return false
+	}
+	_, err := decoder.ReadToken()
+
+	return errors.Is(err, io.EOF) && isDoc && holdsList
+}
+
+// blockDocument takes the content of a type that names blocks, and gives what is
+// stored for it: the text as written, and each block's data as its fields hold it.
+func (f Field) blockDocument(raw jsontext.Value, how reading) (any, error) {
+	page, err := f.page(raw, how)
+	if err != nil {
+		return nil, err
+	}
+
+	document, err := page.written()
+	if err != nil {
+		return nil, err
+	}
+	// A block is stored with every field, which can be deeper than it was sent.
+	if _, err := parseTree(document, maxBlockDepth); err != nil {
+		return nil, err
+	}
+
+	return document, nil
 }
 
 // checkNode checks one node and what it holds, where allowed is the types that

@@ -132,12 +132,17 @@ func (f Field) Copies() map[string]Size {
 // ImageSizes is every size any image field of any type declares, once each.
 func (types Types) ImageSizes() []Size {
 	sizes := map[Size]bool{}
+	var fields []Field
 	for _, declared := range types {
-		for _, field := range declared.Fields {
-			if field.Type == Image {
-				for _, size := range field.Copies() {
-					sizes[size] = true
-				}
+		fields = append(fields, declared.Fields...)
+	}
+	for _, block := range types.SiteBlocks() {
+		fields = append(fields, block.Fields...)
+	}
+	for _, field := range fields {
+		if field.Type == Image {
+			for _, size := range field.Copies() {
+				sizes[size] = true
 			}
 		}
 	}

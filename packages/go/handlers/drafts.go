@@ -72,5 +72,5 @@ func Draft(r *web.Request, declared content.Type, draft actions.Draft, subject a
 	}
 	answer.Fields, answer.Locales = seen.HeldNames(draft.Held, subject.WrittenIn)
 
-	return web.JSON(answer)
+	return JSON(answer)
 }

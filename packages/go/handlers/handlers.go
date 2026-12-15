@@ -3,12 +3,17 @@ package handlers
 
 import (
 	"cmp"
+	"crypto/rand"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"io"
 	"mime"
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"go.laravel.com/web"
@@ -232,7 +237,37 @@ func Payload(r *web.Request, declared content.Type, locale string, depth int, en
 		return web.Fail(err)
 	}
 
-	return web.JSON(payloads[0])
+	return JSON(payloads[0])
+}
+
+// JSON is web.JSON with each document spliced in as it is. A document nests
+// almost as deep as the encoder goes, so encoded inside an answer, which wraps
+// it in the entries that embed it, it would be refused and answered as a 500.
+func JSON(value any) *web.Response {
+	// Random, so nothing stored can read as one of them.
+	nonce := rand.Text()
+	var documents []string
+	placeholders := json.MarshalToFunc(func(encoder *jsontext.Encoder, document jsontext.Value) error {
+		if len(document) == 0 {
+			return encoder.WriteToken(jsontext.Null)
+		}
+		compact := document.Clone()
+		if err := compact.Compact(); err != nil {
+			return err
+		}
+		placeholder := nonce + strconv.Itoa(len(documents)/2)
+		documents = append(documents, `"`+placeholder+`"`, string(compact))
+
+		return encoder.WriteToken(jsontext.String(placeholder))
+	})
+	body, err := json.Marshal(value, json.WithMarshalers(placeholders))
+	if err != nil {
+		return web.Fail(fmt.Errorf("encoding an answer: %w", err))
+	}
+	response := web.JSON(nil)
+	response.Body = []byte(strings.NewReplacer(documents...).Replace(string(body)))
+
+	return response
 }
 
 // WriteRefusal answers what a write was refused with: its values at fault by

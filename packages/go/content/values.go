@@ -59,6 +59,16 @@ func (f Field) decode(raw json.RawMessage) (any, error) {
 	if f.HoldsRefs() || f.IsMedia() {
 		return f.created(jsontext.Value(raw))
 	}
+	// A seed's blocks are stored as given, those no write takes included, as a
+	// fixture has to hold what a read is to leave out.
+	if f.HoldsBlocks() && jsontext.Value(raw).Kind() == jsontext.KindBeginObject && jsontext.Value(raw).IsValid() {
+		return jsontext.Value(raw).Clone(), nil
+	}
+	// So is a rich text value that is no document at all, which a read answers
+	// as null; a document is held to the schema.
+	if f.Type == RichText && !f.HoldsBlocks() && len(raw) > 0 && !bytes.Equal(raw, jsonNull) && !isStoredDocument(jsontext.Value(raw)) {
+		return jsontext.Value(raw).Clone(), nil
+	}
 	if len(raw) == 0 || bytes.Equal(raw, jsonNull) {
 		if f.Required {
 			return nil, errors.New("is required")

@@ -51,7 +51,7 @@ func Index(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	return web.JSON(map[string]any{"data": payloads, "meta": listing.Meta(total)})
+	return handlers.JSON(map[string]any{"data": payloads, "meta": listing.Meta(total)})
 }
 
 func Show(r *web.Request) *web.Response {

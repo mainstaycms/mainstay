@@ -192,3 +192,24 @@ func TestTheSiteDeclaresTheContractTypes(t *testing.T) {
 		t.Error("want a seed of other types refused")
 	}
 }
+
+func TestASeededRichTextValueThatIsNoDocumentIsTakenAndADocumentIsHeldToTheSchema(t *testing.T) {
+	data, err := os.ReadFile("../../../../contract/fixtures/seed.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for lede, isRefused := range map[string]bool{
+		`42`:             false,
+		`"x"`:            false,
+		`{}`:             false,
+		`{"type":"doc"}`: false,
+		`null`:           true,
+		`{"type":"doc","content":[{"type":"image"}]}`: true,
+	} {
+		seed := strings.Replace(string(data), `"lede": 42`, `"lede": `+lede, 1)
+		if _, err := content.ParseSeed([]byte(seed), site.Locales, site.Types); (err != nil) != isRefused {
+			t.Errorf("lede %s: got %v, want refused %t", lede, err, isRefused)
+		}
+	}
+}

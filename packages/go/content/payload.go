@@ -35,20 +35,29 @@ func (t Type) PayloadOf(locale string, entry Entry, embedded map[Ref]Payload, li
 	}
 
 	for _, field := range t.AllFields() {
-		value := entry.Values[field.Name]
-		if moment, isMoment := value.(time.Time); isMoment {
-			value = formatMoment(moment)
-		}
-		if field.HoldsRefs() {
-			value = field.served(value, embedded)
-		}
-		if field.IsMedia() {
-			value = field.mediaServed(value, locale, library)
-		}
-		payload[field.Name] = value
+		payload[field.Name] = field.servedValue(entry.Values[field.Name], locale, embedded, library)
 	}
 
 	return payload
+}
+
+// servedValue is a field's value as a payload holds it, on an entry and in a
+// block alike.
+func (f Field) servedValue(value any, locale string, embedded map[Ref]Payload, library Library) any {
+	if moment, isMoment := value.(time.Time); isMoment {
+		return formatMoment(moment)
+	}
+	if f.HoldsRefs() {
+		return f.served(value, embedded)
+	}
+	if f.IsMedia() {
+		return f.mediaServed(value, locale, library)
+	}
+	if page, isPage := f.readPage(value).(*Page); isPage {
+		return page.served(locale, embedded, library)
+	}
+
+	return value
 }
 
 func formatMoment(moment time.Time) string {

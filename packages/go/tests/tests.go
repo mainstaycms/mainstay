@@ -19,6 +19,10 @@ import (
 // Locales and Types are the tests' own, so they hold whatever the site declares.
 var Locales = content.NewLocales("en", "nl")
 
+var Blocks = content.NewBlocks(
+	content.MustDeclareBlock[Panel](content.BlockOptions{Blocks: []string{"panel"}, Text: true}),
+)
+
 var Types = content.NewTypes(
 	content.MustDeclare[Article](content.Options{Plural: "articles", Public: true}),
 	content.MustDeclare[BlogPost](content.Options{Plural: "blog_posts", Public: true}),
@@ -32,7 +36,8 @@ var Types = content.NewTypes(
 	content.MustDeclareTaxonomy[Mood](content.Options{Plural: "moods", Public: true}),
 	content.MustDeclare[Song](content.Options{Plural: "songs", Public: true}),
 	content.MustDeclare[Poster](content.Options{Plural: "posters", Public: true}),
-)
+	content.MustDeclare[Layout](content.Options{Plural: "layouts", Blocks: []string{"panel"}}),
+).WithBlocks(Blocks)
 
 type Article struct {
 	Views  int64      `json:"views"`
@@ -77,8 +82,9 @@ type Footer struct {
 
 // Vault is private and has no shared field.
 type Vault struct {
-	Text *string      `json:"text" cms:"localized"`
-	Lead *content.Ref `json:"lead" to:"writer" cms:"localized"`
+	Text *string           `json:"text" cms:"localized"`
+	Lead *content.Ref      `json:"lead" to:"writer" cms:"localized"`
+	Body *content.Document `json:"body" cms:"localized"`
 }
 
 // Writer and Tale relate to each other, and to a field not everyone sees.
@@ -96,6 +102,16 @@ type Tale struct {
 type Poster struct {
 	Picture *content.ImageID `json:"picture" sizes:"thumb:40x40"`
 	Sheet   *content.FileID  `json:"sheet" accept:"txt"`
+}
+
+// Layout holds panels, which hold panels and text.
+type Layout struct{}
+
+type Panel struct {
+	Note    *string           `json:"note"`
+	Writer  *content.Ref      `json:"writer" to:"writer"`
+	Picture *content.ImageID  `json:"picture" sizes:"thumb:40x40"`
+	Body    *content.Document `json:"body"`
 }
 
 // Mood is a taxonomy, and Song holds its terms.

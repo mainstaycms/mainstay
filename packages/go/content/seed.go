@@ -15,6 +15,7 @@ import (
 type seedFile struct {
 	Locales Locales                `json:"locales"`
 	Types   []Type                 `json:"types"`
+	Blocks  []Block                `json:"blocks"`
 	Media   []seedMedia            `json:"media"`
 	Entries map[string][]seedEntry `json:"entries"`
 	Roles   []SeedRole             `json:"roles"`
@@ -61,7 +62,10 @@ func ParseSeed(data []byte, locales Locales, declared Types) (Seed, error) {
 	if !slices.Equal(seed.Locales, locales) {
 		return Seed{}, fmt.Errorf("seed locales %q, want %q", seed.Locales, locales)
 	}
-	if !reflect.DeepEqual(seed.Types, []Type(declared)) {
+	if blocks := declared.SiteBlocks(); !reflect.DeepEqual(Blocks(seed.Blocks), blocks) {
+		return Seed{}, fmt.Errorf("the seed's blocks are not the declared ones:\nseed     %+v\ndeclared %+v", seed.Blocks, blocks)
+	}
+	if !reflect.DeepEqual(Types(seed.Types).linked(declared.SiteBlocks()), declared) {
 		return Seed{}, fmt.Errorf("the seed's types are not the declared ones:\nseed     %+v\ndeclared %+v", seed.Types, declared)
 	}
 
