@@ -277,7 +277,7 @@ class SchemaTest extends DatabaseTestCase
         $this->artisan('mainstay:sync --force')->assertFailed();
 
         $this->assertSame(1, Artisan::call('mainstay:schema:check'));
-        $this->assertMatchesRegularExpression('/article\.summary: declared json, and row \d+ holds what its field cannot read: summary holds something that is not a document/', Artisan::output());
+        $this->assertMatchesRegularExpression('/article\.summary: declared json, and row \d+ holds what its field refuses: The summary field must be an array/', Artisan::output());
 
         /* A list of blocks, left by a field that was blocks before it was a
            document: json to json, on every driver. */

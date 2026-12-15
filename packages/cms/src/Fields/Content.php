@@ -5,7 +5,6 @@ namespace Mainstay\Fields;
 use Attribute;
 use Closure;
 use Illuminate\Support\Str;
-use InvalidArgumentException;
 use Mainstay\Content\Block;
 use Mainstay\Content\Document;
 use Mainstay\Mainstay;
@@ -69,16 +68,26 @@ class Content extends RichText
     {
         $rules = parent::rulesAt($attribute, $value, $draft);
 
-        return $this->blocks === null ? $rules : [...$rules, ...$this->nodesRules($attribute, $this->nodes($value), $this->blocks, $draft)];
+        if ($this->blocks === null) {
+            return $rules;
+        }
+
+        $ids = [];
+
+        return [...$rules, ...$this->nodesRules($attribute, $this->nodes($value), $this->blocks, $draft, $ids)];
     }
 
     /*
      | Each block of `$nodes`, the content of the node at `$at`, by its list's
      | rules, and the blocks inside it by its own -- or refused, for a block
-     | that holds none, and text inside one that holds none. Last, as Laravel
-     | wants it: a key written after a wildcard replaces what it merged in.
+     | that holds none, and text inside one that holds none. An id is the
+     | block's across writes wherever it moves, so it is one block's in the
+     | whole document: `$ids` holds those of the blocks met before, at any
+     | depth, and a block repeating one is refused.
+     |
+     | @param  array<string, true>  $ids
      */
-    private function nodesRules(string $at, array $nodes, Blocks $list, bool $draft): array
+    private function nodesRules(string $at, array $nodes, Blocks $list, bool $draft, array &$ids): array
     {
         $rules = [];
 
@@ -89,6 +98,11 @@ class Content extends RichText
 
             $place = "{$at}.content.{$index}";
             $rules = [...$rules, ...$list->itemRules("{$place}.attrs", $node['attrs'] ?? null, $draft)];
+
+            if ($this->repeatsAnId($node['attrs'] ?? null, $ids)) {
+                $rules["{$place}.attrs.id"][] = fn (string $attribute, mixed $value, Closure $fail) => $fail('A block before this one in the content has the same id.');
+            }
+
             $class = $list->block($node['attrs'] ?? null);
             $inner = $class === null ? null : app(Mainstay::class)->innerBlocks($class);
 
@@ -103,11 +117,30 @@ class Content extends RichText
             }
 
             if ($inner !== null) {
-                $rules = [...$rules, ...$this->nodesRules($place, $this->nodes($node), $inner, $draft)];
+                $rules = [...$rules, ...$this->nodesRules($place, $this->nodes($node), $inner, $draft, $ids)];
             }
         }
 
-        return [...$rules, "{$at}.content.*.attrs.id" => ['distinct:strict']];
+        return $rules;
+    }
+
+    /* Whether the block's id is one of `$ids`, which takes it in when it is
+       not. A blank one is none, and the block is given its own. */
+    private function repeatsAnId(mixed $attrs, array &$ids): bool
+    {
+        $id = is_array($attrs) ? $attrs['id'] ?? null : null;
+
+        if (! is_string($id) || blank($id)) {
+            return false;
+        }
+
+        if (isset($ids[$id])) {
+            return true;
+        }
+
+        $ids[$id] = true;
+
+        return false;
     }
 
     /*
@@ -194,16 +227,12 @@ class Content extends RichText
      */
     public function cast(mixed $value, array $loaded = []): mixed
     {
-        if ($this->blank($value)) {
+        if (! self::isDocument($value)) {
             return parent::cast($value);
         }
 
-        if (! is_array($value) || ($value['type'] ?? null) !== 'doc') {
-            throw new InvalidArgumentException("{$this->name} holds something that is not a document.");
-        }
-
         $blocks = [];
-        $content = $this->readNodes(is_array($value['content'] ?? null) ? $value['content'] : [], $this->blocks, $this->name, $loaded, $blocks, text: true);
+        $content = $this->readNodes($value['content'], $this->blocks, $this->name, $loaded, $blocks, text: true);
 
         return new Document([...$value, 'content' => $content], $blocks);
     }

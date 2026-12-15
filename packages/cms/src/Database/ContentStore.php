@@ -39,7 +39,9 @@ use Mainstay\Events\Restored;
 use Mainstay\Events\Saved;
 use Mainstay\Fields\Date;
 use Mainstay\Fields\Field;
+use Mainstay\Fields\NotADocument;
 use Mainstay\Fields\Relation;
+use Mainstay\Fields\RichText;
 use Mainstay\Fields\Terms;
 use Mainstay\Mainstay;
 use Mainstay\Media\Documents;
@@ -2149,12 +2151,17 @@ class ContentStore
     }
 
     /* A column that does not parse was written around the layer, and is
-       named as a row a field cannot read is. */
+       named as a row a field cannot read is -- except rich text, which reads
+       it as no document, as it does anything else that is none. */
     private function decode(string $type, Field $field, mixed $value): mixed
     {
         try {
             return $field->decode($value);
         } catch (JsonException $exception) {
+            if ($field instanceof RichText) {
+                return $value;
+            }
+
             throw new InvalidArgumentException("{$type}::\${$field->name} holds something that is not JSON: {$exception->getMessage()}.", previous: $exception);
         }
     }
@@ -2568,6 +2575,8 @@ class ContentStore
             }
         }
 
+        $withoutDocument = [];
+
         foreach ($this->mainstay->fields($type) as $name => $field) {
             $column = Str::snake($name);
 
@@ -2583,15 +2592,22 @@ class ContentStore
                select, put there from outside the layer -- is left out of it,
                rather than refusing the caller in that field's name. A read
                still fails on it, naming the declaration. So is a draft's
-               field left empty that its property cannot hold, `$lenient`. */
+               field left empty that its property cannot hold, `$lenient`,
+               and a rich text field holding no document where its property
+               cannot be null, on every read, which the entry keeps the name
+               of. */
             try {
                 $properties[$name]->setValue($entry, $field->cast($this->decode($type, $field, $row->{$column}), $loaded));
+            } catch (NotADocument) {
+                $withoutDocument[] = $name;
             } catch (InvalidArgumentException $exception) {
                 if ($locale !== null && ! $lenient) {
                     throw $exception;
                 }
             }
         }
+
+        (new ReflectionProperty(ContentType::class, 'withoutDocument'))->setValue($entry, $withoutDocument);
 
         return $entry;
     }

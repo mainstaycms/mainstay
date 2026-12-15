@@ -30,6 +30,17 @@ abstract class ContentType
     public ?CarbonImmutable $updatedAt;
 
     /*
+     | The rich text fields the read found holding no document where their
+     | property cannot hold the null that reads as: left unset, as a field the
+     | reader may not see is, so a template fails where it reads one, but
+     | null to the API, which must tell the two apart. Private, as Entry's
+     | template is, so no declaration loses the name to it.
+     |
+     | @var list<string>
+     */
+    private array $withoutDocument = [];
+
+    /*
      | The name this type is known by everywhere it is not a class: its table,
      | its capability strings, its segment of an admin URL. Derived once here
      | rather than in each of them, because four derivations of the same name

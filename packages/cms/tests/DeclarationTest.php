@@ -207,8 +207,7 @@ class DeclarationTest extends TestCase
         $rules = $guide->rulesAt('content', $tree);
 
         $this->assertSame(['required', 'string', 'max:255'], $rules['content.content.1.content.0.attrs.data.title']);
-        $this->assertSame(['distinct:strict'], $rules['content.content.1.content.*.attrs.id'] ?? null, 'Ids are told apart among the blocks beside each other.');
-        $this->assertSame(['distinct:strict'], array_slice($rules, -1, preserve_keys: true)['content.content.*.attrs.id'] ?? null);
+        $this->assertSame(['nullable', 'string', 'max:255'], $rules['content.content.1.content.0.attrs.id'], 'An id no block before it holds is checked as any id.');
         $this->assertArrayNotHasKey('content.content.1.attrs.type', $content->rulesAt('content', $tree));
     }
 

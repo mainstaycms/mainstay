@@ -18,6 +18,7 @@ use ReflectionProperty;
  | properties first -- the id, the type's handle, the locale, the path and
  | the stamps in RFC 3339 -- then each field the read handed over, as its
  | payload(): one the reader may not see was never set, so it is not there.
+ | A rich text field holding no document is null, its property unset or not.
  |
  | A restricted image or file goes to a caller without a token as its id
  | alone, wherever it is held -- an embedded entry and a block are read
@@ -65,10 +66,14 @@ final class Payload
     {
         $fields = [];
 
+        $withoutDocument = $item instanceof ContentType ? (new ReflectionProperty(ContentType::class, 'withoutDocument'))->getValue($item) : [];
+
         foreach ($this->mainstay->fields($item::class) as $name => $field) {
             if (self::set($item, $name)) {
                 $value = $item->{$name};
                 $fields[$name] = self::withheld($value) ? $value->id : $field->payload($value, $this->nested(...));
+            } elseif (in_array($name, $withoutDocument, true)) {
+                $fields[$name] = null;
             }
         }
 

@@ -18,6 +18,7 @@ use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
+use Mainstay\Content\Block;
 use Mainstay\Content\Document;
 use Mainstay\Content\Entry;
 use Mainstay\Facades\Mainstay;
@@ -27,6 +28,7 @@ use Mainstay\Tests\Fixtures\Blocks\Callout;
 use Mainstay\Tests\Fixtures\Blocks\Gallery;
 use Mainstay\Tests\Fixtures\Blocks\Panel;
 use Mainstay\Tests\Fixtures\Blocks\Slide;
+use Mainstay\Tests\Fixtures\Bodied\Article as BodiedArticle;
 use Mainstay\Tests\Fixtures\Gauge;
 use Mainstay\Tests\Fixtures\Guide;
 use Mainstay\Tests\Fixtures\Hooked;
@@ -1287,7 +1289,7 @@ class ContentTest extends DatabaseTestCase
     }
 
     #[Test]
-    public function a_json_column_that_does_not_parse_is_named(): void
+    public function a_rich_text_column_that_does_not_parse_reads_as_none(): void
     {
         $id = Mainstay::create(Guide::class, ['title' => 'Fields', 'slug' => 'fields'], locale: 'en', overrideAccess: true)->id;
         $corrupt = fn () => DB::table('guide')->where('id', $id)->update(['aside' => '{"type": "doc", "content": [']);
@@ -1302,9 +1304,9 @@ class ContentTest extends DatabaseTestCase
 
         $corrupt();
 
-        /* A read fails naming the declaration; a save is refused naming the
-           field, as one of a date column holding something else is. */
-        $this->assertThrows(fn () => Mainstay::findById(Guide::class, $id, locale: 'en'), InvalidArgumentException::class, 'Guide::$aside holds something that is not JSON');
+        /* A read finds no document; a save is refused naming the field, as one
+           of a date column holding something else is. */
+        $this->assertNull(Mainstay::findById(Guide::class, $id, locale: 'en')->aside);
         $this->assertSame(
             ['aside' => ['The aside field must be an array.']],
             $this->refusal(fn () => Mainstay::update(Guide::class, $id, ['title' => 'Every field'], locale: 'en', overrideAccess: true)),
@@ -1312,12 +1314,12 @@ class ContentTest extends DatabaseTestCase
     }
 
     #[Test]
-    public function json_that_is_not_the_tree_its_field_holds_is_named_rather_than_read_as_nothing(): void
+    public function json_that_is_not_the_tree_its_field_holds_reads_as_none(): void
     {
         $id = Mainstay::create(Guide::class, ['title' => 'Fields', 'slug' => 'fields'], locale: 'en', overrideAccess: true)->id;
         DB::table('guide')->where('id', $id)->update(['aside' => '42']);
 
-        $this->assertThrows(fn () => Mainstay::findById(Guide::class, $id, locale: 'en'), InvalidArgumentException::class, 'aside holds something that is not a document.');
+        $this->assertNull(Mainstay::findById(Guide::class, $id, locale: 'en')->aside);
         $this->assertSame(['aside'], array_keys($this->refusal(fn () => Mainstay::update(Guide::class, $id, ['title' => 'Every field'], locale: 'en', overrideAccess: true))));
 
         /* A list of blocks where a content is kept, as the field holding an
@@ -1325,8 +1327,33 @@ class ContentTest extends DatabaseTestCase
         DB::table('guide')->where('id', $id)->update(['aside' => null]);
         DB::table('guide_locales')->where('parent_id', $id)->update(['content' => '[{"id": "a", "type": "callout", "data": {"heading": "Keyed"}}]']);
 
-        $this->assertThrows(fn () => Mainstay::findById(Guide::class, $id, locale: 'en'), InvalidArgumentException::class, 'content holds something that is not a document.');
+        $this->assertNull(Mainstay::findById(Guide::class, $id, locale: 'en')->content);
         $this->assertSame(['content'], array_keys($this->refusal(fn () => Mainstay::update(Guide::class, $id, ['title' => 'Every field'], locale: 'en', overrideAccess: true))));
+
+        /* A document is read as stored, one outside the schema included. */
+        $outside = ['type' => 'doc', 'content' => [['type' => 'image']]];
+        DB::table('guide')->where('id', $id)->update(['aside' => json_encode($outside)]);
+
+        $this->assertSame($outside, Mainstay::findById(Guide::class, $id, locale: 'en')->aside->toArray());
+    }
+
+    #[Test]
+    public function a_required_rich_text_field_holding_no_document_is_left_out_of_a_read(): void
+    {
+        $this->declare(BodiedArticle::class);
+        $this->artisan('mainstay:sync')->assertSuccessful();
+        $body = ['type' => 'doc', 'content' => [['type' => 'paragraph']]];
+        $id = Mainstay::create(BodiedArticle::class, ['title' => 'Bodied', 'readingMinutes' => 1, 'status' => 'live', 'body' => $body], overrideAccess: true)->id;
+
+        /* Its property cannot hold the null the field reads as, so the read
+           leaves it unset, as it does a field the caller may not see. */
+        foreach (['42', '"x"', '{}', '{"type":"doc"}'] as $stored) {
+            DB::table('article')->where('id', $id)->update(['body' => $stored]);
+            $read = Mainstay::findById(BodiedArticle::class, $id, overrideAccess: true);
+
+            $this->assertFalse((new ReflectionProperty($read, 'body'))->isInitialized($read), $stored);
+            $this->assertSame('Bodied', $read->title);
+        }
     }
 
     #[Test]
@@ -1500,16 +1527,16 @@ class ContentTest extends DatabaseTestCase
             [[
                 $this->block(['id' => 'twice', 'type' => 'callout', 'data' => ['heading' => 'One']]),
                 $this->block(['id' => 'twice', 'type' => 'callout', 'data' => ['heading' => 'Two']]),
-            ], ['content.content.0.attrs.id', 'content.content.1.attrs.id']],
+            ], ['content.content.1.attrs.id']],
             /* Inside a block, the blocks it names, each by its own rules and
-               with an id of its own there; none inside one naming none, and
-               no text inside one naming none. */
+               with an id no block before it holds; none inside one naming none,
+               and no text inside one naming none. */
             [[
                 $this->holding(['type' => 'gallery', 'data' => []], ['type' => 'callout', 'data' => ['heading' => 'Stray']]),
                 $this->holding(['type' => 'gallery', 'data' => []], ['id' => 'twice', 'type' => 'slide', 'data' => ['title' => 'One']], ['id' => 'twice', 'type' => 'slide', 'data' => ['title' => 'Two']]),
                 $this->holding(['type' => 'callout', 'data' => ['heading' => 'Holding']], ['type' => 'slide', 'data' => ['title' => 'Inside']]),
                 ['type' => 'block', 'attrs' => ['type' => 'gallery', 'data' => []], 'content' => [['type' => 'paragraph']]],
-            ], ['content.content.0.content.0.attrs.type', 'content.content.1.content.0.attrs.id', 'content.content.1.content.1.attrs.id', 'content.content.2.content', 'content.content.3.content']],
+            ], ['content.content.0.content.0.attrs.type', 'content.content.1.content.1.attrs.id', 'content.content.2.content', 'content.content.3.content']],
         ] as [$blocks, $keys]) {
             try {
                 Mainstay::create(Guide::class, ['title' => 'Refused', 'slug' => 'refused', 'content' => ['type' => 'doc', 'content' => $blocks]], locale: 'en', overrideAccess: true);
@@ -1659,6 +1686,54 @@ class ContentTest extends DatabaseTestCase
     }
 
     #[Test]
+    public function one_id_is_one_blocks_anywhere_in_the_content(): void
+    {
+        $callout = fn (string $id, mixed $text = null) => ['id' => $id, 'type' => 'callout', 'data' => ['heading' => 'Note', 'text' => $text]];
+        $gallery = fn (string $id) => ['id' => $id, 'type' => 'gallery', 'data' => []];
+        $slide = fn (string $id) => ['id' => $id, 'type' => 'slide', 'data' => ['title' => 'Slide']];
+        $create = fn (array $nodes) => Mainstay::create(Guide::class, ['title' => 'Ids', 'slug' => 'ids-'.Str::lower(Str::random(8)), 'content' => ['type' => 'doc', 'content' => $nodes]], locale: 'en', overrideAccess: true);
+
+        /* Refused at the later block, whatever lies between the two. */
+        $before = DB::table('guide')->count();
+
+        foreach ([
+            'side by side' => [[$this->block($callout('a')), $this->block($callout('a'))], 'content.content.1.attrs.id'],
+            'a block and one inside it' => [[$this->holding($gallery('a'), $slide('a'))], 'content.content.0.content.0.attrs.id'],
+            'inside two blocks' => [[$this->holding($gallery('g'), $slide('a')), $this->holding($gallery('h'), $slide('a'))], 'content.content.1.content.0.attrs.id'],
+            'inside one and after it' => [[$this->holding($gallery('g'), $slide('a')), $this->block($callout('a'))], 'content.content.1.attrs.id'],
+        ] as $case => [$nodes, $key]) {
+            $this->assertSame([$key], array_keys($this->refusal(fn () => $create($nodes))), $case);
+        }
+
+        $this->assertSame($before, DB::table('guide')->count(), 'A refused content writes nothing.');
+
+        /* Ids alike only as numbers or letters are two, and a rich text
+           field in a block's data holds no block whose id could repeat. */
+        $mentioned = ['type' => 'doc', 'content' => [['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => 'a']]]]];
+        $read = $create([$this->holding($gallery('a'), $slide('A'), $slide('1')), $this->block($callout('01', $mentioned))]);
+        $ids = fn (int $id) => array_map(fn (Block $block) => $block->id, Mainstay::findById(Guide::class, $id, locale: 'en')->content->blocks());
+
+        $this->assertSame(['a', '01'], $ids($read->id));
+
+        /* One id stored twice, before writes refused it: read without
+           failing, the later block a new id each read. A save that leaves
+           the content as stored is refused, naming the later block, and one
+           giving back a read keeps the ids it gave. */
+        $stored = json_decode(DB::table('guide_locales')->where('parent_id', $read->id)->value('content'), true);
+        $stored['content'][1]['attrs']['id'] = 'A';
+        DB::table('guide_locales')->where('parent_id', $read->id)->update(['content' => json_encode($stored)]);
+
+        $this->assertSame('a', $ids($read->id)[0]);
+        $this->assertNotSame($ids($read->id)[1], $ids($read->id)[1]);
+        $this->assertSame(['content.content.1.attrs.id'], array_keys($this->refusal(fn () => Mainstay::update(Guide::class, $read->id, ['title' => 'Other'], locale: 'en', overrideAccess: true))));
+
+        $given = Mainstay::findById(Guide::class, $read->id, locale: 'en')->content;
+        Mainstay::update(Guide::class, $read->id, ['title' => 'Given back', 'content' => $given], locale: 'en', overrideAccess: true);
+
+        $this->assertSame(array_map(fn (Block $block) => $block->id, $given->blocks()), $ids($read->id));
+    }
+
+    #[Test]
     public function a_stored_block_its_fields_cannot_read_fails_the_read_and_the_save_by_name(): void
     {
         Gate::policy(Guide::class, PublisherPolicy::class);
@@ -1675,9 +1750,6 @@ class ContentTest extends DatabaseTestCase
         foreach ([
             [[...$stored, 'data' => [...$stored['data'], 'on' => 'garbage']], ['content.content.0.attrs.data.on'], 'Mainstay\Tests\Fixtures\Blocks\Callout::$on cannot read the callout at content.content.0:'],
             [[...$stored, 'data' => [...$stored['data'], 'heading' => ['type' => 'doc']]], ['content.content.0.attrs.data.heading'], 'Mainstay\Tests\Fixtures\Blocks\Callout::$heading cannot read the callout at content.content.0: a list or a map is stored for it.'],
-            [[...$stored, 'id' => 7], ['content.content.0.attrs.id'], 'The callout at content.content.0 has an id that is not a string.'],
-            [[...$stored, 'id' => []], ['content.content.0.attrs.id'], 'The callout at content.content.0 has an id that is not a string.'],
-            [[...$stored, 'data' => 'Note'], ['content.content.0.attrs.data', 'content.content.0.attrs.data.heading', 'content.content.0.attrs.data.tone'], 'The callout at content.content.0 has data that is not a map.'],
         ] as [$block, $keys, $message]) {
             $store($block);
 
@@ -1692,6 +1764,28 @@ class ContentTest extends DatabaseTestCase
             $this->assertSame(26, strlen(Mainstay::findById(Guide::class, $id, locale: 'en')->content->blocks()[0]->id));
             $this->assertSame('Saved', Mainstay::update(Guide::class, $id, ['title' => 'Saved'], locale: 'en')->title);
         }
+
+        /* Read as what a read drops or defaults, and still refused by a save
+           naming where: an id that is no string is a new one, data that is no
+           map none, and a rich text field holding no document null. */
+        foreach ([
+            [[...$stored, 'id' => 7], ['content.content.0.attrs.id'], fn (Block $read) => strlen($read->id) === 26 && $read->heading === 'Note'],
+            [[...$stored, 'id' => []], ['content.content.0.attrs.id'], fn (Block $read) => strlen($read->id) === 26],
+            [[...$stored, 'data' => 5], ['content.content.0.attrs.data', 'content.content.0.attrs.data.heading', 'content.content.0.attrs.data.tone'], fn (Block $read) => $read->id === $stored['id'] && $read->tone === 'info' && $read->text === null],
+            [[...$stored, 'data' => 'Note'], ['content.content.0.attrs.data', 'content.content.0.attrs.data.heading', 'content.content.0.attrs.data.tone'], fn (Block $read) => $read->tone === 'info'],
+            [[...$stored, 'data' => [...$stored['data'], 'text' => 42]], ['content.content.0.attrs.data.text'], fn (Block $read) => $read->text === null && $read->heading === 'Note'],
+            [[...$stored, 'data' => [...$stored['data'], 'text' => ['type' => 'paragraph']]], ['content.content.0.attrs.data.text'], fn (Block $read) => $read->text === null],
+        ] as $index => [$block, $keys, $holds]) {
+            $store($block);
+
+            $this->assertTrue($holds(Mainstay::findById(Guide::class, $id, locale: 'en')->content->blocks()[0]), "case {$index}");
+            $this->assertSame($keys, array_keys($this->refusal(fn () => Mainstay::update(Guide::class, $id, ['title' => 'Other'], locale: 'en'))), "case {$index}");
+        }
+
+        /* A type with spaces around it names no block, as a type no longer
+           named does. */
+        $store([...$stored, 'type' => ' callout ']);
+        $this->assertSame([], Mainstay::findById(Guide::class, $id, locale: 'en')->content->blocks());
     }
 
     #[Test]

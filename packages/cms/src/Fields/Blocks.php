@@ -196,16 +196,16 @@ final class Blocks
      | One item as its block, read where `$at` says, or null for one of a
      | type not listed -- one this has stopped listing, or something that is
      | not a block at all -- which is not there, as an unknown node is not in
-     | a document. A block of a type it lists is read whole or named: an id
-     | that is not a string, data that is not a map, or a value its field
-     | cannot read fails the read, as a column that does not parse does,
-     | rather than dropping the block the next write would then delete.
+     | a document. A block of a type it lists is read whole or named: a value
+     | its field cannot read fails the read, rather than dropping the block
+     | the next write would then delete. Data that is not a map is none, as
+     | a rich text field reads what is not a document as none.
      |
-     | A blank id is given one, which the block keeps once it is written. A
-     | field the block was stored without keeps the default its property
-     | declares, or is read from nothing -- which check() made sure every
-     | field without a default can be. An image knows where it is, so the
-     | editor can mark it.
+     | An id that is blank or not a string is given one, which the block
+     | keeps once it is written. A field the block was stored without keeps
+     | the default its property declares, or is read from nothing -- which
+     | check() made sure every field without a default can be. An image
+     | knows where it is, so the editor can mark it.
      */
     public function readItem(mixed $item, string $at, array $loaded = []): ?Block
     {
@@ -215,12 +215,8 @@ final class Blocks
 
         $at = "the {$item['type']} at {$at}";
         $id = $item['id'] ?? null;
-        $id = $id === null || (is_string($id) && trim($id) === '') ? (string) Str::ulid() : $id;
-        $data = $item['data'] ?? [];
-
-        if (! is_string($id) || ! is_array($data)) {
-            throw new InvalidArgumentException(ucfirst($at).(is_string($id) ? ' has data that is not a map.' : ' has an id that is not a string.'));
-        }
+        $id = is_string($id) && trim($id) !== '' ? $id : (string) Str::ulid();
+        $data = is_array($item['data'] ?? null) ? $item['data'] : [];
 
         [$reflection, $properties] = $this->reflection($class);
         $block = $reflection->newInstanceWithoutConstructor();

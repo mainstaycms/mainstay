@@ -3,12 +3,14 @@
 namespace Mainstay\Tests;
 
 use Carbon\CarbonImmutable;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Illuminate\Validation\ValidationException;
+use Mainstay\Api\Operations;
 use Mainstay\Auth\Role;
 use Mainstay\Auth\Token;
 use Mainstay\Auth\User;
@@ -18,13 +20,18 @@ use Mainstay\Tests\Fixtures\Api\Colophon;
 use Mainstay\Tests\Fixtures\Api\Essay;
 use Mainstay\Tests\Fixtures\Api\Essayist;
 use Mainstay\Tests\Fixtures\Api\Plate;
+use Mainstay\Tests\Fixtures\Guide;
 use Mainstay\Tests\Fixtures\Linked\Genre;
 use Mainstay\Tests\Fixtures\Linked\Person;
 use Mainstay\Tests\Fixtures\Linked\Story;
 use Mainstay\Tests\Fixtures\Policies\HoldingPolicy;
 use Mainstay\Tests\Fixtures\Policies\OpenPolicy;
+use Mainstay\Tests\Fixtures\Required\Imprint;
+use Mainstay\Tests\Fixtures\Required\Lede;
+use Mainstay\Tests\Fixtures\Required\Shade;
 use Mainstay\Tests\Fixtures\Signed\Banner;
 use PHPUnit\Framework\Attributes\Test;
+use ReflectionProperty;
 
 /*
  | The phase 13 check over HTTP: who reads what with no token and with one,
@@ -324,6 +331,38 @@ class ApiTest extends DatabaseTestCase
     }
 
     #[Test]
+    public function a_content_naming_blocks_keeps_its_text_as_sent_and_strips_its_blocks_fields(): void
+    {
+        $this->declare(Essay::class, Essayist::class, Colophon::class, Person::class, Story::class, Genre::class, Banner::class, Guide::class);
+        $this->artisan('mainstay:sync')->assertSuccessful();
+        $paragraph = fn (string $text) => ['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => $text]]];
+        $note = ['type' => 'doc', 'content' => [$paragraph(' Kept ')]];
+        $content = ['type' => 'doc', 'content' => [
+            $paragraph('Hello '),
+            ['type' => 'block', 'attrs' => ['id' => ' c1 ', 'type' => 'callout', 'data' => ['heading' => '  Heads up  ', 'text' => $note]]],
+            ['type' => 'block', 'attrs' => ['id' => 'p1', 'type' => 'panel', 'data' => []], 'content' => [
+                $paragraph(' inside '),
+                ['type' => 'block', 'attrs' => ['id' => 's1', 'type' => 'slide', 'data' => ['title' => ' Slid ']]],
+            ]],
+        ]];
+        $headers = self::bearer($this->token(['*']));
+
+        $written = [
+            $this->postJson(self::API.'/entries/guide', ['data' => ['title' => 'Blocks', 'slug' => 'blocks', 'content' => $content]], $headers)->assertCreated()->json('content'),
+            $this->postJson(self::API.'/drafts', ['type' => 'guide', 'data' => ['title' => 'Drafted', 'slug' => 'drafted', 'content' => $content]], $headers)->assertOk()->json('entry.content'),
+        ];
+
+        foreach ($written as $stored) {
+            $this->assertSame('Hello ', $stored['content'][0]['content'][0]['text']);
+            $this->assertSame(['c1', 'Heads up'], [$stored['content'][1]['attrs']['id'], $stored['content'][1]['attrs']['data']['heading']]);
+            /* assertEquals: MySQL's JSON column and a draft reorder an object's keys. */
+            $this->assertEquals($note, $stored['content'][1]['attrs']['data']['text']);
+            $this->assertSame(' inside ', $stored['content'][2]['content'][0]['content'][0]['text']);
+            $this->assertSame('Slid', $stored['content'][2]['content'][1]['attrs']['data']['title']);
+        }
+    }
+
+    #[Test]
     public function documents_larger_than_a_sort_buffer_are_listed(): void
     {
         /* Past MySQL's default sort_buffer_size, 256 KiB. */
@@ -344,6 +383,100 @@ class ApiTest extends DatabaseTestCase
         Mainstay::drafts()->save(Essay::class, ['body' => $body], entry: $second, overrideAccess: true);
 
         $this->assertCount(2, Mainstay::drafts()->all(Essay::class, overrideAccess: true));
+    }
+
+    /* Text a rich text column may hold that is no document: none of it a
+       write stores, each read as null wherever the API reads one. */
+    private const NOT_DOCUMENTS = ['42', '"x"', '[]', '{not json', '', '{}', '{"a":1}', '{"type":"paragraph","content":[]}', '{"type":"doc"}', '{"type":"doc","content":5}'];
+
+    #[Test]
+    public function a_stored_rich_text_value_that_is_no_document_reads_as_null_wherever_it_is_read(): void
+    {
+        $secret = $this->token(['*']);
+        $essay = $this->essay();
+        $other = $this->essay();
+        $draft = $this->postJson(self::API.'/drafts', ['type' => 'essay', 'entry' => $essay->id, 'data' => ['title' => 'Drafted']], self::bearer($secret))->assertOk()->json('id');
+        $this->putJson(self::API.'/globals/colophon', ['data' => ['aside' => $essay->body->toArray()], 'locale' => 'en'], self::bearer($secret))->assertOk();
+        $document = $this->read("/entries/essay/{$other->id}")->json('body');
+
+        foreach (self::NOT_DOCUMENTS as $stored) {
+            /* Postgres and MySQL check a json column's JSON themselves. */
+            if (json_decode($stored) === null && $stored !== 'null' && in_array(DB::getDriverName(), ['pgsql', 'mysql', 'mariadb'], true)) {
+                $this->assertThrows(fn () => DB::table('essay')->where('id', $essay->id)->update(['body' => $stored]), QueryException::class);
+
+                continue;
+            }
+
+            DB::table('essay')->where('id', $essay->id)->update(['body' => $stored]);
+            DB::table('essay_locales')->where('parent_id', $essay->id)->update(['content' => $stored]);
+            DB::table('essayist_locales')->where('parent_id', $essay->author->id)->update(['content' => $stored]);
+            DB::table('genre_locales')->where('parent_id', $essay->genres[0]->id)->update(['content' => $stored]);
+            DB::table('colophon')->update(['aside' => $stored]);
+            $changes = json_decode(DB::table('mainstay_drafts')->where('id', $draft)->value('changes'));
+            $changes->fields = (object) [...(array) $changes->fields, 'body' => json_decode($stored) ?? $stored];
+            DB::table('mainstay_drafts')->where('id', $draft)->update(['changes' => json_encode($changes)]);
+
+            $read = $this->read("/entries/essay/{$essay->id}?depth=1")->assertOk();
+            $this->assertSame([null, null, null], [$read->json('body'), $read->json('content'), $read->json('author.content')], $stored);
+            $this->assertSame([null, $document], $this->read('/entries/essay')->assertOk()->json('data.*.body'), $stored);
+            $this->assertNull($this->read("/path?uri=/essays/{$essay->slug}")->assertOk()->json('body'), $stored);
+            $this->assertNull($this->read("/entries/genre/{$essay->genres[0]->id}", $secret)->assertOk()->json('content'), $stored);
+            $this->assertNull($this->read('/globals/colophon')->assertOk()->json('aside'), $stored);
+            $this->assertNull($this->read("/drafts/{$draft}", $secret)->assertOk()->json('entry.body'), $stored);
+        }
+
+        /* A document is read as it is stored, the one beside it included. */
+        $this->assertSame($document, $this->read("/entries/essay/{$other->id}")->assertOk()->json('body'));
+    }
+
+    #[Test]
+    public function a_required_rich_text_field_holding_no_document_reads_as_null_and_one_the_caller_may_not_see_stays_out(): void
+    {
+        $this->declare(Lede::class, Shade::class, Imprint::class);
+        $this->artisan('mainstay:sync')->assertSuccessful();
+        $document = ['type' => 'doc', 'content' => [['type' => 'paragraph']]];
+        $secret = $this->token(['*']);
+        $shade = Mainstay::create(Shade::class, ['title' => 'Grey', 'gloss' => $document], overrideAccess: true);
+        $source = Mainstay::create(Lede::class, ['title' => 'Source', 'slug' => 'source', 'lede' => $document, 'memo' => $document], overrideAccess: true);
+        $lede = Mainstay::create(Lede::class, ['title' => 'Lede', 'slug' => 'lede', 'lede' => $document, 'memo' => $document, 'source' => $source->id, 'shades' => [$shade->id]], overrideAccess: true);
+        Mainstay::saveGlobal(Imprint::class, ['notice' => $document], locale: 'en', overrideAccess: true);
+        $drafted = $this->postJson(self::API.'/drafts', ['type' => 'lede', 'entry' => $lede->id, 'data' => ['title' => 'Drafted']], self::bearer($secret))->assertOk()->json('id');
+        /* A draft may hold a required field empty, which reads as none too. */
+        $emptied = $this->postJson(self::API.'/drafts', ['type' => 'lede', 'entry' => $source->id, 'data' => ['lede' => null]], self::bearer($secret))->assertOk()->json('id');
+        $isNull = fn (array $payload, string $key, string $stored) => $this->assertTrue(array_key_exists($key, $payload) && $payload[$key] === null, "{$key} of {$stored}");
+
+        foreach (['42', '{"type":"doc"}'] as $stored) {
+            DB::table('lede')->update(['lede' => $stored, 'memo' => $stored]);
+            DB::table('shade')->update(['gloss' => $stored]);
+            DB::table('imprint')->update(['notice' => $stored]);
+
+            $read = $this->read("/entries/lede/{$lede->id}?depth=1", $secret)->assertOk()->json();
+            $isNull($read, 'lede', $stored);
+            $isNull($read, 'memo', $stored);
+            $isNull($read['source'], 'lede', $stored);
+            $isNull($read['shades'][0], 'gloss', $stored);
+
+            /* Nobody sees no note, which stays out rather than reading as null. */
+            $read = $this->read("/entries/lede/{$lede->id}?depth=1")->assertOk()->json();
+            $isNull($read, 'lede', $stored);
+            $isNull($read['source'], 'lede', $stored);
+            $this->assertArrayNotHasKey('memo', $read, $stored);
+            $this->assertArrayNotHasKey('memo', $read['source'], $stored);
+
+            foreach ($this->read('/entries/lede')->assertOk()->json('data') as $listed) {
+                $isNull($listed, 'lede', $stored);
+            }
+
+            $isNull($this->read('/path?uri=/ledes/lede')->assertOk()->json(), 'lede', $stored);
+            $isNull($this->read("/entries/shade/{$shade->id}")->assertOk()->json(), 'gloss', $stored);
+            $isNull($this->read('/globals/imprint')->assertOk()->json(), 'notice', $stored);
+            $isNull($this->read("/drafts/{$drafted}", $secret)->assertOk()->json('entry'), 'lede', $stored);
+            $isNull($this->read("/drafts/{$emptied}", $secret)->assertOk()->json('entry'), 'lede', $stored);
+            $isNull(app(Operations::class)->get('lede', $lede->id), 'lede', $stored);
+
+            /* A PHP template still reads the typed property, which stays unset. */
+            $this->assertFalse((new ReflectionProperty(Lede::class, 'lede'))->isInitialized(Mainstay::findById(Lede::class, $lede->id)), $stored);
+        }
     }
 
     #[Test]

@@ -4,7 +4,6 @@ namespace Mainstay\Fields;
 
 use Attribute;
 use Closure;
-use InvalidArgumentException;
 use Mainstay\Content\Document;
 use ReflectionProperty;
 
@@ -57,15 +56,27 @@ class RichText extends Field
         return Document::problem($tree);
     }
 
-    /* Anything but a tree with a doc at its root was written around the
-       layer -- a column that held plain text or blocks before it held
-       documents, say -- and is named, as a column that does not parse is,
-       rather than read as a blank page. */
-    protected function from(mixed $value): mixed
+    /*
+     | A document is a tree with a doc at its root and a list of nodes in it.
+     | Anything else was written around the layer -- a number, a list, a
+     | column that held plain text or blocks before it held documents, text
+     | that does not parse -- and reads as no document: null, or, where the
+     | property cannot hold null, NotADocument, which a read takes as the
+     | field left out.
+     */
+    public function cast(mixed $value, array $loaded = []): mixed
+    {
+        if (self::isDocument($value)) {
+            return new Document($value);
+        }
+
+        return $this->nullable ? null : throw new NotADocument("{$this->name} holds no document.");
+    }
+
+    protected static function isDocument(mixed $value): bool
     {
         return is_array($value) && ($value['type'] ?? null) === 'doc'
-            ? new Document($value)
-            : throw new InvalidArgumentException("{$this->name} holds something that is not a document.");
+            && is_array($value['content'] ?? null) && array_is_list($value['content']);
     }
 
     protected function to(mixed $value): mixed
