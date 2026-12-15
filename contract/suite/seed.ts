@@ -33,6 +33,16 @@ export interface TypeDeclaration {
   public: boolean
   /* The path an entry answers to: one pattern for every locale, or one per locale. */
   route?: string | Record<string, string>
+  /* The blocks its content holds at its top level, by handle. */
+  blocks?: string[]
+  fields: FieldDeclaration[]
+}
+
+/* A site block: its fields, and the blocks it holds inside it and whether text among them. */
+export interface BlockDeclaration {
+  handle: string
+  blocks?: string[]
+  text?: boolean
   fields: FieldDeclaration[]
 }
 
@@ -53,6 +63,7 @@ export interface SeedEntry {
 interface Seed {
   locales: string[]
   types: TypeDeclaration[]
+  blocks: BlockDeclaration[]
   tokens: { key: string; secret: string }[]
   media: SeedMedia[]
   entries: Record<string, (SeedEntry & { translations: Record<string, Values> })[]>
@@ -67,12 +78,13 @@ export const locales = seed.locales
 export const media = seed.media
 export const defaultLocale = locales[0]!
 export const types = seed.types
+export const blocks = seed.blocks
 export const publicTypes = types.filter((type) => type.public)
 
 export const isGlobal = (type: TypeDeclaration): boolean => type.shape === 'global'
 
 /* The entry types the suite creates entries in. They grow with every run, so nothing reads them against the seed. */
-export const writtenHandles = ['sample', 'scrap', 'link', 'card', 'label', 'essay', 'page', 'brief', 'gallery']
+export const writtenHandles = ['sample', 'scrap', 'link', 'card', 'label', 'essay', 'page', 'brief', 'gallery', 'landing']
 export const readTypes = types.filter((type) => !isGlobal(type) && !writtenHandles.includes(type.handle))
 
 export const secretOf = (key: string): string => {
@@ -155,14 +167,61 @@ export const mediaPayloadOf = (field: FieldDeclaration, id: number | undefined, 
 const valueOf = (field: FieldDeclaration, value: Value | undefined, locale: string, reader: Reader, depth: number): Json => {
   if (isPointer(field)) return relationPayload(field, value, locale, reader, depth)
   if (field.type === 'image' || field.type === 'file') return mediaPayloadOf(field, value as number | undefined, locale, reader)
+  if (field.type === 'richText') return isDocument(value) ? value as Json : null
   return (value ?? null) as Json
+}
+
+/* What a read answers as stored: an object whose `type` is "doc" and whose `content` is a list. A seed may hold
+   anything else, which reads as null ("Rich text", "Reading"). */
+const isDocument = (value: unknown): boolean => {
+  const node = value as { type?: unknown; content?: unknown } | null
+  return typeof node === 'object' && node !== null && !Array.isArray(node) && node.type === 'doc' && Array.isArray(node.content)
+}
+
+export const blockNamed = (handle: string): BlockDeclaration => {
+  const block = blocks.find((candidate) => candidate.handle === handle)
+  if (!block) throw new Error(`seed.json declares no block ${handle}`)
+  return block
+}
+
+type Node = { [key: string]: Json }
+
+/* A block's data as a read shows it: each declared field, the stored value read as the same field on an entry
+   is, a field it was stored without its default or empty, and a key it does not declare left out. */
+const blockDataOf = (block: BlockDeclaration, data: Payload, locale: string, reader: Reader, depth: number): Payload =>
+  Object.fromEntries(block.fields.map((field) => {
+    const stored = data[field.name] === undefined ? field.default : data[field.name]
+    return [field.name, valueOf(field, (stored ?? undefined) as Value | undefined, locale, reader, depth)]
+  }))
+
+/* The nodes of a content or a block as a read shows them: a block only where its place lists it, holding what it
+   holds inside it and an empty `content` not at all; text only where its place holds text. */
+const nodesOf = (nodes: Json[], listed: string[] | undefined, text: boolean, locale: string, reader: Reader, depth: number): Json[] =>
+  nodes.flatMap((node): Json[] => {
+    const { content, ...rest } = node as Node
+    if (rest.type !== 'block') return text ? [node] : []
+    const attrs = rest.attrs as Node
+    if (!listed?.includes(attrs.type as string)) return []
+    const block = blockNamed(attrs.type as string)
+    const inner = nodesOf((content ?? []) as Json[], block.blocks, block.text === true, locale, reader, depth)
+    return [{ ...rest, attrs: { ...attrs, data: blockDataOf(block, (attrs.data ?? {}) as Payload, locale, reader, depth) }, ...(inner.length > 0 ? { content: inner } : {}) }]
+  })
+
+/* A content naming blocks: its text as stored, its blocks as a read shows them. */
+export const contentPayloadOf = (type: TypeDeclaration, document: Json | undefined, locale: string, reader: Reader, depth: number): Json => {
+  if (document === undefined || document === null) return null
+  const root = document as Node
+  return { ...root, content: nodesOf(root.content as Json[], type.blocks, true, locale, reader, depth) }
 }
 
 export const payloadOf = (handle: string, entry: SeedEntry, locale = defaultLocale, internal: boolean | Reader = false, depth = DEFAULT_DEPTH): Payload => {
   const reader = readerOf(handle, internal)
-  const fields = Object.fromEntries(fieldsOf(typeNamed(handle), reader.sees(handle)).map((field) => [
+  const type = typeNamed(handle)
+  const fields = Object.fromEntries(fieldsOf(type, reader.sees(handle)).map((field) => [
     field.name,
-    valueOf(field, entry.fields[field.name], locale, reader, depth),
+    field.name === 'content' && type.blocks !== undefined
+      ? contentPayloadOf(type, entry.fields.content as Json | undefined, locale, reader, depth)
+      : valueOf(field, entry.fields[field.name], locale, reader, depth),
   ]))
   return { id: entry.id, type: handle, locale, uri: null, createdAt: entry.createdAt, updatedAt: entry.updatedAt, ...fields }
 }

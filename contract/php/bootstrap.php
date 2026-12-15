@@ -15,6 +15,7 @@ use Contract\Essay;
 use Contract\Gallery;
 use Contract\Guide;
 use Contract\Label;
+use Contract\Landing;
 use Contract\Link;
 use Contract\Memo;
 use Contract\Note;
@@ -23,6 +24,7 @@ use Contract\Page;
 use Contract\Person;
 use Contract\Sample;
 use Contract\Scrap;
+use Contract\Showcase;
 use Contract\Story;
 use Contract\Tag;
 use Contract\Ticker;
@@ -46,7 +48,7 @@ $app = Application::create(
     options: ['load_environment_variables' => false, 'extra' => ['providers' => [MainstayServiceProvider::class]]],
 );
 
-$app->make(Mainstay::class)->types([Article::class, BlogPost::class, Note::class, Memo::class, Sample::class, Scrap::class, Banner::class, Vault::class, Person::class, Dossier::class, Story::class, Link::class, Board::class, Tag::class, Topic::class, Label::class, Guide::class, Card::class, Essay::class, Notice::class, Ticker::class, Page::class, Brief::class, Album::class, Gallery::class, Emblem::class]);
+$app->make(Mainstay::class)->types([Article::class, BlogPost::class, Note::class, Memo::class, Sample::class, Scrap::class, Banner::class, Vault::class, Person::class, Dossier::class, Story::class, Link::class, Board::class, Tag::class, Topic::class, Label::class, Guide::class, Card::class, Essay::class, Notice::class, Ticker::class, Page::class, Brief::class, Album::class, Gallery::class, Emblem::class, Landing::class, Showcase::class]);
 
 /* SQLite in this folder unless DATABASE_URL names a server, as the Rust and Go apps are told. */
 $url = getenv('DATABASE_URL') ?: null;

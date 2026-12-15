@@ -5,12 +5,15 @@
 namespace Contract;
 
 use Carbon\CarbonImmutable;
+use Mainstay\Content\Block;
 use Mainstay\Content\Document;
 use Mainstay\Content\Entry;
 use Mainstay\Content\GlobalSet;
+use Mainstay\Content\HoldsPage;
 use Mainstay\Content\Media;
 use Mainstay\Content\PublicRead;
 use Mainstay\Content\Taxonomy;
+use Mainstay\Fields\Blocks;
 use Mainstay\Fields\Boolean;
 use Mainstay\Fields\Date;
 use Mainstay\Fields\File;
@@ -425,4 +428,100 @@ class Emblem extends GlobalSet
 
     #[File]
     public ?Media $sheet;
+}
+
+/* Blocks, slice 14: the site blocks the two types below name. A hero and a figure hold nothing inside them, a
+   grid only tiles, a column tiles, figures, callouts, columns and text. Every field type a block may hold is
+   here once: a block holds no terms, nor a localized or internal field. */
+class Hero extends Block
+{
+    #[Text(required: true, max: 40)]
+    public string $headline;
+
+    #[Textarea]
+    public ?string $intro;
+
+    #[Select(options: ['light', 'dark'])]
+    public string $tone = 'light';
+
+    #[Boolean]
+    public bool $wide = false;
+}
+
+class Tile extends Block
+{
+    #[Text(required: true)]
+    public string $title;
+
+    #[Number(min: 1, max: 4)]
+    public int $span = 1;
+
+    #[Number(min: 0, max: 10)]
+    public ?float $weight;
+
+    #[Date]
+    public ?CarbonImmutable $day;
+
+    #[Date(time: true)]
+    public ?CarbonImmutable $at;
+
+    #[Relation(to: Person::class)]
+    public ?Person $person;
+
+    #[Relation(to: [Person::class, Dossier::class])]
+    public array $refs;
+
+    #[Relation(to: Sample::class)]
+    public ?Sample $sample;
+}
+
+/* Its image declares a size no other field does, which every image is copied at too. */
+class Figure extends Block
+{
+    #[Image(required: true, sizes: ['strip' => [200, 50]])]
+    public ?Media $photo;
+
+    #[Text]
+    public ?string $caption;
+
+    #[File(accept: ['pdf'])]
+    public ?Media $attachment;
+}
+
+class Callout extends Block
+{
+    #[RichText]
+    public ?Document $body;
+}
+
+#[Blocks([Tile::class])]
+class Grid extends Block
+{
+    #[Number(min: 1, max: 6)]
+    public int $columns = 3;
+}
+
+#[Blocks([Tile::class, Figure::class, Callout::class, Column::class], text: true)]
+class Column extends Block {}
+
+/* The suite writes landings: a routed type, as PHP names blocks only for a type with a page. */
+#[PublicRead]
+#[Route('/landing/{slug}')]
+#[Blocks([Hero::class, Grid::class, Column::class, Figure::class, Callout::class])]
+class Landing extends Entry
+{
+    #[Text(required: true, localized: true)]
+    public string $slug;
+}
+
+/* Seeded with blocks, among them some written around the API. No route, so PHP's seed loader builds no path:
+   PHP names blocks for it as a type edited as a page. */
+#[PublicRead]
+#[Blocks([Hero::class, Grid::class, Column::class, Figure::class, Callout::class])]
+class Showcase extends Entry implements HoldsPage
+{
+    public static function heading(): string
+    {
+        return 'Showcases';
+    }
 }

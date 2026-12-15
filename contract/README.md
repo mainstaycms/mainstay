@@ -11,9 +11,10 @@ every app passes the same black-box suite over HTTP.
   fields, rich text fields and every entry's implicit `content`, drafts saved, read, published and
   discarded and who may, paths: the route a type declares, the path each entry answers to in each
   locale, what a path may not be and `GET /path`; media: image and file fields, an image's copies, how a
-  read answers and a write names them, and the route that serves their files), with the PHP source of each
-  rule and the PHP behaviour not copied.
-- `fixtures/seed.json`: the types, media, entries, roles, accounts and tokens every app serves for the suite.
+  read answers and a write names them, and the route that serves their files; blocks: the site blocks a type
+  names, held in its content with their data as fields of their own, nested, read and written), with the PHP
+  source of each rule and the PHP behaviour not copied.
+- `fixtures/seed.json`: the types, blocks, media, entries, roles, accounts and tokens every app serves for the suite.
 - `fixtures/media/`: the files of the seed's media, small and committed.
 - `suite/`: the black-box suite (vitest, TypeScript, no dependency beyond the repo's vitest).
 - `php/`: the PHP reference app: the fixture types, the seed loader, a server and its `artisan`. It keeps
@@ -22,9 +23,9 @@ every app passes the same black-box suite over HTTP.
   renders public pages, leaves the API's paths to the API (`content-model.md`, "PHP behaviour not
   copied", 110).
 
-Still to extract: the block schema, the export/import format, and the rest of the API beyond reading
-entries and types, creating, updating and trashing entries, reading and writing globals, drafts,
-finding an entry by its path, and reading media and serving its files.
+Still to extract: the export/import format, and the rest of the API beyond reading entries and types,
+creating, updating and trashing entries (blocks in their content included), reading and writing globals,
+drafts, finding an entry by its path, and reading media and serving its files.
 
 ## Running the suite
 
@@ -38,7 +39,7 @@ MAINSTAY_BASE_URL=http://127.0.0.1:8080/api/mainstay pnpm exec vitest run --conf
 its own config and is not picked up by `pnpm test`.
 
 The suite **writes entries**: it creates them in `sample`, `scrap`, `link`, `card`, `essay`, `page`,
-`brief`, `gallery` and the taxonomy `label`, and updates, translates and trashes only the ones it created, and it saves, publishes
+`brief`, `gallery`, `landing` and the taxonomy `label`, and updates, translates and trashes only the ones it created, and it saves, publishes
 and discards drafts of those types, so what it reads of the other types is the seed's. Its files run one
 after another, since more than one writes and counts what is there. Load the seed with the app's own seed command
 before each run, as CI does. The suite does not assume the two types empty, but it also **writes the
@@ -84,10 +85,13 @@ The database is SQLite in `contract/php/database.sqlite`. For a server, give bot
   type's route by every write, refused where a value is no path segment or the path is taken, too long
   or answered by something else, read as `uri` and looked up by `GET /path`; image and file fields, read
   with every copy of an image, a restricted item as its id alone to a caller without a token, and written
-  by id; and, outside the prefix, the media route, which serves copies (`Content-Disposition: inline`,
+  by id; blocks in the content of a type that names them, each checked against its declaration, its data
+  written and read as fields of its own (relations to a depth, images with their copies, a restricted item as
+  its id to nobody), what a write never stores left out of a read; and, outside the prefix, the media route, which serves copies (`Content-Disposition: inline`,
   no filename) and documents, public ones to anyone and restricted ones by a signed address, which only a
   read with a token hands out, and never an original.
-- Resize images itself: every copy `content-model.md`, "Media", "Sizes and copies" names, cut around the
+- Resize images itself: every copy `content-model.md`, "Media", "Sizes and copies" names, a block's image fields'
+  sizes included, cut around the
   focal point, turned upright by the EXIF orientation, in AVIF and WebP, with no metadata. The bytes are
   the app's own; their format, dimensions, names and crop are compared.
 - Provide `mainstay:token` as `content-model.md` says.
@@ -108,8 +112,15 @@ The database is SQLite in `contract/php/database.sqlite`. For a server, give bot
   fixture id, in order, which the seed command stores after every entry is loaded ("Taxonomies", "The
   fixture taxonomies"). A field of `type: "richText"` holds a document ("Rich text"). A type may declare
   `route`, one pattern or an object of one per locale ("Paths", "The fixture paths"); `page` and `brief`
-  do, and the seed holds no entry of either, so a seed command builds no paths. `sample`, `scrap`,
-  `link`, `card`, `essay`, `page`, `brief` and `label` have no entries, the
+  do, and the seed holds no entry of either, so a seed command builds no paths. `blocks`, beside `types`,
+  declares the site blocks (`handle`, `fields` as a type's, and optionally `blocks`, the handles a block holds
+  inside it, and `text`), and an entry type may name the blocks its content holds at its top level with
+  `blocks` ("Blocks", "Declaring blocks"); `landing` (routed, no entries) and `showcase` do. A seed command stores
+  the `content` of a type naming blocks **as given, unchecked**: showcase 2 holds blocks no write takes, which a
+  read leaves out ("Blocks", "The fixture blocks"; PHP: `php/prepare.php` writes it into the translations' rows). It stores a
+  shared rich text value that is no document as given too: essay 1's required `lede` is `42`, which a read answers as
+  null ("Rich text", "The fixture rich text"; PHP: `php/prepare.php` writes it into the main row). `sample`, `scrap`,
+  `link`, `card`, `page`, `brief` and `label` have no entries, `essay` has one, the
   globals `banner`, `vault`, `board`, `notice` and `ticker` are not written, and there are no drafts: the
   suite writes to them, and there is no way to seed a global. An entry is
   written in exactly the locales `translations` names. `title` is implicit on an entry type, localized and in every

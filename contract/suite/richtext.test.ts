@@ -5,8 +5,9 @@ import { locales, type Json, type Payload } from './seed.ts'
 import { admin, created, expectUnprocessable, leavesAlone, readings, totalOf } from './write.ts'
 
 /* The suite writes documents to `essay` (its implicit `content`, localized and optional, and `lede`,
-   shared and required) and to the global `notice` (`body`, localized and optional), which the seed
-   leaves unwritten: the first describe on it needs a fresh seed. Tests in a file run in order. */
+   shared and required), beside the one essay the seed holds, and to the global `notice` (`body`, localized
+   and optional), which the seed leaves unwritten: the first describe on it needs a fresh seed. Tests in a
+   file run in order. */
 
 const [defaultLocale, otherLocale] = locales as [string, string]
 
@@ -458,6 +459,26 @@ describe('updating a document', () => {
     const body = await essay({ content: dutch }, otherLocale)
     expect(body.content).toEqual(dutch)
     expect((await get(`/entries/essay/${body.id}?locale=${defaultLocale}`, admin)).status).toBe(404)
+  })
+})
+
+/* The seed's essay 1 holds `42` in its required lede, as only a seed or a database edited by hand can. */
+describe('reading a stored value that is no document', () => {
+  const SEEDED = 1
+
+  it.each([['nobody', {}], ['a token', admin]])('answers a required field holding one as null, to %s', async (_name, headers) => {
+    const answer = await get(`/entries/essay/${SEEDED}?locale=${defaultLocale}`, headers)
+    expectJson(answer, 200)
+    expect(answer.body).toMatchObject({ id: SEEDED, title: 'Stored around', content: null })
+    expect(answer.body).toHaveProperty('lede', null)
+  })
+
+  it('answers it as null in a listing, which starts with the seeded essay', async () => {
+    const answer = await listing('essay', '')
+    expectJson(answer, 200)
+    const [first] = (answer.body as { data: Payload[] }).data
+    expect(first).toMatchObject({ id: SEEDED, content: null })
+    expect(first).toHaveProperty('lede', null)
   })
 })
 

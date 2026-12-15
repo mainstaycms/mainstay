@@ -109,7 +109,12 @@ paths:
         are not trashed, each once, in the order kept; a write never creates a term ("Taxonomies"). A rich text
         field, and content, which every entry type and taxonomy holds, take a Document of the closed schema
         (components/schemas/Document), null or blank where optional; no string inside it is stripped, and
-        it is stored and answered as written ("Rich text"). An image or file field takes the id of an item in the
+        it is stored and answered as written ("Rich text"). The content of a type that names blocks takes a
+        Content (components/schemas/Content): a Document whose top level, and the inside of a block naming
+        blocks, may hold site blocks, each of a type its place names, with an id (kept; given one where left
+        out, null or blank), a type and data, its own fields, written as an entry's fields are (strings
+        stripped, blank as null, defaults where left out); text around and inside blocks is kept as written.
+        A fault anywhere in it is a 422 keyed by content ("Blocks"). An image or file field takes the id of an item in the
         library, out of the trash and of a kind the field takes (an image; a document of an extension it accepts),
         null or blank where optional; it is answered as components/schemas/Image or File ("Media"). Nobody is a
         401; a token needs edit and publish of the type (edit_<plural> or edit_entries, publish_<plural> or
@@ -490,6 +495,44 @@ components:
         content: { type: array, minItems: 1, items: { $ref: "#/components/schemas/Block" } }
         attrs: { $ref: "#/components/schemas/NoAttrs" }
         marks: { $ref: "#/components/schemas/NoMarks" }
+    Content:
+      description: >
+        The content of a type that names blocks (content-model.md, "Blocks", authoritative where this
+        differs): a Document whose root may hold SiteBlock nodes beside its block nodes. Which block types a
+        place takes, and what each block's data holds, is the type's declaration, which no description
+        answers; a block of a type its place does not name, data it does not declare, text inside a block
+        that holds none and blocks inside one that holds none are 422s on a write and left out on a read.
+      type: object
+      required: [type, content]
+      additionalProperties: false
+      properties:
+        type: { const: doc }
+        content: { type: array, minItems: 1, items: { oneOf: [{ $ref: "#/components/schemas/Block" }, { $ref: "#/components/schemas/SiteBlock" }] } }
+        attrs: { $ref: "#/components/schemas/NoAttrs" }
+        marks: { $ref: "#/components/schemas/NoMarks" }
+    SiteBlock:
+      description: >
+        A site block: its id (a string of 1 to 255 characters, unique among all the blocks of its document,
+        at any depth; left out, null or blank on a write, it is given one), its type (a handle its place
+        names) and data (its fields by name: each read as the same field of an entry is, relations to the
+        read's depth, images and files as Image and File; left out, null, [] or blank on a write, it is {}).
+        A read always answers id and data. Its content holds the blocks it names inside it,
+        and text where it holds text; it is answered only where it holds something.
+      type: object
+      required: [type, attrs]
+      additionalProperties: false
+      properties:
+        type: { const: block }
+        attrs:
+          type: object
+          required: [type]
+          additionalProperties: false
+          properties:
+            id: { type: [string, "null"], maxLength: 255 }
+            type: { type: string }
+            data: { oneOf: [{ type: object }, { type: "null" }, { type: array, maxItems: 0 }, { type: string, pattern: "^\\s*$" }] }
+        content: { type: array, items: { oneOf: [{ $ref: "#/components/schemas/Block" }, { $ref: "#/components/schemas/SiteBlock" }] } }
+        marks: { $ref: "#/components/schemas/NoMarks" }
     NoAttrs: { type: object, maxProperties: 0 }
     NoMarks: { type: array, maxItems: 0 }
     Leaf: { type: array, maxItems: 0 }
@@ -654,7 +697,7 @@ components:
             type: object
             required: [data]
             properties:
-              data: { type: object, description: "Keyed by the fields' names; a key no field has, and a list, are 422s. A rich text field, content included, takes a Document; an image or file field an item's id." }
+              data: { type: object, description: "Keyed by the fields' names; a key no field has, and a list, are 422s. A rich text field, content included, takes a Document, the content of a type naming blocks a Content; an image or file field an item's id." }
               locale: { type: [string, "null"] }
   responses:
     Draft:

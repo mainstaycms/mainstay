@@ -12,9 +12,11 @@ use Mainstay\Auth\Token;
 use Mainstay\Auth\Tokens;
 use Mainstay\Auth\User;
 use Mainstay\Database\Paths;
+use Mainstay\Fields\Content;
 use Mainstay\Fields\File;
 use Mainstay\Fields\Image;
 use Mainstay\Fields\Relation;
+use Mainstay\Fields\RichText;
 use Mainstay\Fields\Terms;
 use Mainstay\Mainstay;
 
@@ -79,6 +81,17 @@ foreach ($seed['entries'] as $handle => $entries) {
     $columns += array_filter($media, fn ($field) => ! $field->localized);
     $localizedMedia = array_filter($media, fn ($field) => $field->localized);
 
+    /* A content naming blocks holds some no write takes -- a block whose type is not listed, data its
+       block does not declare -- which a read leaves out: stored as given below, as media are. */
+    $content = $mainstay->fields($type)['content'] ?? null;
+    $asGiven = $content instanceof Content && $content->listing() !== null ? ['content' => $content] : [];
+
+    /* A shared rich text field may hold what no write takes -- no document at all -- which a read answers as
+       null: stored as given below, as media are. A create asks a required one for a document, so it is given
+       the empty one sync backfills with until then. */
+    $documents = array_filter($mainstay->fields($type), fn ($field) => $field instanceof RichText && ! $field instanceof Content && ! $field->localized);
+    $columns += $documents;
+
     foreach ($relations as $name => $field) {
         if ($field->localized) {
             throw new RuntimeException("The seed loader stores shared relations only, and {$handle}.{$name} is localized.");
@@ -90,9 +103,9 @@ foreach ($seed['entries'] as $handle => $entries) {
 
         foreach ($entry['translations'] as $locale => $values) {
             if ($id === null) {
-                $id = $mainstay->create($type, array_diff_key($entry['fields'] + $values, $relations, $media), locale: $locale, overrideAccess: true)->id;
+                $id = $mainstay->create($type, array_diff_key($entry['fields'] + $values, $relations, $media, $asGiven, $documents) + array_map(fn (RichText $field) => $field->backfill(), $documents), locale: $locale, overrideAccess: true)->id;
             } else {
-                $mainstay->update($type, $id, array_diff_key($values, $media), locale: $locale, overrideAccess: true);
+                $mainstay->update($type, $id, array_diff_key($values, $media, $asGiven), locale: $locale, overrideAccess: true);
             }
         }
 
@@ -117,6 +130,7 @@ foreach ($seed['entries'] as $handle => $entries) {
                 array_map(Str::snake(...), array_keys($localizedMedia)),
                 array_map(fn (string $name) => $localizedMedia[$name]->serialize($written[$row['parent_id']]['translations'][$row['locale']][$name] ?? null), array_keys($localizedMedia)),
             ),
+            ...array_map(fn (Content $field) => $field->encode($written[$row['parent_id']]['translations'][$row['locale']]['content'] ?? null), $asGiven),
         ] + array_diff_key($row, ['id' => 0]),
         $rows("{$handle}_locales"),
     );

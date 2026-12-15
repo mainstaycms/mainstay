@@ -1,4 +1,4 @@
-# Content model, slices 1, 2b, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 and 13
+# Content model, slices 1, 2b, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13 and 14
 
 The language-neutral model of what every Mainstay app serves: entries with
 scalar fields only (slice 1), in more than one content locale (slice 2b, "Locales"), to nobody or to
@@ -9,12 +9,13 @@ globals, read and written (slice 7, "Globals"), and relation fields between entr
 (slice 9, "Taxonomies"), rich text fields and every entry's implicit `content` (slice 10, "Rich
 text"), drafts, saved, read, published and discarded (slice 11, "Drafts"), and paths: the route a type
 declares, the path each entry answers to in each locale and `GET /path` (slice 12, "Paths"), and media:
-image and file fields, read with the copies of an image and served by the media route (slice 13, "Media").
+image and file fields, read with the copies of an image and served by the media route (slice 13, "Media"), and
+blocks: the site blocks a type names, held in its content with their data as fields of their own (slice 14, "Blocks").
 Read off the PHP package (`packages/cms/src`) and, for paths, its site plugin (`packages/site/src`, cited
 `site/`); citations are `file:line` there.
 Out of scope and so unspecified: restoring and deleting for good, revisions, login, admin screens,
-uploading and managing media, blocks, `/schema`, MCP, and what "Paths" and "Media" name admin-only or Blade
-rendering (the front page, public pages, redirects, `<picture>`). An app may ignore a query parameter it does not know; the suite sends none.
+uploading and managing media, `/schema`, MCP, and what "Paths", "Media" and "Blocks" name admin-only or Blade
+rendering (the front page, public pages, redirects, `<picture>`, a block's view). An app may ignore a query parameter it does not know; the suite sends none.
 
 ## Routes
 
@@ -62,6 +63,8 @@ A type is declared by
 - `public`: whether nobody may read it, see "Access" (PHP's `#[PublicRead]` on the class).
 - `route` (optional): the pattern its entries' paths are built from, one for every locale or one per
   locale, see "Paths", "Declaring a route" (PHP's `#[Route]` on the class).
+- `blocks` (optional, an entry type's): the site blocks its content holds at its top level, see "Blocks",
+  "Declaring blocks" (PHP's `#[Blocks]` on the class).
 - `fields`: a list of `{name, type, required}` (plus `options` for `select`, and `localized: true`
   for a field that differs between locales, `Field.php:88`). Any field type may be localized, and any
   declared field may be `internal: true` (PHP's `#[Internal]`, `Field.php:99`, `123-132`), see "Access".
@@ -126,7 +129,8 @@ filtered on ("Relations"). `terms` (slice 9) is a list relation to one taxonomy 
 which `where` asks which entries hold a term and which sorts on nothing ("Taxonomies"). `richText`
 (slice 10) is a tree kept as JSON, neither filtered nor sorted on ("Rich text"). `image` and `file`
 (slice 13) each keep one media item's id in a column, read as the item, which a read loads; `where` takes
-the id as it takes a relation's, and they sort on nothing ("Media"). Left out: `blocks` (a stored tree).
+the id as it takes a relation's, and they sort on nothing ("Media"). Blocks are no field type: a type's
+blocks are held in its `content` ("Blocks").
 PHP's JSON-kept fields
 cannot be sorted either way (`ContentStore.php:1946-1948`).
 
@@ -732,7 +736,7 @@ except that an unknown key is reported instead of value faults.
 
 The suite writes only to `sample` (public) and `scrap` (private) of `fixtures/seed.json`, to `link`
 ("Relations", "The fixture relations"), to `card` and the taxonomy `label` ("Taxonomies", "The
-fixture taxonomies"), and to `essay`, `page`, `brief` and `gallery` ("Rich text", "Paths", "Media"), which hold no entries in the seed, and updates and trashes only entries it created there. It never reads them against
+fixture taxonomies"), and to `essay`, `page`, `brief` and `gallery` ("Rich text", "Paths", "Media"), which hold no entries in the seed but one essay, and updates and trashes only entries it created there. It never reads them against
 the seed, so what it reads of the other types stays the seed's whatever ran before, and it never
 assumes them empty, so it can run twice. Before a run the app's seed command loads the seed afresh,
 which empties them. `sample` declares one field of each kind with every constraint above, and a
@@ -746,9 +750,8 @@ and "Who may delete".
 
 ### Left to later slices
 
-Blocks (in `content` too, "Rich text",
-"Blocks in a document"), images in them among them; `template`; giving an entry to another
-owner; PHP's `published_by` and revisions. None of them is specified for a create either.
+`template`; giving an entry to another owner; PHP's `published_by` and revisions. None of them is
+specified for a create either. (Blocks are slice 14's, written by a create as `content`: "Blocks".)
 
 ## Update
 
@@ -1317,8 +1320,10 @@ in the rows it writes back). The loader takes shared relations only.
 
 ### Left to later slices
 
-Relations inside blocks and rich text, restoring a target or deleting
-it for good, and `/schema`'s payload description (`payloadSchema`). Terms are under "Taxonomies".
+Restoring a target or deleting it for good, and `/schema`'s payload description (`payloadSchema`). Terms
+are under "Taxonomies". A relation field inside a block reads and writes as this section says, its depth
+counted from the entry holding the content ("Blocks", "Relations, media and access"); a rich text document
+holds no reference to an entry.
 
 ## Taxonomies
 
@@ -1555,7 +1560,8 @@ A field of `type: "richText"` declares `name`, `required` and optionally `locali
 every field does ("Declaring a type"). It declares no `default`, `min` or `max` (PHP: a property typed
 `Document`, `RichText.php:24-29`, whose default can only be null).
 
-- `required: true`: never null in a payload; a write must give it a document.
+- `required: true`: never null in a payload, except where what is stored is no document ("Reading"); a
+  write must give it a document.
 - `required: false`: null where none is stored (PHP: a nullable `?Document`).
 
 In the type description (`input`) its fragment is the root of a document only, not its nodes
@@ -1578,8 +1584,7 @@ translation added under the key `content`, read in every payload, described in `
 field may be named `content` ("Declaring a type"). A global has neither `title` nor `content`: `content`
 in a global's `PUT` is a key no field has, a 422 ("Globals", "Writing").
 
-In PHP a type that names blocks (`#[Blocks]`) lets its content hold site blocks besides text. None of
-this contract's types does until slice 14 ("Blocks in a document").
+A type that names blocks lets its content hold site blocks besides text, as "Blocks" says.
 
 ### The document
 
@@ -1685,8 +1690,8 @@ URL), and `" "`.
 An href is a URL to put in an attribute, not markup made safe: `https://example.test/" onmouseover="x`
 begins `https:` and is taken. See "Rendering" below.
 
-There is no other URL in a document: no image, no embed, no `src` and no `style` until media and blocks
-come.
+There is no other URL in a document: no image, no embed, no `src` and no `style`. An image goes in a block's
+image field, which is no node of the document ("Blocks").
 
 ### Writing a document
 
@@ -1735,12 +1740,16 @@ may answer it as `0`.
 
 **No limits** on a document's size or its number of nodes beyond the body's (the owner's decision: as
 PHP): every app takes a body of up to 1 MiB, whatever document it holds, and a listing of a type holding
-such documents is never a 500. Every app takes a document nesting up to **100 levels** deep as MySQL's
+such documents is never a 500.
+
+**How deep.** Every app takes a document nesting up to **100 levels** deep as MySQL's
 `JSON_DEPTH` counts them (a scalar, `{}` or `[]` is 1; an object or list one more than the deepest thing
 it holds): 47 quotes in each other around a paragraph of text. That is what PHP holds on MySQL, whose
-JSON column refuses deeper. Deeper is unspecified, but never a 500 (PHP on MySQL: a 422 naming the
-field, "PHP behaviour not copied"; on PostgreSQL and SQLite PHP takes a document up to the body's own limit, 252 quotes, and
-refuses a body nesting past 512 with a 422 naming the field). PHP writes a document of 1.9 MB, 18 000 paragraphs, in
+JSON column refuses deeper, with a 422 naming the field ("PHP behaviour not copied"). On PostgreSQL and SQLite PHP reads a
+body nesting up to 512 arrays and objects and refuses a deeper one with a 422: it takes 252 quotes in each other, or 252
+blocks. The Rust and Go apps take at least that on every database, and more. Deeper than an app takes is refused, a 422 (a draft's
+save whose body the app cannot read at all may be the 404 of a body naming no type); it is never a 500, a crash or a
+stack overflow. PHP writes a document of 1.9 MB, 18 000 paragraphs, in
 1.3 s.
 
 ### The empty document
@@ -1760,7 +1769,21 @@ is null, and a write says which it means.
 ### Reading
 
 A rich text field reads in every payload as it is stored: its document, or null. `depth` changes
-nothing in it: a document points at no entry until blocks do. A localized one, `content` among them,
+nothing in it: a document points at no entry.
+
+**What is stored is a document** only where it is a JSON object whose `type` is the string `"doc"` and
+whose `content` is a list, a member named twice read as the last. That is all a read asks of it: one
+outside the schema is answered as stored ("Rendering"). Anything else, which only a seed or a database
+edited by hand holds, **reads as null and is never a 500**, wherever a stored rich text value is read: an
+entry, a listing (where one such row leaves the others as they are), an embedded entry, `GET /path`, a
+draft, a global, a taxonomy's term, the `content` of a type that names blocks or not, and a rich text
+field in a block's data. So `42`, `"x"`, `true`, `[]`, `""`, text that does not parse, `{}`, `{"a":1}`,
+`{"type":"paragraph","content":[]}`, `{"type":"Doc","content":[]}`, `{"type":"doc"}` with no `content`
+and `{"type":"doc","content":5}` all read as null. A required field reads as null too. Unspecified: a `content` that is `{}` or an object keyed `0`,
+`1`, ... (PHP decodes it as a list), and a string holding a lone surrogate escape (PHP and Rust: null; Go
+answers it as stored, except in the content of a type that names blocks). A write is held to "Writing a document" as ever; whether
+a later write that leaves such a field out is refused is "Update"'s question. (The content of a type that names blocks reads its blocks'
+data as "Blocks" says, relations to a depth among them.) A localized one, `content` among them,
 holds a document per locale, and a translation added without it holds null; a shared one holds the same
 document in every locale.
 
@@ -1786,18 +1809,20 @@ does not make an href safe to write into HTML unescaped.
 
 ### Blocks in a document
 
-Until slice 14 no type of this contract names blocks, and `block` is no node type: a `block` node
-anywhere in a document, `content` or a rich text field, at the root's top level or deeper, is a 422 like
-any node type not listed. (PHP: `Document.php:253`, a block is held only where the type names blocks.)
-Slice 14 says what a type naming blocks takes in its content, and how its blocks' data is read and
-written.
+`block` is a node type of one document alone: the `content` of a type that names blocks, at its root's top
+level and inside another block, as "Blocks" says. Anywhere else it is a 422 like any node type not listed:
+in a rich text field (one inside a block's data included), in the `content` of a type that names no
+blocks, and inside any other node (a paragraph, a quote, a list item) of any document
+(`Document.php:247-260`: a block is held only by a doc or another block, and only where the field names
+blocks).
 
 ### The fixture rich text
 
 `fixtures/seed.json` declares, after the earlier types:
 
 - `essay` (public), which the suite writes as it does `sample`: `lede`, rich text, required and shared,
-  beside the implicit `content`. No entries in the seed.
+  beside the implicit `content`. One entry in the seed, `1`, written in `en`, whose `lede` is `42`: no document,
+  which no write stores and every read answers as null ("Reading"). The seed command stores it as given.
 - `notice` (public global): `body`, rich text, optional and localized. Not written in the seed; the
   suite writes it, so **its first tests need it unwritten**, as `banner`'s do.
 
@@ -1934,8 +1959,8 @@ entry's id), `draft` (a draft's own id) and `locale`.
   `createdAt` and `updatedAt` `null`; `type` and `locale`; and **only the fields the draft holds**, shared
   and of the locale read, every other key absent. A default is not filled in.
 - A field the draft holds empty (`null` or blank) where the field is required reads unspecified: absent,
-  `null` or the field's empty value (PHP: `""` for text, `0` for a number, `false` for a boolean, absent
-  for the others).
+  `null` or the field's empty value (PHP: `""` for text, `0` for a number, `false` for a boolean, `null`
+  for rich text, absent for the others).
 
 ### Reading
 
@@ -2344,7 +2369,7 @@ trashing, restoring and deleting it for good, listing the library, the capabilit
 (`upload_media`, `edit_others_media`, `Policies/MediaPolicy.php`), `mainstay:media:reprocess` and
 `mainstay:media:move`, the admin's own 640-wide preview copy, and a signed-in editor's session reaching a
 restricted or trashed file at the public route (`MediaPolicy.php:23-30`, `Http/EditorSession.php`). Blade only:
-`Media::picture()`, `url()`, `temporaryUrl()`, `srcset`. Later slices: images in blocks (slice 14) and the
+`Media::picture()`, `url()`, `temporaryUrl()`, `srcset`. Images in blocks are under "Blocks". Later slices: the
 payload description of `/schema`. **No route of this contract uploads, changes, lists or trashes media**: the
 suite reads what the seed put there ("Seeding media").
 
@@ -2443,7 +2468,7 @@ not in it.
 
 ### Sizes and copies
 
-Every image is copied at every size any image field of any type declares, and at each size's **fractions**, in
+Every image is copied at every size any image field of any type or block declares, and at each size's **fractions**, in
 **both formats**, AVIF and WebP, an upload not knowing which field it is for (`Library.php:416-447`). Two fields
 declaring the same size share its copies. An app writes a copy when the image is stored or when it is first asked
 for; either way, every copy a payload names is served.
@@ -2669,8 +2694,8 @@ and `url()` there still print a restricted image or document with a signed addre
 ### No limits
 
 None beyond PHP's own, all of which are the upload's (admin-only): a document of at most `max_document_kb`, 20 MiB,
-and an image PHP has the memory to decode (`Library.php:192-196`, `504-524`). A field holds one item; a list of images
-waits for blocks (slice 14).
+and an image PHP has the memory to decode (`Library.php:192-196`, `504-524`). A field holds one item; several are
+several blocks, each holding one ("Blocks").
 
 ### Seeding media
 
@@ -2731,6 +2756,246 @@ Albums: 1 (`en`, `nl`) holds 11, 21, `proof` 12 and `backdrop` 13 in `en` and 12
 22, `backdrop` 14 in `nl`; 3 (`en`) holds only trashed items, 15 and 23; 4 (`en`) holds ids the library never had,
 999, 998 and 997; 5 (`nl`) holds 13 and 21; 6 (`en`, `nl`) holds 12 alone.
 
+## Blocks
+
+A **site block** is a part of a page the site declares, a hero, a grid of tiles, a figure, with **fields of its own**,
+declared as an entry's are. A type that **names blocks** holds them in its implicit `content`, among the text, and a
+block that names blocks holds them inside it, its **inner blocks** (`Content/Block.php`, `Fields/Blocks.php`,
+`Fields/Content.php`). Blocks are data: an app takes a content, checks every block in it against its declaration and
+every field against the field's rules, stores it and answers it, each block's data read as the same fields of an entry
+are, relations to a depth and images with their copies. No app renders a block over the API; drawing one (PHP's view
+`blocks.<handle>`, `@field`, `@inner`), the admin's page builder and its editor are not part of this contract.
+
+### Declaring blocks
+
+A block is declared by
+
+- `handle`: what a stored block's `type` says, lower snake_case `[a-z][a-z0-9_]*`, unique among the blocks (PHP: the
+  class name with `Str::snake`, `Block.php:63-66`; two blocks of one handle are refused, `Mainstay.php:770-781`). A block
+  handle may equal a type's: the two are never in one list.
+- `fields`: a list as a type's ("Declaring a type"), of any field type but `terms` (`Mainstay.php:958-967`: only an
+  entry holds terms), with `required`, `max`, `min`, `default`, `options`, `to`, `many`, `sizes` and `accept` as there.
+  A field is never `localized` (a block is translated with the content holding it) nor `internal` (a block is read whole),
+  and none is named `id` (`Blocks.php:78-96`). Names follow "Declaring a type" except that the entry's reserved names
+  are not reserved here: a block may hold a `title` or a `type`. A block may hold no field at all.
+- `blocks` (optional): the blocks it holds inside it, by handle, itself among them if it likes; and `text` (optional,
+  `false` where not declared): whether it also holds text among them (PHP's `#[Blocks([...], text: true)]` on the block
+  class, `Blocks.php:52-74`). A block declaring neither holds nothing inside it. A block declaring `text` with no
+  `blocks` holds text alone.
+
+An **entry type** names blocks with `blocks`, the handles its content takes at its top level, each once (PHP's
+`#[Blocks([...])]` on the type, `Mainstay.php:882-930`). Its content holds text at its top level whatever it names. A
+global and a taxonomy name none in this contract: their `content` (a taxonomy's) holds text alone. PHP names blocks only
+for a type with a page, a `#[Route]` or the admin's `HoldsPage` (`Mainstay.php:917-921`); that is the admin's matter
+(somewhere to edit a block on), not seen over the API, and the other apps may let any entry type name blocks. (PHP also
+lets a routed taxonomy and a global edited as a page, the parts plugin's, name blocks: not in this contract.)
+
+A type's description says nothing of its blocks: `input.properties.content` is the document root of "Rich text", as for
+a type that names none (`RichText.php:76-85`; PHP's own `/schema`, out of scope, describes no block either,
+`Api/Schema.php:118-120`).
+
+### The block node
+
+In the content of a type that names blocks, a block is a node of the document:
+
+```json
+{"type":"block","attrs":{"id":"hero-1","type":"hero","data":{"headline":"Front","intro":null,"tone":"dark","wide":true}},
+ "content":[...]}
+```
+
+- `type`: `block`, exactly.
+- `attrs`: an object with exactly `id`, `type` and `data`:
+  - `id`: the block's id, a string of 1 to 255 characters, unique among all the blocks of the document ("Ids" below);
+  - `type`: the block's handle;
+  - `data`: an object, the block's fields by name.
+- `content` (optional): what the block holds inside it, a list of nodes: blocks it names, and, where it holds text, the
+  block nodes of "Rich text", "The document" (`paragraph`, `heading`, `blockquote`, `code_block`, `bullet_list`,
+  `ordered_list`, `horizontal_rule`). A block holding nothing inside it has no `content`.
+- `marks` (optional): `[]` alone, as every node that is no inline node takes no mark. Given, it is stored and
+  answered back.
+
+No other member, and no `text`. **Where a block may be**: in the root's `content`, of a type its type names; and in the
+`content` of another block, of a type that block names. Nowhere else: never inside a paragraph, heading, quote, list or
+list item, never in a rich text field, a block's included, and never in the content of a type that names no blocks
+("Rich text", "Blocks in a document"; `Document.php:247-260`). Text stays where "Rich text" puts it: inline nodes only in
+a paragraph, heading or code block, so a block holding text holds it in paragraphs and the like, never a bare `text`.
+
+The rest of the document is "Rich text"'s in every rule: the closed schema, the root holding at least one node (a
+block counts), text and hrefs taken and answered as written.
+
+### Writing blocks
+
+A create, an update, a translation added and a draft's save write the content of a type that names blocks under every
+rule of "Rich text", "Writing a document" (left out, null, blank, a document) and these:
+
+**What may be where.** A block whose `type` is not one its place names is a 422: a handle no block has (`retired`), one
+named only elsewhere (a `tile` at the top level where the type names `tile` only inside a grid), one spelled in another
+case (`Hero`). So is a block inside one that holds none, text inside one that holds no text, a block where a block may
+not be, `attrs` missing, null or not an object, a member of `attrs` beside the three, a `type` that is not a string,
+`data` that is a string, a number, a boolean or a list holding something, `content` that is not a list (`null`
+included) and `marks` that are not `[]`. `"data": null`, `"data": []` and a blank string are no data, read as `{}`
+(`Fields/Content.php:81-112`, `Blocks.php:102-127`).
+
+**Strings.** A block's `attrs` are values, not text: every string in them, its `id`, its `type` and every string in its
+`data`, is stripped at both ends and blank is null as "Create", "The data" says (`" hero "` is `hero`, `" kept "` is
+`kept`). Everything else in the content is a document's and is kept as written: the text around the blocks, the text
+inside them, and a rich text field in a block's data, which is a document of its own ("Rich text", "Writing a
+document"). PHP: `ApiController.php:207-276` takes the content as sent and only the blocks' attrs as stripped.
+
+**Data.** `data` holds the block's fields by the names declared; any other key is a 422 (unlike an entry's unknown key,
+a value fault naming `content`, below). Left out, null, `[]` or blank, `data` is `{}`. Each field is written as the same field of an entry
+on a **create** ("Create", "The data", "Each field"): left out, its `default`, `false` for a required boolean, null
+where optional (`[]` for a list relation), a 422 where required; `null` or blank, null, `false` for a required boolean,
+a 422 for any other required field; a value of the field's JSON type within its constraints, or a 422; relations,
+images, files and documents as "Relations", "Media" and "Rich text" say. A block is written whole every time: a field
+it leaves out takes its default again, whatever the block held before (there is no update of one block; the content is
+one value, given whole or left out).
+
+**Ids.** An `id` left out, null or blank (once stripped) is given one by the app: a string of 1 to 255 characters no
+other block of the document holds, which the block keeps (PHP: a ULID, `Blocks.php:255-268`). Every later read answers
+the id stored, until a write gives the block another. A given id is kept as written once stripped: any string of up to
+255 characters, `é <b>` included. An id that is not a string (a number) or longer is a 422, and so is one id given to
+two blocks **anywhere** in the document: side by side, a block and one inside it, blocks inside two different grids,
+at any depths (`Content.php:68-145`). Ids are compared once stripped, character for character: ` a ` and `a` are one
+id, `a` and `A` two, `1` and `01` two. Only the ids of blocks count: a block's data is not looked into, so a string
+in it, or text in a rich text field of it (which holds no blocks), that reads like an id is no second holder of it.
+Blank ids are none, and each such block is given its own. Like every fault of the content it is a 422 keyed by
+`content`, a place allowed (PHP keys the later block's id, `content.content.1.content.0.attrs.id`), and nothing is
+written. A draft's save is refused the same way. Each locale's content is its own document ("Locales" below).
+An id says which block is which across writes: moving a block keeps its id, and an app keeps no other identity.
+
+**What a block holds inside it** is written as the content is: its blocks by its own list, each checked the same way,
+to any depth. A block written with `"content": []` holds nothing and is answered without `content`.
+
+**Errors.** A fault anywhere in the content, in a node, a block's attrs or a field of its data, is a value fault of
+`content`: the create's 422 with `errors` ("Create", "Errors"), keyed by `content` or by `content` followed by `.` and a
+place (`content.content.3.attrs.data.headline`, `content.content.0.content.1.attrs.type`); which place is not part of
+the contract, and the suite compares the part before the first `.`. A target or an item that is not there may be
+reported only once the request has no other value fault, as "Relations" says.
+
+**The answer**, and every read after it, holds the content as "Reading blocks" says: the text as written, each block
+with its id (given or written), its type, its data with every declared field, read at depth 1, and its inner blocks.
+
+### Reading blocks
+
+The content of a type that names blocks reads in every payload, a listing, an embedded entry, `GET /path` and a draft
+included, as stored, except each block's `data` (`Content.php:195-281`, `Payload.php:64-83`):
+
+- `data` holds **every field the block declares**, in any order, each read as the same field of an entry is, and
+  nothing else: `{}` for a block with no field.
+- A **relation** field in a block reads at the read's depth exactly as one on the entry holding the content: at depth 0
+  its references; at depth `d` ≥ 1 each target the reader may embed as its payload at depth `d - 1`, each other one as
+  its reference ("Relations", "Reading: depth"). A block is no level of depth: a tile's person in a grid in a column reads
+  as the entry's own relation would.
+- An **image** or **file** field reads as on an entry ("Media"): the item whole with the copies the field's sizes name,
+  its id where it is missing.
+- A **rich text** field reads as its document, or null.
+
+**Access.** Who reads the content reads every block in it: there is no internal block or block field. A block's
+relation to a type the reader may not read stays a reference (a private type to nobody), and a **restricted** image or
+document reads as its **id** to a caller without a token, at every depth, wherever the block is
+(`Payload.php:20-25`, `85-88`). An embedded target holds the internal fields of its own type only where the reader
+sees them.
+
+**Locales.** `content` is localized: each locale holds its own document and its own blocks, which may share ids or not.
+A translation added without `content` holds null. A target not written in the locale read reads as its reference, as
+anywhere. An image's alt text and a document's title are the locale read's.
+
+**What a write never stores**, a seed or a database edited by hand may hold; a read then answers what a write would
+have made of it, never a 500 for any of these (`Content.php:218-254`, `Blocks.php:136-160`, `210-253`):
+
+- a block whose type its place does not name (a handle no block has any more, or one named elsewhere) is not there,
+  with everything inside it;
+- text inside a block that holds no text, and blocks inside one that holds none, are not there;
+- a key of `data` its block does not declare is not there;
+- a value past a `max`, a `min` or `options` its field declares now is answered as stored, as an entry's is (writing
+  it back is the 422 any write of it is);
+- a field the stored block lacks reads its `default`, else as left out on a create (null, `[]`, `false` for a required
+  boolean); a required field of another type that lacks one reads unspecified (PHP: its type's empty value, `""` or 0);
+- a block left holding nothing has no `content`.
+
+- a block whose `type` is no string, or a handle with spaces around it (`" callout "`), names no block: it is not there;
+- an `id` that is no string reads as a new id, as a blank one does;
+- `data` that is no object (`5`, `"x"`, `[1]`) reads as a block stored with no data: each field its default, else as
+  left out on a create;
+- a rich text field in `data` holding no document (`42`, `{}`) reads as null ("Rich text", "Reading").
+
+So writing back a read drops what a read left out. Unspecified: a stored block whose `id` is missing or blank (PHP gives
+it a new id on every read), one whose field other than rich text holds a value it cannot read (PHP: a 500), and a
+content whose read leaves no node.
+
+**One id stored twice.** No write stores it, but a content written before this was refused may hold it (PHP took one
+id at different places until slice 14). A read answers it 200, never a 500, and its blocks **distinct ids**: one
+holder of a stored id (PHP: the first in document order) the stored id, every other a new one, which is another on each
+read (`Content.php:271-273`). A later write of that locale that leaves `content` out (an update, a draft's save, the
+publish of a draft that does not hold `content`) checks the content **stored live** in that locale and is a 422 keyed by
+`content`, writing nothing. A draft's save is checked so even where the draft already holds a `content` of its own,
+which is not what is checked. One that gives `content` (and the publish of a draft that holds it) is checked as given
+instead, so writing back a read stores the ids that read answered, and later reads answer them. A locale with nothing
+stored live has nothing to check.
+
+### What a content already holds
+
+On an update, a translation's write, a draft's save and a publish, a relation target or an image or file the content
+**already holds** is not checked again: **anywhere** in the content of the locale written, in any block at any depth,
+it may be given back, moved to another block or named by another block too, and a target or item trashed since is
+taken (`ContentStore.php:2298-2335`, which compares type and id over the whole field). One the content does not hold
+must be there, as anywhere else; a trashed target held by another field or another entry is no help.
+
+### Where and sort
+
+Nothing of a block is a `where` key or a `sort` key: `content` is none ("Rich text", "Where and sort"), and a block's
+field is no field of the type (`{"headline":"Front"}`, `{"content.hero":1}` are keys the type does not have). A 422,
+to nobody as to a token.
+
+### Drafts of blocks
+
+A draft holds the content as any field ("Drafts"): saved whole, compared whole with what is live (a content equal to
+it is no change: a save holding only that answers 204), and read with each block's data as "Reading blocks" says, at
+depth 1. A save checks every rule above but `required`: a block's required field may be left out, null or blank in a
+draft, and reads unspecified there (PHP: the field's empty value). Publish refuses it with a 422 keyed by `content`
+(a place may follow), and writes nothing. A block saved without an id is given one at the save; the draft and the
+publish keep it.
+
+### No limits
+
+None beyond PHP's own (the owner's decision): no count of blocks, a body of up to 1 MiB, and no depth of blocks inside
+blocks beyond the document's ("Rich text", "Writing a document", "How deep"). What every app takes: 100 levels as
+MySQL's `JSON_DEPTH` counts them, which is 48 columns inside each other (PHP on MySQL stops there). PHP on PostgreSQL and
+SQLite, and the Rust and Go apps on every database, take 252 blocks inside each other, which is about as deep as a body
+of 512 arrays and objects holds; the apps take more. Deeper is taken or refused with a 422, and is never a 500, on any route: a write,
+a read at any depth, a draft, its publish, an embedding.
+
+### The fixture blocks
+
+`fixtures/seed.json` declares `blocks`, a list beside `types`, each with `handle`, `fields` and optionally `blocks` and
+`text`, and two types that name them:
+
+| block | fields | holds inside it |
+| --- | --- | --- |
+| `hero` | `headline` (text, required, `max` 40), `intro` (textarea), `tone` (select `light`, `dark`, required, default `light`), `wide` (boolean, required, default `false`) | nothing |
+| `tile` | `title` (text, required), `span` (integer, required, 1 to 4, default 1), `weight` (number, 0 to 10), `day` (date), `at` (moment), `person` (relation to one `person`), `refs` (relation to a list of `person` and `dossier`), `sample` (relation to one `sample`) | nothing |
+| `figure` | `photo` (image, required, `strip` `[200, 50]`, a size no other field declares), `caption` (text), `attachment` (file, `pdf`) | nothing |
+| `callout` | `body` (rich text) | nothing |
+| `grid` | `columns` (integer, required, 1 to 6, default 3) | `tile` |
+| `column` | none | `tile`, `figure`, `callout`, `column`, and text |
+
+- `landing` (public, route `/landing/{slug}`, `slug` text required and localized), naming `hero`, `grid`, `column`,
+  `figure` and `callout`. No entries in the seed; the suite writes it as it does `sample`.
+- `showcase` (public, no route; PHP: `HoldsPage`), naming the same five. Its two entries hold content stored as given,
+  which a seed command stores without checking it:
+  - 1 (`en`, `nl`): in `en` a paragraph; `hero-1`; `grid-1` holding `tile-1` (person 1; refs person 2 and dossier 1,
+    private) and `tile-2` (person 3; refs dossier 2, both `en` only); `figure-1` (image 11, file 21), `figure-2`
+    (image 14, restricted), `figure-3` (image 15 and file 23, trashed); `column-1` holding a heading and `column-2`
+    holding `callout-1`. In `nl` `hero-1` and `grid-1` holding `tile-1` (person 3, refs dossier 2 and dossier 1).
+  - 2 (`en`): what no write stores, as "Reading blocks" lists it: a block of the handle `retired`, a `tile` at the top
+    level, a hero lacking three fields (`hero-2`) and one with a key it does not declare (`hero-3`), a grid holding
+    text, a tile and a `retired` block (`grid-2`), a hero holding a tile (`hero-4`), a grid with `"content": []`
+    (`grid-3`), and a paragraph.
+
+The suite updates no seeded showcase: it gives showcase 1's content back in a draft equal to what is live (204), and
+saves a draft of it that it discards.
+
 ## Refusals
 
 Every refusal is `{"message": "<text>"}` and nothing else, `Content-Type: application/json`
@@ -2778,7 +3043,8 @@ non-empty.
 | 422 | `GET /path` with a bad `locale` or `depth` ("Paths") |
 | 405 | any method but `GET` on `/path` |
 | 422 | a write or a draft's publish, of a routed type, whose placeholder value is no path segment, or whose path another entry holds, is past 255 characters or is answered by another locale or a route of the app's, `errors` keyed by the fields the patterns name or `uri`; a draft's save with a placeholder value that is no path segment ("Paths") |
-| 422 | a rich text field, `content` included, written with anything but a document of the closed schema (a node type, mark, member or attribute not listed, nesting not allowed, a link whose href is not taken, a `block` node), or a required one left out, null or blank; `where` or `sort` on one ("Rich text") |
+| 422 | a rich text field, `content` included, written with anything but a document of the closed schema (a node type, mark, member or attribute not listed, nesting not allowed, a link whose href is not taken, a `block` node where no blocks are taken), or a required one left out, null or blank; `where` or `sort` on one ("Rich text") |
+| 422 | the content of a type naming blocks written, saved or published with a block of a type its place does not name, a block or text where its place holds none, a block's `attrs`, `id` or `data` of the wrong shape, one id on two blocks anywhere in the content, a key its block does not declare, or a field value its field does not take (a required one left out, null or blank on a write or a publish, not on a draft's save); `errors` keyed by `content`, a place inside it allowed ("Blocks") |
 | 422 | an image or file field written with anything but an id, or the id of an item the library does not hold, a trashed one, or one of a kind the field does not take, unless the field already holds it; a required one left out, null or blank; `where` on one with an operator but `=`, `!=`, `in`, `not_in` or a value that is no id; `sort` by one ("Media") |
 | 403 | the media route's signed form with a signature or expiry missing, changed or past, or signed for another file; its body is not looked at ("Media", "The media route") |
 | 404 | the media route for a name of no file it serves: no item, a restricted item's file at the public route, a trashed item's, an original, a copy not written, a name of another shape; the same answer for each well-formed name, not JSON, its body not looked at ("Media", "The media route") |
@@ -3008,8 +3274,9 @@ delete, a global's write and the draft routes check in their own order, under "C
     its indentation, and a root `" doc "` was read as `doc`. A bug (the admin posts its document as one
     JSON string, which is stripped only at its ends). **Fixed in PHP** for this slice:
     `ApiController::documents()` takes each rich text field's document from the body as sent
-    (`Http/ApiController.php:154-188`), for creates, updates, global writes and drafts. Not for the
-    content of a type naming blocks, whose blocks' data are fields of their own: slice 14's to decide.
+    (`Http/ApiController.php:154-188`), for creates, updates, global writes and drafts. The content of
+    a type naming blocks, whose blocks' data are fields of their own, was left stripped whole; slice 14
+    settles it (123).
 88. A member a node or mark does not take was stored and answered (`{"type":"paragraph","onclick":"..."}`,
     a member beside the root's, `text` on a paragraph, `{"type":"strong","style":"..."}`), and `null` for
     `attrs`, `content` or `marks` was read as left out and stored as null. **Fixed in PHP**
@@ -3125,3 +3392,37 @@ delete, a global's write and the draft routes check in their own order, under "C
     such a copy 404 ("Media", "The media route"), which the Rust and Go apps do; the suite asks for neither.
 122. A trailing `/` after a file's name is the same file (the router strips it), and `HEAD` and `Range` are
     answered as for any file (`206`). Unspecified.
+123. The content of a type naming blocks was stripped whole by `TrimStrings` and `ConvertEmptyStringsToNull`, which 87
+    fixed for every other document: `"Hello "` before a bold word lost its space inside such a content, a text node of
+    whitespace alone was refused as having no text, code lost its indentation, and a rich text field in a block's data
+    was stripped the same way. Lost data, **fixed in PHP** with this slice: `ApiController::documents()` takes such a
+    content as sent and only each block's `attrs` as stripped, a rich text field in them as sent again
+    (`Http/ApiController.php:207-276`); `ApiTest::a_content_naming_blocks_keeps_its_text_as_sent_and_strips_its_blocks_fields`
+    holds it, and the suite tests it ("Blocks", "Writing blocks", "Strings").
+124. A block's data takes the leniency of 39 and 116 (`"2"` on an integer or number, `"1"` and `1` on a boolean, a date
+    as `2026-3-5`, a number read as a Unix time, a moment with no zone or with an offset converted, a string relation or
+    media id) and a string holding NUL inside it. The contract refuses each (a value must have the field's JSON type, the
+    owner's decision); not tested.
+125. A block's `"attrs": []` is read as an object with no type (422), as 90 takes an empty list for an object; a block's
+    `content` given as an object keyed `0`, `1`, ... is read as the list. Unspecified; untested. (`"data": null`, `[]`
+    and a blank string as `{}` are the contract, "Blocks".)
+126. One id given to two blocks that are not side by side (a block and one inside it, or blocks in two grids) was
+    stored for both, and every read answered the later block a new ULID, a different one each read, so no read showed
+    the id stored and a write giving back a read stored yet another. The owner decided one id is one block's in the
+    whole document: **fixed in PHP** with this slice, a 422 keyed by the later block's id and nothing written
+    (`Content.php:68-145`, which replaces `distinct:strict` among siblings); a content stored before still reads, and a
+    write leaving it as stored is refused ("Blocks", "Reading blocks"). `ContentTest::one_id_is_one_blocks_anywhere_in_the_content`
+    holds it, and the suite tests the refusal at every depth ("Blocks", "Writing blocks", "Ids"). PHP's
+    `mainstay:schema:check` and `mainstay:sync` report such a stored row as one its field refuses, as they do every
+    stored value a save would refuse.
+127. PHP names blocks only for a type with a page, a route or the admin's `HoldsPage` (`Mainstay.php:917-921`), and also
+    for a routed taxonomy and a global edited as a page (the parts plugin). The contract names blocks on entry types
+    only and lets the other apps take them on any entry type; nothing of it shows over the API.
+128. A stored block whose field (other than rich text) holds what it cannot read fails the whole read
+    (`Blocks.php:210-253`, an uncaught `InvalidArgumentException`: a 500); a stored block with no `id` is answered a new
+    ULID on every read. Only a database edited around the app holds either; unspecified. A block whose `data` is not
+    an object or whose `id` is not a string, and a stored rich text value that is no document anywhere (a column, a
+    draft, a block's data, unparsable text among them), were a 500 too: the owner decided they read as the Rust and
+    Go apps read them, **fixed in PHP** ("Rich text", "Reading"; "Blocks", "Reading blocks"). A required rich text
+    field reads null there too, as the owner decided: the API answers null while the typed property, which cannot
+    hold null, stays unset for a PHP site's own templates. `ContentTest`, `RichTextTest` and `ApiTest` hold it.

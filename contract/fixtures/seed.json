@@ -883,6 +883,205 @@
           "required": false
         }
       ]
+    },
+    {
+      "handle": "landing",
+      "label": "Landing",
+      "plural": "landings",
+      "public": true,
+      "route": "/landing/{slug}",
+      "blocks": [
+        "hero",
+        "grid",
+        "column",
+        "figure",
+        "callout"
+      ],
+      "fields": [
+        {
+          "name": "slug",
+          "type": "text",
+          "required": true,
+          "localized": true
+        }
+      ]
+    },
+    {
+      "handle": "showcase",
+      "label": "Showcase",
+      "plural": "showcases",
+      "public": true,
+      "blocks": [
+        "hero",
+        "grid",
+        "column",
+        "figure",
+        "callout"
+      ],
+      "fields": []
+    }
+  ],
+  "blocks": [
+    {
+      "handle": "hero",
+      "fields": [
+        {
+          "name": "headline",
+          "type": "text",
+          "required": true,
+          "max": 40
+        },
+        {
+          "name": "intro",
+          "type": "textarea",
+          "required": false
+        },
+        {
+          "name": "tone",
+          "type": "select",
+          "required": true,
+          "options": [
+            "light",
+            "dark"
+          ],
+          "default": "light"
+        },
+        {
+          "name": "wide",
+          "type": "boolean",
+          "required": true,
+          "default": false
+        }
+      ]
+    },
+    {
+      "handle": "tile",
+      "fields": [
+        {
+          "name": "title",
+          "type": "text",
+          "required": true
+        },
+        {
+          "name": "span",
+          "type": "integer",
+          "required": true,
+          "min": 1,
+          "max": 4,
+          "default": 1
+        },
+        {
+          "name": "weight",
+          "type": "number",
+          "required": false,
+          "min": 0,
+          "max": 10
+        },
+        {
+          "name": "day",
+          "type": "date",
+          "required": false
+        },
+        {
+          "name": "at",
+          "type": "moment",
+          "required": false
+        },
+        {
+          "name": "person",
+          "type": "relation",
+          "required": false,
+          "to": [
+            "person"
+          ],
+          "many": false
+        },
+        {
+          "name": "refs",
+          "type": "relation",
+          "required": false,
+          "to": [
+            "person",
+            "dossier"
+          ],
+          "many": true
+        },
+        {
+          "name": "sample",
+          "type": "relation",
+          "required": false,
+          "to": [
+            "sample"
+          ],
+          "many": false
+        }
+      ]
+    },
+    {
+      "handle": "figure",
+      "fields": [
+        {
+          "name": "photo",
+          "type": "image",
+          "required": true,
+          "sizes": {
+            "strip": [
+              200,
+              50
+            ]
+          }
+        },
+        {
+          "name": "caption",
+          "type": "text",
+          "required": false
+        },
+        {
+          "name": "attachment",
+          "type": "file",
+          "required": false,
+          "accept": [
+            "pdf"
+          ]
+        }
+      ]
+    },
+    {
+      "handle": "callout",
+      "fields": [
+        {
+          "name": "body",
+          "type": "richText",
+          "required": false
+        }
+      ]
+    },
+    {
+      "handle": "grid",
+      "blocks": [
+        "tile"
+      ],
+      "fields": [
+        {
+          "name": "columns",
+          "type": "integer",
+          "required": true,
+          "min": 1,
+          "max": 6,
+          "default": 3
+        }
+      ]
+    },
+    {
+      "handle": "column",
+      "blocks": [
+        "tile",
+        "figure",
+        "callout",
+        "column"
+      ],
+      "text": true,
+      "fields": []
     }
   ],
   "media": [
@@ -2180,6 +2379,420 @@
           },
           "nl": {
             "title": "Gespiegeld"
+          }
+        }
+      }
+    ],
+    "showcase": [
+      {
+        "id": 1,
+        "createdAt": "2026-04-01T09:00:00Z",
+        "updatedAt": "2026-04-02T09:00:00Z",
+        "fields": {},
+        "translations": {
+          "en": {
+            "title": "Front",
+            "content": {
+              "type": "doc",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Welcome "
+                    },
+                    {
+                      "type": "text",
+                      "text": "home",
+                      "marks": [
+                        {
+                          "type": "strong"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "block",
+                  "attrs": {
+                    "id": "hero-1",
+                    "type": "hero",
+                    "data": {
+                      "headline": "Front",
+                      "intro": "Line one\nLine two",
+                      "tone": "dark",
+                      "wide": true
+                    }
+                  }
+                },
+                {
+                  "type": "block",
+                  "attrs": {
+                    "id": "grid-1",
+                    "type": "grid",
+                    "data": {
+                      "columns": 2
+                    }
+                  },
+                  "content": [
+                    {
+                      "type": "block",
+                      "attrs": {
+                        "id": "tile-1",
+                        "type": "tile",
+                        "data": {
+                          "title": "Ada",
+                          "span": 2,
+                          "weight": 7.5,
+                          "day": "2026-03-05",
+                          "at": "2026-03-05T10:00:00Z",
+                          "person": 1,
+                          "refs": [
+                            {
+                              "type": "person",
+                              "id": 2
+                            },
+                            {
+                              "type": "dossier",
+                              "id": 1
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "type": "block",
+                      "attrs": {
+                        "id": "tile-2",
+                        "type": "tile",
+                        "data": {
+                          "title": "Cleo",
+                          "span": 1,
+                          "weight": null,
+                          "day": null,
+                          "at": null,
+                          "person": 3,
+                          "refs": [
+                            {
+                              "type": "dossier",
+                              "id": 2
+                            }
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "type": "block",
+                  "attrs": {
+                    "id": "figure-1",
+                    "type": "figure",
+                    "data": {
+                      "photo": 11,
+                      "caption": "Split",
+                      "attachment": 21
+                    }
+                  }
+                },
+                {
+                  "type": "block",
+                  "attrs": {
+                    "id": "figure-2",
+                    "type": "figure",
+                    "data": {
+                      "photo": 14,
+                      "caption": null,
+                      "attachment": null
+                    }
+                  }
+                },
+                {
+                  "type": "block",
+                  "attrs": {
+                    "id": "figure-3",
+                    "type": "figure",
+                    "data": {
+                      "photo": 15,
+                      "caption": "Gone",
+                      "attachment": 23
+                    }
+                  }
+                },
+                {
+                  "type": "block",
+                  "attrs": {
+                    "id": "column-1",
+                    "type": "column",
+                    "data": {}
+                  },
+                  "content": [
+                    {
+                      "type": "heading",
+                      "attrs": {
+                        "level": 3
+                      },
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "Inside"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "block",
+                      "attrs": {
+                        "id": "column-2",
+                        "type": "column",
+                        "data": {}
+                      },
+                      "content": [
+                        {
+                          "type": "block",
+                          "attrs": {
+                            "id": "callout-1",
+                            "type": "callout",
+                            "data": {
+                              "body": {
+                                "type": "doc",
+                                "content": [
+                                  {
+                                    "type": "paragraph",
+                                    "content": [
+                                      {
+                                        "type": "text",
+                                        "text": "Deep "
+                                      },
+                                      {
+                                        "type": "text",
+                                        "text": "down",
+                                        "marks": [
+                                          {
+                                            "type": "em"
+                                          }
+                                        ]
+                                      }
+                                    ]
+                                  }
+                                ]
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "nl": {
+            "title": "Voorkant",
+            "content": {
+              "type": "doc",
+              "content": [
+                {
+                  "type": "block",
+                  "attrs": {
+                    "id": "hero-1",
+                    "type": "hero",
+                    "data": {
+                      "headline": "Voorpagina",
+                      "intro": null,
+                      "tone": "light",
+                      "wide": false
+                    }
+                  }
+                },
+                {
+                  "type": "block",
+                  "attrs": {
+                    "id": "grid-1",
+                    "type": "grid",
+                    "data": {
+                      "columns": 1
+                    }
+                  },
+                  "content": [
+                    {
+                      "type": "block",
+                      "attrs": {
+                        "id": "tile-1",
+                        "type": "tile",
+                        "data": {
+                          "title": "Cleo",
+                          "span": 1,
+                          "weight": null,
+                          "day": null,
+                          "at": null,
+                          "person": 3,
+                          "refs": [
+                            {
+                              "type": "dossier",
+                              "id": 2
+                            },
+                            {
+                              "type": "dossier",
+                              "id": 1
+                            }
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      },
+      {
+        "id": 2,
+        "createdAt": "2026-04-01T10:00:00Z",
+        "updatedAt": "2026-04-02T10:00:00Z",
+        "fields": {},
+        "translations": {
+          "en": {
+            "title": "Leftovers",
+            "content": {
+              "type": "doc",
+              "content": [
+                {
+                  "type": "block",
+                  "attrs": {
+                    "id": "old-1",
+                    "type": "retired",
+                    "data": {
+                      "x": 1
+                    }
+                  }
+                },
+                {
+                  "type": "block",
+                  "attrs": {
+                    "id": "stray-1",
+                    "type": "tile",
+                    "data": {
+                      "title": "Stray"
+                    }
+                  }
+                },
+                {
+                  "type": "block",
+                  "attrs": {
+                    "id": "hero-2",
+                    "type": "hero",
+                    "data": {
+                      "headline": "Partial"
+                    }
+                  }
+                },
+                {
+                  "type": "block",
+                  "attrs": {
+                    "id": "hero-3",
+                    "type": "hero",
+                    "data": {
+                      "headline": "Extra",
+                      "colour": "red"
+                    }
+                  }
+                },
+                {
+                  "type": "block",
+                  "attrs": {
+                    "id": "grid-2",
+                    "type": "grid",
+                    "data": {}
+                  },
+                  "content": [
+                    {
+                      "type": "paragraph",
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "stray text"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "block",
+                      "attrs": {
+                        "id": "tile-3",
+                        "type": "tile",
+                        "data": {
+                          "title": "Kept"
+                        }
+                      }
+                    },
+                    {
+                      "type": "block",
+                      "attrs": {
+                        "id": "old-2",
+                        "type": "retired",
+                        "data": {}
+                      }
+                    }
+                  ]
+                },
+                {
+                  "type": "block",
+                  "attrs": {
+                    "id": "hero-4",
+                    "type": "hero",
+                    "data": {
+                      "headline": "Holds"
+                    }
+                  },
+                  "content": [
+                    {
+                      "type": "block",
+                      "attrs": {
+                        "id": "tile-4",
+                        "type": "tile",
+                        "data": {
+                          "title": "Inside a hero"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "type": "block",
+                  "attrs": {
+                    "id": "grid-3",
+                    "type": "grid",
+                    "data": {}
+                  },
+                  "content": []
+                },
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "After"
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      }
+    ],
+    "essay": [
+      {
+        "id": 1,
+        "createdAt": "2026-04-03T09:00:00Z",
+        "updatedAt": "2026-04-03T09:00:00Z",
+        "fields": {
+          "lede": 42
+        },
+        "translations": {
+          "en": {
+            "title": "Stored around"
           }
         }
       }
