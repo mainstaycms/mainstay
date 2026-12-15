@@ -55,6 +55,19 @@ func (c Caller) View(declared content.Type) (content.Type, bool) {
 	return declared, true
 }
 
+// Views is every type the caller may read, each as they read it, in
+// declaration order.
+func (c Caller) Views(declared content.Types) content.Types {
+	views := content.Types{}
+	for _, candidate := range declared {
+		if view, mayRead := c.View(candidate); mayRead {
+			views = append(views, view)
+		}
+	}
+
+	return views
+}
+
 // How many levels of relations a read may follow.
 const (
 	nobodyDepth = 1

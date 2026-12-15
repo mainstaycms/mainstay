@@ -54,12 +54,13 @@ func (i Input) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	}{plain(i), properties.Bytes()})
 }
 
-func (t Type) Describe() Description {
+// Describe is the type as a caller who may read the types in readable knows it.
+func (t Type) Describe(readable Types) Description {
 	fields := t.AllFields()
 	properties := make(map[string]map[string]any, len(fields))
 	required := make([]string, 0, len(fields))
 	for _, field := range fields {
-		properties[field.Name] = field.jsonSchema()
+		properties[field.Name] = field.inputSchema(readable)
 		required = append(required, field.Name)
 	}
 
@@ -78,9 +79,11 @@ func (t Type) Describe() Description {
 	}
 }
 
-func (f Field) jsonSchema() map[string]any {
+// inputSchema is what a write may give the field, which a scalar's payload is
+// held to as well.
+func (f Field) inputSchema(readable Types) map[string]any {
 	if f.HoldsRefs() {
-		return f.relationSchema()
+		return f.relationInputSchema(readable)
 	}
 	// No item is chosen by null, so the id admits it even where it is required.
 	if f.IsMedia() {
@@ -105,9 +108,7 @@ func (f Field) jsonSchema() map[string]any {
 	case Select:
 		schema["type"], schema["enum"] = "string", f.Options
 	case RichText:
-		// The root only: the contract describes the nodes.
-		schema["type"], schema["required"] = "object", []string{"type", "content"}
-		schema["properties"] = map[string]any{"type": map[string]any{"const": "doc"}, "content": map[string]any{"type": "array"}}
+		schema = documentSchema(map[string]any{"type": "array"})
 	}
 
 	if f.Type == Integer || f.Type == Number {

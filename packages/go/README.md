@@ -1,9 +1,9 @@
 # Mainstay, Go
 
-Slices 1 to 14 of Mainstay as a native app on [Laravel for Go](https://laravel.com/go/docs): the content
+Slices 1 to 15 of Mainstay as a native app on [Laravel for Go](https://laravel.com/go/docs): the content
 API of `contract/api.openapi.yaml` (entries with scalar fields, locales, API tokens, `where`
 filtering, creating, updating, translating and trashing entries, reading and writing globals, relations between entries and
-`depth`, taxonomies and terms fields, rich text, drafts and publishing, paths, images and files, blocks), mounted at
+`depth`, taxonomies and terms fields, rich text, drafts and publishing, paths, images and files, blocks, the JSON Schema of what a caller is handed), mounted at
 `/api/mainstay`, with the media routes at `/media`. It passes the black-box suite in `contract/suite`.
 
 ## Run it
@@ -283,6 +283,23 @@ that are trashed or gone. A changed pattern moves no path until the entry is wri
 The content locales are `site.Locales` in `site/types.go`, the default first: `en` and `nl`.
 `?locale=` picks the one an entry is read in; an entry exists only in the locales it is written in,
 with no fallback.
+
+## The schema
+
+`GET /schema` answers the JSON Schema 2020-12 of every payload the caller may be handed: one definition per
+type it may read, at its handle, closed and requiring every key, beside `Document`, `Node`, `Image`, `ImageCopy`
+and `File`. It is generated from the declared fields (`content/schema.go`), which `GET /types` describes too:
+`Field.inputSchema` is what a write may give a field (`input`), and a scalar's payload is held to the same fragment,
+so the two cannot drift. A relation, terms, image, file or rich text field adds what a read hands out in place of an
+id (the target's definition, the image, the file, null for a rich text that holds no document). What a write takes
+is not in it.
+
+A caller is told the types it may read, and of each the internal fields it sees (`access.Caller.Views`). A
+relation to several types names them in `/schema` and in a type's `input` only to a caller who may read every one:
+to any other the reference's `type` is any string, which also takes the reference to a private target a read still
+hands out. So the document depends only on that class of caller, and `content.Schemas` builds it once per class and
+keeps the encoded bytes; a changed grant changes the class, so the next request is answered by the new one. The
+answer is `Cache-Control: private, no-store`.
 
 ## Content types
 

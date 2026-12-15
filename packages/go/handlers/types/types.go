@@ -10,13 +10,11 @@ import (
 )
 
 func Index(r *web.Request) *web.Response {
-	caller := access.CallerOf(r)
+	readable := access.CallerOf(r).Views(services.From(r).Types)
 
 	descriptions := []content.Description{}
-	for _, declared := range services.From(r).Types {
-		if view, mayRead := caller.View(declared); mayRead {
-			descriptions = append(descriptions, view.Describe())
-		}
+	for _, view := range readable {
+		descriptions = append(descriptions, view.Describe(readable))
 	}
 
 	return web.JSON(map[string]any{"data": descriptions})
@@ -28,5 +26,5 @@ func Show(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	return web.JSON(declared.Describe())
+	return web.JSON(declared.Describe(access.CallerOf(r).Views(services.From(r).Types)))
 }

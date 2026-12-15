@@ -18,6 +18,8 @@ type Services struct {
 	Locales content.Locales
 	// Addresses is where paths are served, and what else answers there.
 	Addresses paths.Addresses
+	// Schemas keeps what GET /schema answers each class of caller.
+	Schemas *content.Schemas
 }
 
 // The paths the app's own routes are served on; the framework serves its disks
@@ -37,7 +39,7 @@ func New(env *config.Env, app *laravel.App) Services {
 		panic(err)
 	}
 
-	return Services{Types: site.Types, Locales: site.Locales, Addresses: addresses}
+	return Services{Types: site.Types, Locales: site.Locales, Addresses: addresses, Schemas: &content.Schemas{}}
 }
 
 func From(ctx context.Context) *Services {

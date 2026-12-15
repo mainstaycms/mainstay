@@ -65,7 +65,7 @@ func TestValidateRefusesHandlesPHPKeeps(t *testing.T) {
 
 func TestDescribeTitlesAHandleWithEmptyWords(t *testing.T) {
 	for handle, want := range map[string]string{"a_": "A", "a__b": "AB", "blog_post": "BlogPost"} {
-		if got := (Type{Handle: handle}).Describe().Input.Title; got != want {
+		if got := (Type{Handle: handle}).Describe(nil).Input.Title; got != want {
 			t.Errorf("handle %q: title %q, want %q", handle, got, want)
 		}
 	}
@@ -76,7 +76,7 @@ func TestDescribeMakesOptionalFieldsNullable(t *testing.T) {
 		{Name: "mood", Type: Select, Options: []string{"calm"}},
 	}}
 
-	description := declared.Describe()
+	description := declared.Describe(nil)
 
 	if description.Input.Title != "BlogPost" {
 		t.Errorf("title %q, want BlogPost", description.Input.Title)
@@ -167,7 +167,7 @@ func TestAGlobalHasNoPluralNoTitleAndCapabilitiesNamedByItsHandle(t *testing.T) 
 	if got := banner.AllCapability(Publish); got != "publish_globals" {
 		t.Errorf("got %s", got)
 	}
-	if got := banner.Describe(); got.Shape != "global" || got.Input.Properties["title"] != nil || got.Routed {
+	if got := banner.Describe(nil); got.Shape != "global" || got.Input.Properties["title"] != nil || got.Routed {
 		t.Errorf("%+v", got)
 	}
 	if payload := banner.PayloadOf("en", Entry{Values: map[string]any{"heading": "h"}}, nil, Library{}); payload["title"] != nil || len(payload) != 6 {

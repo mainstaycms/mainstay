@@ -267,22 +267,44 @@ func (f Field) served(value any, embedded map[Ref]Payload) any {
 	return nil
 }
 
-// relationSchema is a relation's fragment of a type description. One to a single
-// entry admits null even where it is required, as the contract says.
-func (f Field) relationSchema() map[string]any {
-	one := map[string]any{"type": "integer"}
-	if len(f.To) > 1 {
-		one = map[string]any{
-			"type":                 "object",
-			"properties":           map[string]any{"type": map[string]any{"enum": f.To}, "id": map[string]any{"type": "integer"}},
-			"required":             []string{"type", "id"},
-			"additionalProperties": false,
-		}
-	}
+// relationInputSchema is a relation's fragment of a type description. One to a
+// single entry admits null even where it is required, as the contract says.
+func (f Field) relationInputSchema(readable Types) map[string]any {
+	one := f.referenceSchema(readable)
 	if f.IsList() {
 		return map[string]any{"type": "array", "items": one}
 	}
 	makeNullable(one)
 
 	return one
+}
+
+// referenceSchema is one target as a payload or a write names it.
+func (f Field) referenceSchema(readable Types) map[string]any {
+	to := f.Targets()
+	if len(to) == 1 {
+		return map[string]any{"type": "integer"}
+	}
+
+	// Naming the targets would tell a caller of those it may not read, while a
+	// read hands it the reference to one all the same.
+	typeOfReference := map[string]any{"type": "string"}
+	if len(f.readableTargets(readable)) == len(to) {
+		typeOfReference = map[string]any{"enum": to}
+	}
+
+	return map[string]any{
+		"type":                 "object",
+		"properties":           map[string]any{"type": typeOfReference, "id": map[string]any{"type": "integer"}},
+		"required":             []string{"type", "id"},
+		"additionalProperties": false,
+	}
+}
+
+func (f Field) readableTargets(readable Types) []string {
+	return slices.DeleteFunc(slices.Clone(f.Targets()), func(handle string) bool {
+		_, found := readable.Find(handle)
+
+		return !found
+	})
 }

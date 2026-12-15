@@ -374,3 +374,15 @@ func TestASeedDeletesEveryDraft(t *testing.T) {
 		t.Fatalf("%d drafts after a seed: %v", count, err)
 	}
 }
+
+func TestTheSchemaIsAnsweredToNobodyAndRefusedWrongMethods(t *testing.T) {
+	client := seededClient(t)
+
+	client.GetJSON(apiRoot+"/schema?locale=nope").AssertOK().
+		AssertHeader("Cache-Control", "private, no-store").
+		AssertJSONPath("$schema", "https://json-schema.org/draft/2020-12/schema").
+		AssertJSONPath("$defs.article.additionalProperties", false).
+		AssertJSONMissing("$defs.memo")
+	client.WithHeader("Authorization", "Bearer nope").GetJSON(apiRoot + "/schema").AssertStatus(401)
+	client.PostBody(apiRoot+"/schema", "application/json", []byte("{}")).AssertStatus(405)
+}

@@ -15,6 +15,7 @@ import (
 	"mainstay/handlers/entries"
 	"mainstay/handlers/globals"
 	"mainstay/handlers/path"
+	"mainstay/handlers/schema"
 	"mainstay/handlers/types"
 	"mainstay/middleware"
 )
@@ -27,6 +28,8 @@ func API(route *routing.Router, cfg *config.Config) {
 
 	route.Get("/types", types.Index)
 	route.Get("/types/{type}", types.Show)
+
+	route.Get("/schema", schema.Show)
 
 	route.Get("/entries/{type}", entries.Index)
 	route.Get("/entries/{type}/{id}", entries.Show).Where("id", routing.Number)

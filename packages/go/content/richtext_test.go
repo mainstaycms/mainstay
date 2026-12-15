@@ -90,7 +90,7 @@ func TestAWriteWithANameTwiceDeepInADocumentIsRefused(t *testing.T) {
 func TestADescriptionKeepsTheFieldsOrder(t *testing.T) {
 	declared := Type{Handle: "page", Fields: []Field{{Name: "aaa", Type: RichText, Required: true}}}
 
-	described, err := json.Marshal(declared.Describe())
+	described, err := json.Marshal(declared.Describe(Types{declared}))
 	if err != nil {
 		t.Fatal(err)
 	}
