@@ -525,3 +525,11 @@ class Showcase extends Entry implements HoldsPage
         return 'Showcases';
     }
 }
+
+/* MCP, slice 16: the global the suite writes over MCP, so every other global's first tests still find it unwritten. */
+#[PublicRead]
+class Slogan extends GlobalSet
+{
+    #[Text(required: true, localized: true)]
+    public string $line;
+}

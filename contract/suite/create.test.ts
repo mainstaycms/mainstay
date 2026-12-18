@@ -96,11 +96,14 @@ describe('who may create', () => {
   })
 
   it.each([
-    ['nobody', {}],
     ['a token with no capability', as('viewer')],
     ['a token that may create anything', admin],
   ])('tells %s that a type is not there with 404, before anything about the body', async (_name, headers) => {
     expectRefusal(await refused(() => create('nope', '{not json', headers)), 404)
+  })
+
+  it('refuses nobody a type that is not there with 401, as a private one, before anything about the body', async () => {
+    expectUnauthenticated(await refused(() => create('nope', '{not json', {})))
   })
 })
 

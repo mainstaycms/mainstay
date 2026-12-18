@@ -135,11 +135,9 @@ describe('which entry', () => {
     expectUnauthenticated(await trash('scrap', NO_SUCH_ID, {}))
   })
 
-  it.each([
-    ['nobody', {}],
-    ['a token that may delete anything', admin],
-  ])('tells %s that a type is not there with 404', async (_name, headers) => {
-    expectRefusal(await trash('nope', 1, headers), 404)
+  it('tells a token that a type is not there with 404, and refuses nobody with 401 as on a private type', async () => {
+    expectRefusal(await trash('nope', 1, admin), 404)
+    expectUnauthenticated(await trash('nope', 1, {}))
   })
 
   it.each(['abc', '-1', '1.5', '1e2', '%2B1'])('answers the id %s with 404', async (id) => {

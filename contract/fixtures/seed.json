@@ -919,6 +919,20 @@
         "callout"
       ],
       "fields": []
+    },
+    {
+      "handle": "slogan",
+      "label": "Slogan",
+      "shape": "global",
+      "public": true,
+      "fields": [
+        {
+          "name": "line",
+          "type": "text",
+          "required": true,
+          "localized": true
+        }
+      ]
     }
   ],
   "blocks": [

@@ -1,6 +1,6 @@
 import type { Json } from './seed.ts'
 
-const baseUrl = process.env.MAINSTAY_BASE_URL?.replace(/\/+$/, '')
+export const baseUrl = process.env.MAINSTAY_BASE_URL?.replace(/\/+$/, '')
 
 if (!baseUrl) throw new Error('Set MAINSTAY_BASE_URL to the API root of the app under test, for example http://127.0.0.1:8000/api/mainstay')
 

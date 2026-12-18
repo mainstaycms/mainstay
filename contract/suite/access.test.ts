@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { bearer, get, type Answer } from './client.ts'
+import { baseUrl, bearer, get, type Answer } from './client.ts'
 import { MOST_PER_PAGE, expectedPage, expectJson, expectListing, expectRefusal, expectUnauthenticated, listing, titleOrderOf } from './expect.ts'
 import { descriptionOf, entriesOf, isGlobal, locales, normalizedDescription, payloadOf, publicTypes, readTypes, secretOf, tokenSeeing, typeNamed, types, type Json, type Payload } from './seed.ts'
 
@@ -82,7 +82,11 @@ describe('nobody', () => {
     expectUnauthenticated(await listing('memo', `?${query}`))
   })
 
-  it.each(['/types/nope', '/entries/nope', '/entries/nope/1', '/globals/nope'])('is told %s is not there, with 404', async (path) => {
+  it.each(['/types/nope', '/entries/nope', '/entries/nope/1', '/globals/nope', '/types/a%00b'])('is refused %s with 401, as a private type is', async (path) => {
+    expectUnauthenticated(await get(path))
+  })
+
+  it.each([['/globals/article'], ['/entries/banner'], ['/entries/banner/1']])('is told a public type is not of the shape %s names, with 404', async (path) => {
     const answer = await get(path)
     expectRefusal(answer, 404)
     expect(answer.wwwAuthenticate).toBeNull()
@@ -110,6 +114,67 @@ describe('nobody', () => {
     ['a cookie', '/entries/memo/1', { Cookie: `token=${secretOf('admin')}` }],
   ])('is who sends a token in %s', async (_name, path, headers) => {
     expectUnauthenticated(await get(path, headers as Record<string, string>))
+  })
+})
+
+/* Every route naming a type, in its path, query or body, each with what could be judged before whether nobody reads
+   the type: a bad locale, a depth too deep, a bad sort or where, a body that is not JSON, the shape of what names a
+   draft ("Access", "Nobody and what is not public"). Where the request holds nothing judged without the type, the
+   answer is the 401; otherwise only the same for every handle. */
+const NAMING_A_TYPE: [string, string, string | null, 'the 401' | 'one answer'][] = [
+  ['GET', '/types/{type}', null, 'the 401'],
+  ['GET', '/entries/{type}', null, 'the 401'],
+  ['GET', '/entries/{type}?locale=de&depth=9&sort=nope&perPage=0', null, 'one answer'],
+  ['GET', `/entries/{type}?sort=nope&where=${encodeURIComponent('{"nope":{"<":1}}')}`, null, 'the 401'],
+  ['GET', '/entries/{type}/1', null, 'the 401'],
+  ['GET', '/entries/{type}/999999?locale=de&depth=9', null, 'one answer'],
+  ['POST', '/entries/{type}', '{"data":{"title":"x"}}', 'the 401'],
+  ['POST', '/entries/{type}', '{"data":{"title":"x"},"locale":"de"}', 'one answer'],
+  ['POST', '/entries/{type}', '{not json', 'the 401'],
+  ['PATCH', '/entries/{type}/1', '{"data":{"title":"x"}}', 'the 401'],
+  ['PATCH', '/entries/{type}/999999', '{not json', 'the 401'],
+  ['DELETE', '/entries/{type}/1', null, 'the 401'],
+  ['GET', '/globals/{type}', null, 'the 401'],
+  ['GET', '/globals/{type}?locale=de&depth=9', null, 'one answer'],
+  ['PUT', '/globals/{type}', '{"data":{"title":"x"},"locale":"en"}', 'the 401'],
+  ['PUT', '/globals/{type}', '{not json', 'the 401'],
+  ['GET', '/drafts?type={type}', null, 'the 401'],
+  ['GET', '/drafts?type={type}&entry=1&locale=de', null, 'one answer'],
+  ['POST', '/drafts', '{"type":"{type}","data":{"title":"x"}}', 'the 401'],
+  ['POST', '/drafts', '{"type":"{type}","entry":1,"draft":1,"data":{"title":"x"}}', 'the 401'],
+]
+
+/* An answer whole, but for the moment it was given at. */
+const wholeAnswer = async (method: string, path: string, body: string | null) => {
+  const response = await fetch(baseUrl + path, {
+    method,
+    body: body ?? undefined,
+    headers: { Accept: 'application/json', ...(body === null ? {} : { 'Content-Type': 'application/json' }) },
+  })
+  return { status: response.status, headers: [...response.headers].filter(([name]) => name !== 'date'), body: await response.text() }
+}
+
+describe('nobody naming a type it may not read', () => {
+  const named = (template: string, handle: string) => template.replaceAll('{type}', handle)
+
+  it.each(NAMING_A_TYPE)('is answered %s %s alike, whether the type is private or not there: %s', async (method, path, body, expected) => {
+    const none = await wholeAnswer(method, named(path, 'nope'), body === null ? null : named(body, 'nope'))
+    if (expected === 'the 401') {
+      expect(none.status).toBe(401)
+      expect(JSON.parse(none.body)).toEqual({ message: expect.stringMatching(/\S/) })
+      expect(none.headers).toContainEqual(['www-authenticate', 'Bearer'])
+    }
+    for (const handle of privateHandles) {
+      expect(await wholeAnswer(method, named(path, handle), body === null ? null : named(body, handle)), handle).toEqual(none)
+    }
+  })
+
+  it('is answered a draft\'s save naming no type, or one in a body that is not JSON, as one naming a private type', async () => {
+    const none = await wholeAnswer('POST', '/drafts', '{"type":"memo","data":{}}')
+    expect(none.status).toBe(401)
+    for (const body of ['{"data":{"title":"x"}}', '{not json', '{"type":"","data":{}}', '{"type":"a\\u0000b","data":{}}']) {
+      expect(await wholeAnswer('POST', '/drafts', body), body).toEqual(none)
+    }
   })
 })
 

@@ -408,11 +408,9 @@ describe('who may write', () => {
     expectRefusal(await leavesAlone('banner', () => put('banner', body, as('viewer'))), 403)
   })
 
-  it.each([
-    ['nobody', {}],
-    ['a token that may write anything', admin],
-  ])('tells %s that a global is not there with 404, before anything about the body', async (_name, headers) => {
-    expectRefusal(await put('nope', '{not json', headers), 404)
+  it('tells a token that a global is not there with 404, and refuses nobody with 401 as on a private type, before anything about the body', async () => {
+    expectRefusal(await put('nope', '{not json', admin), 404)
+    expectUnauthenticated(await put('nope', '{not json', {}))
   })
 })
 

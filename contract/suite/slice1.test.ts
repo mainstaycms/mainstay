@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { get } from './client.ts'
-import { DEFAULT_PER_PAGE, MOST_PER_PAGE, expectedPage, expectJson, expectListing, expectRefusal, expectSortedListing, listing, titleOrderOf } from './expect.ts'
-import { defaultLocale, descriptionOf, entriesOf, normalizedDescription, payloadOf, publicTypes, type Json, type Payload } from './seed.ts'
+import { bearer, get } from './client.ts'
+import { DEFAULT_PER_PAGE, MOST_PER_PAGE, expectedPage, expectJson, expectListing, expectRefusal, expectSortedListing, expectUnauthenticated, listing, titleOrderOf } from './expect.ts'
+import { defaultLocale, descriptionOf, entriesOf, normalizedDescription, payloadOf, publicTypes, secretOf, type Json, type Payload } from './seed.ts'
+
+/* A token reads every type, so it is told which are not there; nobody is refused one as a private type. */
+const token = bearer(secretOf('viewer'))
 
 describe('GET /', () => {
   it('names the app and its version', async () => {
@@ -30,8 +33,9 @@ describe('GET /types', () => {
     expect(normalizedDescription(answer.body as Payload)).toEqual(normalizedDescription(descriptionOf(handle)))
   })
 
-  it('refuses an unknown type with 404', async () => {
-    expectRefusal(await get('/types/nope'), 404)
+  it('refuses an unknown type with 404 to a token and 401 to nobody', async () => {
+    expectRefusal(await get('/types/nope', token), 404)
+    expectUnauthenticated(await get('/types/nope'))
   })
 })
 
@@ -67,8 +71,9 @@ describe('GET /entries/{type}', () => {
     expectListing(answer, { data: [], meta: { page: 1, perPage: DEFAULT_PER_PAGE, total: 0, lastPage: 1 } })
   })
 
-  it('refuses an unknown type with 404', async () => {
-    expectRefusal(await listing('nope', ''), 404)
+  it('refuses an unknown type with 404 to a token and 401 to nobody', async () => {
+    expectRefusal(await listing('nope', '', token), 404)
+    expectUnauthenticated(await listing('nope', ''))
   })
 
   describe('sort', () => {
@@ -215,9 +220,13 @@ describe('GET /entries/{type}/{id}', () => {
     ['the id 0', 'article/0'],
     ['another type\'s id', 'blog_post/101'],
     ['the other way round', 'article/1'],
-    ['an unknown type', 'nope/101'],
   ])('refuses %s with 404', async (_name, path) => {
     expectRefusal(await get(`/entries/${path}`), 404)
+  })
+
+  it('refuses an unknown type with 404 to a token and 401 to nobody', async () => {
+    expectRefusal(await get('/entries/nope/101', token), 404)
+    expectUnauthenticated(await get('/entries/nope/101'))
   })
 
   it.each([
@@ -235,8 +244,9 @@ describe('GET /entries/{type}/{id}', () => {
   describe('with a type segment no handle can be', () => {
     const paths = (segment: string) => [`/types/${segment}`, `/entries/${segment}`, `/entries/${segment}/101`]
 
-    it.each(['%00', 'a%00b'].flatMap(paths))('refuses %s with 404', async (path) => {
-      expectRefusal(await get(path), 404)
+    it.each(['%00', 'a%00b'].flatMap(paths))('refuses %s with 404 to a token and 401 to nobody', async (path) => {
+      expectRefusal(await get(path, token), 404)
+      expectUnauthenticated(await get(path))
     })
 
     it.each(['%ff', 'a%ffb', '%c3'].flatMap(paths))('refuses invalid UTF-8 in %s with 400, in the router\'s words', async (path) => {

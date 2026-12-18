@@ -1,4 +1,4 @@
-# Content model, slices 1, 2b, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14 and 15
+# Content model, slices 1, 2b, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15 and 16
 
 The language-neutral model of what every Mainstay app serves: entries with
 scalar fields only (slice 1), in more than one content locale (slice 2b, "Locales"), to nobody or to
@@ -11,11 +11,12 @@ text"), drafts, saved, read, published and discarded (slice 11, "Drafts"), and p
 declares, the path each entry answers to in each locale and `GET /path` (slice 12, "Paths"), and media:
 image and file fields, read with the copies of an image and served by the media route (slice 13, "Media"), and
 blocks: the site blocks a type names, held in its content with their data as fields of their own (slice 14, "Blocks"), and
-`GET /schema`, the JSON Schema of every payload a caller may be handed (slice 15, "Schema").
+`GET /schema`, the JSON Schema of every payload a caller may be handed (slice 15, "Schema"), and the MCP
+endpoint, the same operations as tools over JSON-RPC (slice 16, "MCP").
 Read off the PHP package (`packages/cms/src`) and, for paths, its site plugin (`packages/site/src`, cited
-`site/`); citations are `file:line` there.
+`site/`), and for MCP its MCP plugin (`packages/mcp/src`); citations are `file:line` there.
 Out of scope and so unspecified: restoring and deleting for good, revisions, login, admin screens,
-uploading and managing media, MCP, and what "Paths", "Media" and "Blocks" name admin-only or Blade
+uploading and managing media, and what "Paths", "Media" and "Blocks" name admin-only or Blade
 rendering (the front page, public pages, redirects, `<picture>`, a block's view). An app may ignore a query parameter it does not know; the suite sends none.
 
 ## Routes
@@ -42,6 +43,7 @@ body. Requests send `Accept: application/json`.
 | `GET /drafts/{id}`, `GET /drafts?type=&entry=` | a draft, not wrapped; see "Drafts" |
 | `POST /drafts/{id}/publish` | `200`, the payload of what the draft put live, not wrapped; see "Drafts" |
 | `DELETE /drafts/{id}` | `204` and no body; see "Drafts" |
+| `POST /mcp` | the MCP endpoint, JSON-RPC 2.0: `200` and one JSON object, or `202` and no body; see "MCP" |
 
 Outside the prefix, the media route serves the files of images and documents, not JSON: `GET /media/{file}` and
 `GET /media/s/{file}?expires=&signature=` in PHP, at the root of the host ("Media", "The media route").
@@ -458,7 +460,8 @@ same 422, with a message that differs only in the name (`ContentStore.php:1935-1
 is not stored is a 401 whatever `where` holds, and nobody is answered 401 on a private type before
 any key or condition is looked at, so a private type's fields cannot be probed through `where`.
 Whether nobody sending a private type a `where` that is not JSON or not an object gets 401 or 422
-is unspecified (PHP: 422, as it parses `where` before it looks at the type).
+is unspecified, but it is what a handle no type has gets (PHP: 422 for both, as it parses `where`
+before it looks at the type).
 
 **Order of checks.** One fault at a time, as under "Refusals": among several faults in one `where`, or
 a `where` fault beside a bad `sort`, which is reported is unspecified. PHP's order: the JSON, the
@@ -545,14 +548,27 @@ and media); a site adds its own. A taxonomy's internal fields are seen through `
 
 - `GET /types` lists nobody only the public types; a token is listed all of them.
 - `/types/{type}`, `/entries/{type}` and `/entries/{type}/{id}` of a private type are 401 to nobody
-  (`ApiController.php:130-133`, `ContentStore.php:1627-1636`). The id is not looked at first: an id
+  (`ApiController.php:130-133`, `Operations.php`, `type()`). The id is not looked at first: an id
   that is there, one that is not and one not written in the locale are all 401.
-- A handle no type has is 404 to nobody too, so nobody can tell a private type from none. That is
-  PHP's behaviour, kept.
+- **Nobody cannot tell a private type from none.** On every route that names a type, in its path
+  (`/types/{type}`, `/entries/{type}`, `/entries/{type}/{id}`, `/globals/{type}`, every method) or in its
+  query or body (`GET /drafts?type=`, `POST /drafts`), and in every MCP tool taking a `type` ("MCP"), a handle
+  that names no type nobody reads is answered to nobody with the 401 of "The 401": a private type of any
+  shape, a handle no type has (`nope`, one holding a NUL byte), and in a draft's save no type at all. It is
+  the same answer for each of them, status, body and headers alike, whatever else the request holds: nothing
+  that depends on the type (its shape, its fields, its entries, `sort`, a `where` key, the body's `data`) is
+  judged before it, and what is judged before it (a token that is not stored, `where` as JSON, a whole
+  number, `perPage`'s cap, `page`, a body too deep to read) is judged without looking at the type.
+- A handle that names a public type of another shape than the route's (`/globals/article`,
+  `/entries/banner`) is the 404 of a handle no type has, to nobody too: `GET /types` lists it to nobody, so
+  the 404 tells nobody nothing. A token reads every type and `GET /types` lists it every handle, so to a
+  token a handle no type has is the 404 it always was, and a type it may not write keeps its 403: neither
+  says which handles exist.
 - `sort` is never judged before the 401, so it says nothing about a private type's fields.
 - `GET /path` answers nobody no 401: a private type's entry is the 404 of nothing there ("Paths", "GET /path").
-- Where nobody sends a private type a bad `page`, `perPage` or `locale`, 401 or 422 is unspecified
-  (PHP: 422).
+- Where nobody sends a private type a bad `page`, `perPage` or `locale`, 401 or 422 is unspecified, but
+  it is what the same request naming a handle no type has is answered (PHP: 422 for `page` and `perPage`
+  over the cap, judged before the type; 401 for `perPage` below 1 and for `locale`).
 
 ### The 401
 
@@ -726,15 +742,17 @@ only once the entry is stored.
 ### Order of checks
 
 1. A bearer token that is not stored: 401, as on every route ("Access").
-2. A handle no type has: 404, to nobody too, so a private type is not told apart from none.
+2. The type. Nobody: 401 for a handle that names no type nobody reads, a private type or none, before
+   anything else about the request ("Access", "Nobody and what is not public"). A token, and nobody naming
+   a public global: 404 for a handle that is no entry type.
 3. Nobody: 401. A token without the capabilities: 403. Before any look at the body, so a body that is
    not JSON, an unknown key or a bad value from such a caller is still a 401 or a 403.
 4. A body past 1 MiB: 413, from the Rust and Go apps, whatever it holds and whatever it is sent as.
 5. The content type, the body, `locale`, the keys, then every value: 422.
 6. For a routed type, the path: 422 ("Paths", "What a path may not be").
 
-Where `locale` is bad and the caller is refused at 3, 401/403 or 422 is unspecified (PHP: 422, as it
-reads the locale before it authorizes). Among the 422s of 5, which is reported first is unspecified,
+Where `locale` is bad and the caller is refused at 3, 401/403 or 422 is unspecified (PHP: 422 on a type
+nobody reads, as it reads the locale before it authorizes; never on one it does not, refused at 2). Among the 422s of 5, which is reported first is unspecified,
 except that an unknown key is reported instead of value faults.
 
 ### The fixture types written to
@@ -861,7 +879,8 @@ private type nobody gets 401, the entry there or not. An `{id}` of another shape
 ### Order of checks
 
 1. A bearer token that is not stored: 401, as on every route ("Access").
-2. A handle no type has: 404, to nobody too.
+2. The type, as "Create", "Order of checks", step 2: nobody 401 for a private type or none, before
+   anything else; otherwise 404 for a handle that is no entry type.
 3. The entry is not there (above): 404; nobody on a private type 401.
 4. No locale named, and the entry not written in the default locale: 404, to a token whatever its
    capabilities (it may read the type) and to nobody on a public type; nobody on a private type 401.
@@ -931,7 +950,7 @@ account's own ("Update", "Ownership"), each by rules 1 to 3 as under "Who may up
 ### Order of checks
 
 1. A bearer token that is not stored: 401.
-2. A handle no type has: 404, to nobody too.
+2. The type, as "Create", "Order of checks", step 2: nobody 401 for a private type or none; otherwise 404.
 3. The entry is not there ("Update", "Which entry"): 404; nobody on a private type 401.
 4. Nobody: 401. A token without the capabilities: 403.
 
@@ -1006,9 +1025,11 @@ trimmed, absent or empty the default, anything that is no content locale a 422).
   answers 403. Internal fields are seen through the token by rules 1 to 3 of "What each caller reads",
   with `own` = `edit_<handle>` and `every` = `edit_globals` (`GlobalPolicy.php:22-25`). So `edit_entries`
   shows no global's internals, and a denial of `edit_entries` hides none.
-- Order: a bearer token that is not stored, 401; a handle that is no global, 404 (to nobody too); a bad
-  `locale`; nobody on a private global, 401; not written in the locale, 404. Where nobody sends a private
-  global a bad `locale`, 401 or 422 is unspecified (PHP: 422).
+- Order: a bearer token that is not stored, 401; to nobody, a handle that names no type nobody reads (a
+  private global, a private entry type or taxonomy, none), 401, before anything else ("Access", "Nobody and
+  what is not public"); a handle that is no global, 404; a bad `locale`; nobody on a private global, 401;
+  not written in the locale, 404. Where nobody sends a private global a bad `locale`, 401 or 422 is
+  unspecified, but it is what a handle no type has gets (PHP: 401 for both).
 - `depth` as on `/entries` ("Relations", "Reading: depth").
 
 ### Writing
@@ -1071,7 +1092,9 @@ before, and nothing records who did.
 ### Order of checks
 
 1. A bearer token that is not stored: 401, as on every route.
-2. A handle that is no global, an entry type's included: 404, to nobody too.
+2. The type. Nobody: 401 for a handle that names no type nobody reads, a private type of any shape or
+   none, before anything else ("Access", "Nobody and what is not public"). A token, and nobody naming a
+   public entry type or taxonomy: 404 for a handle that is no global.
 3. Nobody: 401. A token without the capabilities: 403. Before any look at the body, so a body that is not
    JSON, an unknown key or a bad value from such a caller is still a 401 or a 403, and so is a write
    without a locale to a global not written in the default one.
@@ -1083,7 +1106,7 @@ before, and nothing records who did.
 6. The content type, the body, `locale`, the keys, then every value: 422.
 
 Where `locale` is bad and the caller is refused at 3, which is answered is unspecified (PHP: 422, as it
-reads the locale before it authorizes). A bad `locale` is a locale named, so step 5 does not apply to it.
+reads the locale before it authorizes; nobody on a private global is refused at 2). A bad `locale` is a locale named, so step 5 does not apply to it.
 Among the 422s of 6, which is reported first is unspecified, except that an unknown key is reported
 instead of value faults.
 
@@ -1102,8 +1125,9 @@ global not written.
 - `POST`, `PATCH` and `DELETE /globals/{type}` are **405**, changing nothing; a global is never created,
   trashed or deleted as far as the API is concerned. The 405's message is not looked at.
 - A global is no entry type and an entry type no global: `/entries/{global}` and `/entries/{global}/{id}`
-  are 404 for every method, and `/globals/{entry type}` is 404 (`Operations.php:155-164`). Nobody is
-  answered 404 on these as on a handle nothing has, a private global's included.
+  are 404 for every method, and `/globals/{entry type}` is 404 (`Operations.php`, `type()`). To nobody that
+  holds only for a public type: `/entries/{private global}` and `/globals/{private entry type}` are the 401
+  of a handle no type has, every method ("Access", "Nobody and what is not public").
 - No `where`, `sort`, `page` or `perPage`: there is one record.
 
 ### Concurrent writes to one global
@@ -1184,8 +1208,9 @@ levels of relations a read follows (`ApiController.php:53`, `59`, `84`, `Operati
   (`ContentStore.php:1425-1431`).
 - At most **1** for nobody and **3** for a token, any token; deeper is a 422
   (`Operations.php:34-36`, `190-197`).
-- Which of a `depth` 422, a 401 or a 404 is answered where a request has two of them is unspecified
-  (PHP judges a bad number before everything, and a depth too deep before the 401 of a private type).
+- Which of a `depth` 422, a 401 or a 404 is answered where a request has two of them is unspecified,
+  but nobody naming a private type is answered what it is answered naming none (PHP judges a bad number
+  before everything, and the type before a depth too deep: 401 for both).
 - `GET /`, `/types` and `/types/{type}` ignore `depth`. A write's answer (create, update, global
   `PUT`) is read at depth 1, as a read with no `depth` is (`ContentStore.php:1415-1423`); a `depth` sent
   with a write is unspecified, and the suite sends none.
@@ -1898,7 +1923,7 @@ entry's id), `draft` (a draft's own id) and `locale`.
   at both ends, blank as null; a document's strings never), with `type`, `entry` and `draft` beside
   `data` and `locale`. `type` comes from the body: a body that is not read as JSON (another content
   type, none, not JSON, not an object) names no type, which is the 404 of a handle no type has, and so
-  does a body with no `type`. `type` given as anything but a string is a 422. `entry` and `draft` are
+  does a body with no `type`; to nobody, the 401 of "Access", "Nobody and what is not public". `type` given as anything but a string is a 422. `entry` and `draft` are
   JSON numbers whose value as written is whole (`7`, `7.0`, `7e0`), as a relation's id is judged;
   anything else (`"7"`, `true`, `1.5`, a list, an object) is a 422. `null` or blank is not given. A whole
   number past the signed 64-bit range is an id nothing has (404). Only the
@@ -1979,7 +2004,8 @@ entry's id), `draft` (a draft's own id) and `locale`.
 `GET /drafts/{id}?locale=` and `GET /drafts?type=<handle>&entry=<id>&locale=`. `locale` as on `/entries`
 ("Locales"). `type`, `entry` and `locale` are read from the query string, stripped at both ends; `entry` is a whole number
 (`-?[0-9]+`), anything else a 422; it is required for an entry type (else a 422) and refused for a global
-(a 422); a taxonomy is a 422 and a handle no type has a 404. `depth` is not taken: a draft is read at
+(a 422); a taxonomy is a 422 and a handle no type has a 404, to nobody a 401 as a private type is, before
+any of these ("Access", "Nobody and what is not public"). `depth` is not taken: a draft is read at
 depth 1 (sending one is unspecified; the suite sends none).
 
 A 404:
@@ -2077,9 +2103,10 @@ looks for the draft: a caller who may not reach it is refused whether or not the
 2. A body past 1 MiB: 413, from the Rust and Go apps, before anything reads it: to nobody too, whatever it
    names or holds.
 3. A JSON object holding a lone surrogate or naming a member of its own twice: 422.
-4. The type: none given, a body not read as JSON, a handle no type has: 404, to nobody too. Then the shape
-   of what names the draft, 422, before anything is looked for: `type` not a string, a taxonomy, `entry` or
-   `draft` not a whole number, both given, `entry` on a global.
+4. The type: none given, a body not read as JSON, a handle no type has: 404. To nobody, any of these and a
+   private type of any shape: 401, the same answer for each ("Access", "Nobody and what is not public"). Then
+   the shape of what names the draft, 422, before anything is looked for: `type` not a string, a taxonomy,
+   `entry` or `draft` not a whole number, both given, `entry` on a global.
 5. The entry or draft named is not there ("Which draft" above): 404; nobody on a private type 401.
 6. Nobody: 401. A token without the capabilities: 403. Before any further look at the body.
 7. No locale named, and the entry or global not written in the default locale nor the draft adding it:
@@ -2090,13 +2117,14 @@ looks for the draft: a caller who may not reach it is refused whether or not the
 the draft not there, 404 to everyone; 3. its entry trashed, 404 (nobody on a private type 401); 4.
 nobody 401, a token without the capabilities 403; 5. reading: a bad `locale`, 422, then nothing in the
 locale, 404; publishing: the values, 422. `GET /drafts?type=&entry=`: 401 for a token not stored; the type
-(404); a taxonomy, `entry` missing on an entry type, given for a global or not a whole number (422); the
+(404; to nobody 401 for a private type or none, as in step 4); a taxonomy, `entry` missing on an entry type, given for a global or not a whole number (422); the
 entry not there (404, nobody on a private type 401); nobody 401, a token without the capabilities 403; a bad
 `locale` (422); no draft, or nothing in the locale, 404.
 
 So a fault in the shape of `type`, `entry` or `draft` is answered before a missing entry or draft, and a
 bad `locale` only once the caller may reach what it asks for. PHP judges `entry`, `draft`, a taxonomy and
-`locale` first, and so answers a bad `locale` to nobody too; the suite does not test that case. Among the
+`locale` first (after the type, which refuses nobody a private one), and so answers a bad `locale` to nobody
+on a public type too; the suite does not test that case. Among the
 422s of one step, which is reported first is unspecified, except that an unknown key is reported instead of
 value faults.
 
@@ -3189,6 +3217,270 @@ them (`admin`), some (`admin_links`, `admin_samples`, `admin_entries`), a taxono
 global it reads that is written, and the payloads of entries it writes to `sample`, `scrap`, `link`, `card`, `label`,
 `page`, `gallery`, `landing` and `essay`, and a sample's draft it publishes.
 
+## MCP
+
+`POST /mcp` (slice 16) serves the content API to an MCP client: the Model Context Protocol over its Streamable HTTP
+transport, **stateless**, each POST one JSON-RPC 2.0 message answered by at most one JSON object. Its fourteen tools
+are the REST routes by other names: each takes the arguments its route takes and answers what that route answers the
+same caller, or refuses what the route refuses (PHP: `packages/mcp`, on `laravel/mcp` 1.1.2: `McpPlugin.php`,
+`Server.php`, `Tool.php`, `Tools/`; every tool calls the `Operations` method its REST route calls,
+`Api/Operations.php`). An app may build it by hand or on an MCP SDK; what follows is what goes over the wire, and
+anything not named here is the app's own.
+
+### The endpoint
+
+- `POST /mcp` under the API prefix, beside the REST routes: the same host, prefix and middleware
+  (`McpPlugin.php:49-59`, route `mainstay.api.mcp`).
+- Any other method is **405**, its body and headers free: there is no SSE stream to `GET` and no session to
+  `DELETE` (PHP: `Allow: POST` and an empty `text/html` body on `GET` and `DELETE`, the router's JSON 405 on the
+  others).
+- The request is sent with `Content-Type: application/json` and `Accept: application/json, text/event-stream`, as
+  the transport asks of a client. The suite always sends both. A `Content-Type` other than `application/json`
+  (parameters such as `; charset=utf-8` allowed), or none, is answered **415** by the Rust and Go apps with a JSON-RPC
+  -32600 body whose `id` is null, nothing run; PHP serves it, so the suite does not send one. `Accept` is not looked
+  at by the Rust and Go apps (one asking for less is served) and PHP serves it too.
+- A message holding an `id` is answered `200` with `Content-Type: application/json` and one JSON-RPC response object
+  (or the error status of "JSON-RPC errors" below), never `text/event-stream`. A notification (no `id`), whatever its
+  method, known or not, is answered **202 with no body** and is not acted on.
+- **No session.** No answer carries `Mcp-Session-Id`; no method needs an earlier `initialize` (the suite calls
+  `tools/call` first thing); two requests share nothing but what is stored. A request carrying `Mcp-Session-Id` is
+  unspecified, and the suite sends none.
+- Nothing flows from server to client but answers: no SSE, no resumability, no requests or notifications of the
+  server's own (no `sampling`, `elicitation`, `roots`, progress, logging or `list_changed`).
+
+### Who the caller is
+
+As on every REST route ("Access", "Who the caller is"): `Authorization: Bearer <secret>` and nothing else.
+
+- No `Authorization` header (or one of another scheme): **nobody**, who is served: every method below answers
+  nobody, and each tool reads or refuses as its REST route does for nobody (public reads; every write and draft
+  call refused). A tool whose `type` names no type nobody reads, a private one or one there is not, is refused
+  as its route refuses it, with the 401's refusal ("Access", "Nobody and what is not public"): the whole HTTP
+  answer is the same for each such handle, status, headers and body, the request's `id` aside.
+- A Bearer secret naming no stored token: **401** before the body is looked at, on every message (a notification,
+  `initialize`, a body that is not JSON included), nothing run. The body is `{"message": "<text>"}` and the
+  `WWW-Authenticate` header names the scheme `Bearer`; its parameters are free on this route alone (PHP: `Bearer
+  realm="mcp", error="invalid_token"`, laravel/mcp's `AddWwwAuthenticateHeader`; REST's is the bare `Bearer` of "The
+  401").
+- No OAuth: no `.well-known` metadata, no authorization server, no other credential. A client is handed a token as
+  REST's are ("Minting a token").
+
+What a tool hands a caller is what its route hands that caller, computed from the same account, role, grants,
+denials and token capabilities at the time of the call: **never more**. No entry, field, type, draft, path or media
+address a route withholds is in a tool's answer, its refusal or the tool listing: no private type to nobody, no
+internal field the caller does not see, no draft to a caller the draft routes refuse, a restricted image or file as
+its id alone to nobody and as a signed address only to a token ("Media", "Access"), no relation followed past the
+depth the caller may ask (`Operations::DEPTH`, `PUBLIC_DEPTH`). Every write asks the capabilities its route asks, in
+"Create", "Update", "Delete", "Globals" and "Drafts".
+
+### Protocol versions
+
+Every app serves two families, a request belonging to the first unless its `params._meta` holds a version key.
+
+**The initialize family: `2025-06-18` and `2025-11-25`.**
+
+- `initialize` answers `protocolVersion` with the version asked for where it is one of the two, and otherwise with
+  one of the two (PHP: `2025-11-25`), `2025-03-26` and `2024-11-05` aside (below). Beside it: `capabilities`, an object holding
+  `tools` (an object), `serverInfo` with a non-empty `name` and `version`, the `version` `GET /` answers
+  (`Mainstay::VERSION`), and optionally `instructions` (free).
+- `MCP-Protocol-Version`: absent, or one of the two, is served; a version the app does not serve (`1999-01-01`) is
+  **400**, nothing run, a JSON-RPC error whose code is free (PHP: -32022 with `data.supported`,
+  laravel/mcp's `ValidateMcpHeaders.php:64-84`).
+- `notifications/initialized` is a notification: 202. Nothing depends on it having been sent.
+
+**2026-07-28,** a request whose `params._meta` holds `io.modelcontextprotocol/protocolVersion` and
+`io.modelcontextprotocol/clientCapabilities` (an object):
+
+- It carries `MCP-Protocol-Version` equal to that version, `Mcp-Method` equal to its `method`, and, on `tools/call`,
+  `Mcp-Name` equal to `params.name`. One missing, empty or differing: **400**, `-32020`, the request's `id`, nothing
+  run (`ValidateMcpHeaders.php:24-62`).
+- A version in `_meta` the app does not serve: **400**, `-32022`, the request's `id`, nothing run
+  (laravel/mcp's `Server.php:289-322`).
+- `server/discover` answers `supportedVersions`, a list holding `"2026-07-28"`, and `capabilities` holding `tools`.
+- Every other method is answered as in the initialize family. `initialize` sent this way answers as above (PHP:
+  `2025-11-25`). So does `ping` (`{}`): both after the three headers above are checked, a mismatch being the
+  -32020 above and a `_meta` version not served the -32022 above, as for any method.
+
+Unspecified, and not sent by the suite: `2025-03-26` and `2024-11-05` (PHP serves `2025-03-26` in `initialize` and
+the header); a request with one `_meta` version key and not the other (PHP: -32602); a 2026-07-28 header on a
+request of the initialize family (PHP: 400). Which versions to serve is the owner's to change (README); the suite
+asks for each served one by name.
+
+### Methods
+
+| Method | Answer |
+| --- | --- |
+| `initialize` | as "Protocol versions" |
+| `ping` | a result that is an object (`{}`, members free) |
+| `tools/list` | `{"tools": [...]}`, the fourteen tools in one page, no `nextCursor` ("The tool listing") |
+| `tools/call` | a tool's result ("A tool's result") |
+| `server/discover` | 2026-07-28, as "Protocol versions" |
+| `notifications/...`, any notification | 202, no body |
+| `resources/list`, `resources/templates/list`, `prompts/list` | an empty list, or -32601; `capabilities` names `resources` or `prompts` only where the list is answered (PHP: empty lists, both named) |
+| `resources/read`, `prompts/get`, `completion/complete`, `subscriptions/listen`, `logging/setLevel`, `resources/subscribe` | unspecified, never content of the site (PHP: -32602 for the first two, -32601 for completion and logging, an SSE acknowledgement for `subscriptions/listen`) |
+| any other method | **-32601**, the request's `id` (`nothing/known`, `tools/nothing`, `sampling/createMessage`) |
+
+`result` objects may hold members beyond the ones named here (PHP adds `resultType`, `ttlMs`, `cacheScope` and
+`_meta["io.modelcontextprotocol/serverInfo"]` to every one, laravel/mcp's 2026-07-28 members); a client ignores them.
+
+### JSON-RPC errors
+
+An error answer is `{"jsonrpc":"2.0","id":...,"error":{"code":<integer>,"message":"<non-empty>"}}`, `data` free, and
+is never a refusal of a tool: those are results ("A tool's result").
+
+| Request | Status | `code` | `id` |
+| --- | --- | --- | --- |
+| a body that is not JSON: empty, malformed, a lone surrogate escape (`"\ud800"`) | 400 | -32700 | null |
+| JSON that is neither an object nor an array: `5`, `"ping"`, `null`, `true` (PHP: a 500 until this slice, `Server.php:51-65`) | 400 | -32600 | null |
+| an array (a batch, removed from the protocol in 2025-06-18), whatever it holds: none of its messages is run | 400 | -32600 | null |
+| an object without `"jsonrpc": "2.0"`, whose `method` is no string, or whose `id` is neither a string nor an integer (`null`, `true`, `{}`, `5.0`, `1e2`, `9223372036854775808`; `-0` is the integer 0) | 400 | -32600 | the `id` where it is a string or integer, else null |
+| `params` that is not an object (`[1]`) | 200 or 4xx | -32602 | the request's |
+| a method not served | 200 or 4xx | -32601 | the request's |
+| `tools/call` without `name`, naming no tool there is, or with `arguments` that are not an object | 200 or 4xx | -32602 | the request's |
+| 2026-07-28 headers, version | 400 | -32020, -32022 | the request's |
+
+"200 or 4xx" is the app's choice per case (PHP: 400, 404 for -32601). Never -32603, never a 5xx, for anything a
+client sends; a request is refused, or answered, never left to an internal error. `id: null` is written as `null`
+(PHP leaves it out, "PHP behaviour not copied"). One fault at a time: where a request has several, which error wins is
+unspecified.
+
+### The tools
+
+| Tool | Stands for | Arguments (`*` required) | `structuredContent` |
+| --- | --- | --- | --- |
+| `list-types` | `GET /types` | none | `{"types": [...]}`, the route's `data` |
+| `describe-type` | `GET /types/{type}` | `type`* string, any shape | the description |
+| `find-entries` | `GET /entries/{type}` | `type`* string, entry type; `where` object; `sort` array of strings; `page`, `perPage`, `depth` integer; `locale` string | `{"data","meta"}` |
+| `get-entry` | `GET /entries/{type}/{id}` | `type`* entry type; `id`* integer; `locale`; `depth` | the payload |
+| `get-entry-by-path` | `GET /path?uri=` | `path`* string; `locale`; `depth` | the payload |
+| `get-global` | `GET /globals/{type}` | `type`* string, global; `locale`; `depth` | the payload |
+| `get-draft` | `GET /drafts/{id}` with `id`, else `GET /drafts?type=&entry=` | `id`, `entry` integer; `type`, `locale` string | the draft |
+| `save-draft` | `POST /drafts` | `type`* any shape; `data`* object; `entry`, `draft` integer; `locale` | the draft, or none where the route answers 204 |
+| `publish-draft` | `POST /drafts/{id}/publish` | `id`* integer | the payload put live |
+| `discard-draft` | `DELETE /drafts/{id}` | `id`* integer | none |
+| `create-entry` | `POST /entries/{type}` | `type`* entry type; `data`* object; `locale` | the payload created |
+| `update-entry` | `PATCH /entries/{type}/{id}` | `type`* entry type; `id`* integer; `data`* object; `locale` | the payload updated |
+| `trash-entry` | `DELETE /entries/{type}/{id}` | `type`* entry type; `id`* integer | none |
+| `save-global` | `PUT /globals/{type}` | `type`* global; `data`* object; `locale` | the payload written |
+
+"Entry type" is any type with entries, a taxonomy included; "any shape" adds the globals. `where` is the object the
+query string's `where` is the JSON text of; `sort` is the list the query string joins with commas; `path` is
+`?uri=`; `data`, `locale`, `entry` and `draft` are the body's members of the same names. A tool takes the arguments
+as its route takes the parameters, with every rule the route's section gives ("Listing", "Where", "Locales",
+"Relations", "Paths", "Create", "Update", "Delete", "Globals", "Drafts", "Rich text", "Media", "Blocks"): the same
+defaults (15 a page, depth 1, the default locale), the same caps, and **the same `data`, written exactly as the route
+writes the body's** ("Create", "The data"; "Rich text", "Writing a document"; "Blocks"): every string stripped at both
+ends and a blank one null, a blank required field refused, a block's fields in a content's `attrs` stripped too; the text
+of a document, around and inside a content's blocks and in a document among a block's fields, kept as sent. A tool is a
+route, not a second write path: an entry, global or draft it writes is the one the route would write, stamps, owner,
+paths and all, and every other route reads it.
+
+### Arguments
+
+- An argument absent, or `null` where it is not required, is a parameter not given. An argument the tool does not
+  take is ignored (`{"colour": "red"}` beside `get-entry`'s).
+- `arguments: null` is not an object: -32602 ("JSON-RPC errors"), as for any `arguments` that is no object.
+- Each argument has the JSON type the table gives: an integer is a JSON number with no fraction (`5` and `5.0`, as a
+  create takes an id) within int64, a number past it being refused naming the argument; a string, an object and an
+  array are those, an array argument (`sort`) holding only strings. A required one absent or `null`, or any of another
+  type (`"abc"` or `1.5` as an `id`, `["article"]` as a `type`, `"deep"` as a `depth`, `"title"` as a `sort`, `null`
+  as `data`), is a refusal naming it: a line `<argument>: <message>` for each (PHP: `Tool.php:60-76`, fixed with this slice). Never
+  an internal error.
+- Which refusal wins where a call has a mistyped argument and also another fault (nobody writing, say) is
+  unspecified, as "One fault at a time".
+- A string argument of a read tool is stripped and a blank one is not given, as the same value in the route's query
+  string is (`locale: " en "` is `en`, `locale: ""` is no locale).
+
+### A tool's result
+
+A `tools/call` that names a tool and an object of arguments is answered **200 with a JSON-RPC result**, always,
+whether the tool did its work or refused it:
+
+- **A payload.** `structuredContent` is exactly the body the REST route answers the same caller for the same
+  arguments, its 200 or 201 (for `list-types`, `{"types": <the route's data>}`). `content` holds exactly one item,
+  `{"type":"text","text":<structuredContent as JSON>}`, its text parsing to `structuredContent` (how numbers are
+  written is free). `isError` is `false` or absent.
+- **None,** where the route answers 204 (`trash-entry`, `discard-draft`, a `save-draft` that leaves the draft
+  changing nothing): `content` holds one text item, its text free (PHP: `Done.`); no `structuredContent`; `isError`
+  `false` or absent.
+- **A refusal,** where the route answers 401, 403, 404 or 422 (or 413, below): `isError: true`, `content` one or more
+  text items whose text is not blank, no `structuredContent`. Where the route's 422 holds `errors`, the text is one
+  line `<key>: <message>` for each key of `errors`, the same keys, messages free (`code: The code field is
+  required.`; PHP: `Tool.php:37-52`); every other refusal's text is free. A refusal tells the caller nothing the
+  route's refusal would not: nobody is told no more than its 401 says (PHP: `Operations::NOBODY`), the same
+  refusal for a private type as for none, and a publish refused names no value of the draft ("Drafts",
+  "Publishing").
+
+The refusal's HTTP status is 200: the request was answered, and the model reads why. Nothing was written by a
+refused call, as by a refused route.
+
+### The tool listing
+
+`tools/list` answers every caller, nobody included, all fourteen tools in one page: no tool is left out for a caller
+who could not use it (the refusal says why), and `nextCursor` is absent (a `cursor` sent is unspecified; PHP pages at
+15 and takes `per_page`). For each tool, fixed:
+
+- `name`, as the table gives it.
+- `inputSchema`: `"type": "object"`, `properties` holding exactly the tool's arguments, each with its `type` from the
+  table (`integer`, `string`, `object`, `array`), and `required` naming exactly the required ones (absent or `[]`
+  for `list-types`).
+- The `type` property of every tool whose `type` the table says is an entry type, a global or any shape: `enum`,
+  the handles of the types of that shape the caller may read (exactly what `GET /types` lists that caller), in that
+  order; where there are none, no `enum`. `get-draft`'s `type` is a string; an `enum` there is free, and if given
+  is every type the caller may read.
+- Nothing in the listing names a type the caller may not read: to nobody, no private handle anywhere in its text,
+  as in `/schema` ("Schema", "Who is told what").
+
+Free: `title`, `description` (PHP's say what each does and that a write may need a capability), `annotations`
+(PHP: `readOnlyHint` on the reads and `get-draft`, `destructiveHint` on `trash-entry` and `discard-draft`,
+`idempotentHint` on `update-entry` and `save-global`), each property's `description` and other annotation keywords,
+the tools' order, `outputSchema` (PHP gives none; one given takes every `structuredContent` the tool answers), and
+`instructions` in `initialize`. The listing is computed for each request from the caller then, as `/types` is.
+
+### Sizes
+
+- A body of up to 1 MiB, 1048576 bytes, is taken. The Rust and Go apps answer a longer one **413**
+  `{"message"}` and run nothing, as on REST ("Create", "The body"); PHP's own limit is the server's `post_max_size`.
+- A document in `data` is taken as deep as REST takes it, at least 100 levels ("Rich text", "How deep"): the suite
+  writes 47 quotes in each other over MCP. The Rust and Go apps take a body nesting up to 1000 arrays and objects (a
+  document of about 495 quotes, the call wrapping `data` four levels deeper than REST's body does) and answer one
+  nesting deeper **400** with -32600 and a null `id`, nothing run; REST takes 2048. Past 500 levels is unspecified for
+  PHP, which reads fewer and answers -32700, but never a 500.
+- No limit on calls per request (one) or per client beyond what the API's middleware sets: the Rust and Go apps
+  answer no 429, a request waiting for its turn where more than 64 bodies are being read.
+
+### What is not served
+
+Sessions; SSE, on `GET` or in answers; batches; resources, resource templates and prompts with anything in them;
+completions; logging; subscriptions; sampling, elicitation and roots; progress and cancellation (a
+`notifications/cancelled` is a 202 like any notification); OAuth and its metadata; `stdio`. No tool restores,
+deletes for good, uploads media, manages accounts, tokens or settings, or reads revisions: no REST route does.
+
+### Status codes
+
+| Status | When |
+| --- | --- |
+| 200 | a request answered: a result, a tool's refusal included, or a JSON-RPC error the app answers 200 |
+| 202 | a notification, no body |
+| 400 | a body that is not one JSON-RPC request ("JSON-RPC errors"); an `MCP-Protocol-Version` not served; 2026-07-28 headers or version; optionally the -32601 and -32602 errors |
+| 401 | `Authorization: Bearer <secret>` naming no stored token, before anything ("Who the caller is") |
+| 415 | a `Content-Type` that is not `application/json`, from the Rust and Go apps (a JSON-RPC -32600 body, `id` null) |
+| 404 | optionally the -32601 error (PHP) |
+| 405 | any method but `POST` |
+| 413 | a body past 1 MiB, from the Rust and Go apps |
+
+Never a 5xx. `Cache-Control` is free (PHP: `no-cache, private`).
+
+### The fixture MCP
+
+One new global, `slogan` (public, `line`: text, required, localized), which only `mcp.test.ts` writes, so the
+other globals' first tests still find theirs unwritten. No new token or entry: the suite calls as nobody, as tokens
+that see no internals (`viewer`), all of them (`admin`) and some under a denial (`restricted`), and writes as
+`admin`, `admin_globals`, `writer` and `writer_drafter`, refused as `viewer`, `writer_edit_only`,
+`writer_publish_only` and `admin_links`. It compares every tool's answer with its route's for the same caller:
+every seeded entry of the types it reads at default and deepest depth in both locales, every listing and type
+description, a path, the global it writes, and samples, pages and drafts it writes.
+
 ## Refusals
 
 Every refusal is `{"message": "<text>"}` and nothing else, `Content-Type: application/json`
@@ -3198,26 +3490,26 @@ non-empty.
 
 | Status | When |
 | --- | --- |
-| 401 | a Bearer token that is not stored, on any API route; nobody on a private type ("Access") |
-| 404 | `/types/{type}` or `/entries/{type}...` for a handle no type has (`Operations.php:155-164`) |
-| 404 | a `{type}` holding a NUL byte (`%00`, `a%00b`) is a handle no type has, the same refusal and a worded message (`Operations.php:155-164`) |
+| 401 | a Bearer token that is not stored, on any API route; nobody naming a type it may not read, a private one or one there is not, on every route and tool that names a type: one answer for all of them, status, body and headers ("Access", "Nobody and what is not public") |
+| 404 | `/types/{type}` or `/entries/{type}...` for a handle no type has, to a token; to nobody, only a public type of another shape (`Operations.php`, `type()`) |
+| 404 | a `{type}` holding a NUL byte (`%00`, `a%00b`) is a handle no type has, the same refusal and a worded message (to nobody, the 401 above) (`Operations.php`, `type()`) |
 | 400 | a path segment that is not valid UTF-8 (`%ff`, `a%ffb`, `%c3`), whichever route: refused before routing by Laravel's `ValidatePathEncoding` (`Http/Middleware/ValidatePathEncoding.php:20-29`). The message is the framework's (`Malformed URL.`) and the suite does not look at it |
 | 404 | `/entries/{type}/{id}` where the type has no entry with that id in the locale read, including an id that belongs to another type (`Operations.php:81-86`) |
 | 404 | `{id}` is not `[0-9]+`: `abc`, `-1`, `1.5`, `1e2`, `+101` never match the route (`routes/api.php:27`). The message here is the router's and the suite does not look at it |
 | 422 | `page`, `perPage` or `sort` malformed or out of range, as above (`Operations.php:65-71`, `ApiController.php:183`, `ContentStore.php`) |
 | 422 | `locale` that is not a content locale, on either `/entries` route (`ContentStore.php:1610-1623`) |
 | 422 | `where` that is not JSON or not an object, or that names a key, operator or value the listing does not take, as under "Where" |
-| 401 | a create by nobody, on any type there is ("Create") |
+| 401 | a create by nobody, on any type there is or none ("Create") |
 | 403 | a create by a token whose account, through it, lacks `edit` or `publish` of the type ("Create") |
 | 413 | a create whose body is past 1 MiB, from the Rust and Go apps ("Create") |
 | 422 | a create whose body, `locale` or keys are not taken, `{"message"}`; or whose values are not, with `errors` by field ("Create") |
-| 401 | an update or delete by nobody, on any type there is, except where the entry is not there on a public type ("Update", "Delete") |
+| 401 | an update or delete by nobody, on any type there is or none, except where the entry is not there on a public type ("Update", "Delete") |
 | 403 | an update by a token whose account, through it, lacks `edit`, `edit_published` or `publish` of the type, or `edit_others` on an entry not its own; a delete lacking `delete`, or `delete_others` on an entry not its own |
 | 404 | an update or delete of an entry that is not there or is trashed; an update without a locale of an entry not written in the default locale ("Update", "Which entry") |
 | 413 | an update whose body is past 1 MiB, from the Rust and Go apps |
 | 422 | an update whose body, `locale`, keys or values are not taken, as a create's ("Update") |
-| 404 | `/globals/{type}` for a handle that is no global; `GET` of a global not written in the locale read; a `PUT` without a locale of a global not written in the default one ("Globals") |
-| 401 | `GET` of a private global by nobody; `PUT` of any global by nobody ("Globals") |
+| 404 | `/globals/{type}` for a handle that is no global (to nobody, only a public entry type or taxonomy); `GET` of a global not written in the locale read; a `PUT` without a locale of a global not written in the default one ("Globals") |
+| 401 | `GET` of a private global by nobody; `PUT` of any global by nobody; either by nobody naming a private type or none ("Globals") |
 | 403 | a `PUT` by a token whose account, through it, lacks `edit` or `publish` of the global ("Globals") |
 | 405 | `POST`, `PATCH` or `DELETE /globals/{type}`; the message is not looked at ("Globals") |
 | 413 | a `PUT` whose body is past 1 MiB, from the Rust and Go apps |
@@ -3226,9 +3518,9 @@ non-empty.
 | 422 | a relation written with a reference of the wrong shape, twice in a list, or to a target that is not there; `where` or `sort` on a relation it does not take ("Relations") |
 | 403 | a create, update or delete of a term by a token whose account, through it, lacks `manage` of the taxonomy ("Taxonomies") |
 | 422 | a terms field written with anything but a list of ids, an id twice, or a term that is not there or of another taxonomy; a required one left empty; `where` on a terms field with an operator but `=` and `in` or a value that is no term id; `sort` by a terms field ("Taxonomies") |
-| 401 | every draft route by nobody, wherever a draft or entry is there to be refused ("Drafts", "Who may") |
+| 401 | every draft route by nobody, wherever a draft or entry is there to be refused, and wherever the type named is private or none ("Drafts", "Who may") |
 | 403 | a draft saved, read or discarded by a token whose account, through it, lacks `edit` (and `edit_published` and `edit_others` where the draft's entry asks them), or published lacking `publish` (and `edit_others`), or published by a caller who does not see an internal field the draft holds ("Drafts") |
-| 404 | a draft id that is not there or whose entry is trashed, to every caller; an entry with no draft; a draft read in a locale it has nothing in; `POST /drafts` whose body names no type or a handle no type has, or an entry or draft that is not there ("Drafts") |
+| 404 | a draft id that is not there or whose entry is trashed, to every caller; an entry with no draft; a draft read in a locale it has nothing in; `POST /drafts` whose body names no type or a handle no type has (to a token; nobody is 401), or an entry or draft that is not there ("Drafts") |
 | 405 | any other method on `/drafts`, `/drafts/{id}` and `/drafts/{id}/publish` |
 | 413 | a draft's save whose body is past 1 MiB, from the Rust and Go apps |
 | 422 | a draft saved with a `type` that is not a string or is a taxonomy, an `entry` or `draft` that is not a whole number, both, or `entry` on a global, a bad `locale`, keys or values as an update's; read with a bad `entry` or `locale`, without `entry` on an entry type or with one on a global; published where a value, `required` included, is not taken ("Drafts") |
@@ -3243,11 +3535,18 @@ non-empty.
 | 404 | the media route for a name of no file it serves: no item, a restricted item's file at the public route, a trashed item's, an original, a copy not written, a name of another shape; the same answer for each well-formed name, not JSON, its body not looked at ("Media", "The media route") |
 | 401 | `GET /schema` with a bearer token that is not stored; nobody is never refused it ("Schema") |
 | 405 | any method but `GET` on `/schema` ("Schema") |
+| 400 | `POST /mcp` with a body that is not one JSON-RPC request (not JSON, not an object, a batch, no `"jsonrpc":"2.0"`, a `method` that is no string, an `id` that is no string or integer), an `MCP-Protocol-Version` not served, or 2026-07-28 headers or a version not matching or not served; a JSON-RPC error body ("MCP", "JSON-RPC errors") |
+| 401 | `POST /mcp` with a bearer token that is not stored, before the body is read; `WWW-Authenticate` names `Bearer`, its parameters free there ("MCP") |
+| 405 | any method but `POST` on `/mcp` ("MCP") |
+| 413 | `POST /mcp` with a body past 1 MiB, from the Rust and Go apps ("MCP", "Sizes") |
 
 One fault at a time: where a request has several (an unknown type and `perPage=0`), which status
 wins is unspecified. PHP's own order is parse `where` as JSON and whole numbers, then the `perPage` cap, then `page`,
 then the type lookup, then `perPage` below 1, the locale, `where` and sorting, then the entry
 (`Operations.php:65-73`, `ContentStore.php:142-153`).
+
+A tool's refusal over MCP is no status: the call is answered 200 with an error result, whichever status its route
+would have answered ("MCP", "A tool's result").
 
 There is no 403 on any read route ("Access"); the draft routes are no reads, and the media route is no route of
 the API: its 403 is a signature's. A create, an update, a
@@ -3647,3 +3946,41 @@ delete, a global's write and the draft routes check in their own order, under "C
     free. PHP's own definitions are `Media`, `File` and `Node`; free beyond starting with a capital.
 133. PHP answers `HEAD /schema` as a `GET` without the body (the router) and adds `Access-Control-Allow-Origin: *` to every
     API answer the reference app serves. Unspecified, as on every route.
+134. A JSON-RPC error for a request whose `id` cannot be read leaves `id` out (`JsonRpcResponse::error`, laravel/mcp),
+    where JSON-RPC 2.0 writes `"id": null`. The contract asks for `null`; the suite takes either, so PHP passes.
+135. A write over MCP stored its strings as sent: `"  Spaced  "` was stored with its spaces, where `POST /entries/sample`
+    stores `"Spaced"` ("Create", "The data"), and a block's attrs kept their spaces too. The REST routes have Laravel's
+    `TrimStrings` and `ConvertEmptyStringsToNull` run over their JSON body; laravel/mcp reads the raw body. The owner
+    decided an MCP write strips as REST does. **Fixed in PHP** with this slice: the write tools (`create-entry`,
+    `update-entry`, `save-global`, `save-draft`) take their `data` through `Tool::written()` (`Tool.php:81-84`), which
+    runs the same two middleware over it and puts each document back by the one rule REST's controller now shares
+    (`Http/StrippedData.php`; `ApiController.php:198-203`). The chat calls the same tools, so its writes strip too.
+    `McpTest::create_entry_strips_strings_as_rest_does_and_keeps_documents_as_sent` and its three siblings
+    (`update_entry_`, `save_global_`, `save_draft_`) hold it, and the suite tests it ("MCP", "The tools").
+136. An integer argument given as a string of digits (`"5"`) or as `true` is taken (Laravel's `integer` rule, which
+    `Tool.php:60-76` applies), and then cast; the contract refuses every argument of another JSON type, as the Rust and
+    Go apps do. The suite sends none.
+137. PHP advertises the `resources` and `prompts` capabilities and answers their lists empty, answers `resources/read`
+    and `prompts/get` -32602, and answers `subscriptions/listen` (2026-07-28) with a `text/event-stream` holding an
+    acknowledgement and an empty result, on either family. Unspecified ("MCP", "Methods").
+138. The 401 on `/mcp` carries `WWW-Authenticate: Bearer realm="mcp", error="invalid_token"` (laravel/mcp's
+    `AddWwwAuthenticateHeader`), where every REST route's is the bare `Bearer`. The contract asks only for the `Bearer`
+    scheme there.
+139. Every result carries `resultType`, `_meta["io.modelcontextprotocol/serverInfo"]` and, on lists, `ttlMs` and
+    `cacheScope` (laravel/mcp 1.1.2's 2026-07-28 members), in the initialize family too; free. `initialize` echoes
+    `2025-03-26` and the `MCP-Protocol-Version` header takes it; unspecified.
+140. `tools/list` pages at 15 tools and takes a `per_page` parameter of laravel/mcp's own; the fourteen fit one page.
+    A fifteenth and sixteenth tool would page. The contract asks one page.
+141. A request lacking `Accept: application/json, text/event-stream` or `Content-Type: application/json` is served;
+    unspecified for `Accept`, which the Rust and Go apps do not look at either, and unspecified for `Content-Type`,
+    which they refuse with 415 ("The endpoint").
+142. Past `post_max_size` (8 MiB in the reference app's PHP) PHP's built-in server prints a warning, reads an empty body
+    and answers it `200`; nothing is run. The Rust and Go apps answer 413 past 1 MiB.
+143. Fixed in PHP with this slice, both found by the contract: a body that is JSON but no object or list (`5`, `null`,
+    `"ping"`) was a **500** (`JsonRpcNotification::from()` given a scalar, a `TypeError` reported to the log), now 400
+    and -32600 (`Server.php:51-65`); and an argument of another type than its schema's (`"depth": "deep"`, `"type":
+    ["article"]`, `"locale": 5`, `"path": {}`) reached the operations as a `TypeError` or "Array to string conversion",
+    answered "An internal server error occurred." and reported, now a refusal naming the argument
+    (`Tool.php:60-76`; every tool passes its request to `answer()`). `McpTest::json_that_is_no_message_is_an_invalid_request`
+    and `McpTest::an_argument_of_another_type_than_its_schema_says_is_refused_by_its_name` hold them; the chat, which
+    calls the same tools, gets the refusal too.

@@ -25,6 +25,7 @@ use Contract\Person;
 use Contract\Sample;
 use Contract\Scrap;
 use Contract\Showcase;
+use Contract\Slogan;
 use Contract\Story;
 use Contract\Tag;
 use Contract\Ticker;
@@ -32,6 +33,7 @@ use Contract\Topic;
 use Contract\Vault;
 use Mainstay\Mainstay;
 use Mainstay\MainstayServiceProvider;
+use Mainstay\Mcp\McpPlugin;
 use Mainstay\Site\SitePlugin;
 use Orchestra\Testbench\Foundation\Application;
 
@@ -42,13 +44,13 @@ require __DIR__.'/Types.php';
 
 $app = Application::create(
     basePath: default_skeleton_path(),
-    /* The site plugin gives entries their paths. Plugins load as the providers boot, which create() already does,
-       so its config is set as they start rather than with the rest below. */
-    resolvingCallback: fn ($app) => $app->booting(fn () => $app['config']->set('mainstay.plugins', [SitePlugin::class])),
+    /* The site plugin gives entries their paths, the MCP plugin serves the content API as tools. Plugins load as the
+       providers boot, which create() already does, so their config is set as they start rather than with the rest below. */
+    resolvingCallback: fn ($app) => $app->booting(fn () => $app['config']->set('mainstay.plugins', [SitePlugin::class, McpPlugin::class])),
     options: ['load_environment_variables' => false, 'extra' => ['providers' => [MainstayServiceProvider::class]]],
 );
 
-$app->make(Mainstay::class)->types([Article::class, BlogPost::class, Note::class, Memo::class, Sample::class, Scrap::class, Banner::class, Vault::class, Person::class, Dossier::class, Story::class, Link::class, Board::class, Tag::class, Topic::class, Label::class, Guide::class, Card::class, Essay::class, Notice::class, Ticker::class, Page::class, Brief::class, Album::class, Gallery::class, Emblem::class, Landing::class, Showcase::class]);
+$app->make(Mainstay::class)->types([Article::class, BlogPost::class, Note::class, Memo::class, Sample::class, Scrap::class, Banner::class, Vault::class, Person::class, Dossier::class, Story::class, Link::class, Board::class, Tag::class, Topic::class, Label::class, Guide::class, Card::class, Essay::class, Notice::class, Ticker::class, Page::class, Brief::class, Album::class, Gallery::class, Emblem::class, Landing::class, Showcase::class, Slogan::class]);
 
 /* SQLite in this folder unless DATABASE_URL names a server, as the Rust and Go apps are told. */
 $url = getenv('DATABASE_URL') ?: null;

@@ -13,21 +13,24 @@ every app passes the same black-box suite over HTTP.
   locale, what a path may not be and `GET /path`; media: image and file fields, an image's copies, how a
   read answers and a write names them, and the route that serves their files; blocks: the site blocks a type
   names, held in its content with their data as fields of their own, nested, read and written; `GET /schema`: the
-  JSON Schema 2020-12 of every payload a caller may be handed, what of it is fixed and what is each app's own), with
+  JSON Schema 2020-12 of every payload a caller may be handed, what of it is fixed and what is each app's own; MCP:
+  `POST /mcp`, the same operations as fourteen tools over JSON-RPC, what a client sees on the wire), with
   the PHP source of each rule and the PHP behaviour not copied.
 - `fixtures/seed.json`: the types, blocks, media, entries, roles, accounts and tokens every app serves for the suite.
 - `fixtures/media/`: the files of the seed's media, small and committed.
 - `suite/`: the black-box suite (vitest, TypeScript, no dependency beyond the repo's vitest). It checks `/schema` with
-  an evaluator of its own (`suite/jsonschema.ts`) of the closed vocabulary "Schema" allows, not with a validator package.
+  an evaluator of its own (`suite/jsonschema.ts`) of the closed vocabulary "Schema" allows, not with a validator package,
+  and speaks MCP with a JSON-RPC client of its own (`suite/mcp.ts`), not an MCP SDK.
 - `php/`: the PHP reference app: the fixture types, the seed loader, a server and its `artisan`. It keeps
   media in `php/storage/` (gitignored). It
-  loads the site plugin as shipped, which gives entries their paths; the plugin's catch-all route, which
+  loads the site plugin as shipped, which gives entries their paths, and the MCP plugin, which serves `POST /mcp`; the
+  site plugin's catch-all route, which
   renders public pages, leaves the API's paths to the API (`content-model.md`, "PHP behaviour not
   copied", 110).
 
 Still to extract: the export/import format, and the rest of the API beyond reading entries and types,
 creating, updating and trashing entries (blocks in their content included), reading and writing globals,
-drafts, finding an entry by its path, reading media and serving its files, and `/schema`.
+drafts, finding an entry by its path, reading media and serving its files, `/schema`, and MCP.
 
 ## Running the suite
 
@@ -47,7 +50,7 @@ after another, since more than one writes and counts what is there. Load the see
 before each run, as CI does. The suite does not assume the two types empty, but it also **writes the
 globals** `banner` and `vault`, which the seed leaves unwritten and the first tests of `globals.test.ts`
 need unwritten, and the globals `board`, `notice`, `ticker` (which `drafts.test.ts` needs without a draft too)
-and `emblem`, likewise. It fetches media files from the addresses payloads give, so the media route must be
+and `emblem`, likewise, and `slogan`, which only `mcp.test.ts` writes. It fetches media files from the addresses payloads give, so the media route must be
 reachable at the host of `MAINSTAY_BASE_URL`, and it sends a few requests byte for byte (paths holding `..`)
 to that host. A global cannot be taken back to unwritten, so a second run without reseeding fails those tests
 alone.
@@ -96,6 +99,13 @@ The database is SQLite in `contract/php/database.sqlite`. For a server, give bot
   `type`, in `/schema` and `/types` alike), `Cache-Control` `private` or `no-store`; and, outside the prefix, the media route, which serves copies (`Content-Disposition: inline`,
   no filename) and documents, public ones to anyone and restricted ones by a signed address, which only a
   read with a token hands out, and never an original.
+- Serve `POST /mcp` under the same prefix, behind the same tokens, as `content-model.md`, "MCP" says: stateless
+  Streamable HTTP, one JSON-RPC message a POST answered by one `application/json` object (202 for a notification),
+  the initialize family (`2025-06-18`, `2025-11-25`) and `2026-07-28` both, `initialize`, `ping`, `tools/list`,
+  `tools/call` and `server/discover`, and the fourteen tools, each answering what its REST route answers the same
+  caller and refusing what it refuses as a 200 result with `isError`, never more. Whether by hand or on an MCP SDK
+  (rmcp, the Go SDK) is each app's own; asking for an SDK is a new dependency. Which protocol versions are served is
+  the owner's to change: the suite asks for each of the three by name.
 - Resize images itself: every copy `content-model.md`, "Media", "Sizes and copies" names, a block's image fields'
   sizes included, cut around the
   focal point, turned upright by the EXIF orientation, in AVIF and WebP, with no metadata. The bytes are
@@ -127,7 +137,7 @@ The database is SQLite in `contract/php/database.sqlite`. For a server, give bot
   shared rich text value that is no document as given too: essay 1's required `lede` is `42`, which a read answers as
   null ("Rich text", "The fixture rich text"; PHP: `php/prepare.php` writes it into the main row). `sample`, `scrap`,
   `link`, `card`, `page`, `brief` and `label` have no entries, `essay` has one, the
-  globals `banner`, `vault`, `board`, `notice` and `ticker` are not written, and there are no drafts: the
+  globals `banner`, `vault`, `board`, `notice`, `ticker` and `slogan` are not written, and there are no drafts: the
   suite writes to them, and there is no way to seed a global. An entry is
   written in exactly the locales `translations` names. `title` is implicit on an entry type, localized and in every
   translation, and so is `content`, rich text, which no seeded entry holds (null); a field absent where it belongs is null (a relation list `[]`). Ids and stamps are stored as given, not
