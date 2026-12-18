@@ -76,8 +76,19 @@ func RouteGlobalToWrite(r *web.Request) (content.Type, error) {
 }
 
 func namedType(r *web.Request) (content.Type, error) {
-	handle := r.PathValue("type")
+	return FindType(r, r.PathValue("type"))
+}
+
+// FindType is the type a handle names, whole, and where no type is named a 404
+// to a token. Nobody is told the same 401 for every handle that names no public
+// type, a private one's and one no type has alike, so that guessing handles
+// finds none. Every route that names a type looks it up here, before anything
+// that depends on it.
+func FindType(r *web.Request, handle string) (content.Type, error) {
 	declared, found := services.From(r).Types.Find(handle)
+	if !access.CallerOf(r).HasToken() && !(found && declared.Public) {
+		return content.Type{}, access.Unlisted()
+	}
 	if !found {
 		return content.Type{}, noType(handle)
 	}

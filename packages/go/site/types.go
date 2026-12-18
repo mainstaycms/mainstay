@@ -61,6 +61,7 @@ var Types = content.NewTypes(
 	content.MustDeclareGlobal[Emblem](content.Options{Public: true}),
 	content.MustDeclare[Landing](content.Options{Plural: "landings", Public: true, Blocks: pageBlocks, Route: content.Route{Every: "/landing/{slug}"}}),
 	content.MustDeclare[Showcase](content.Options{Plural: "showcases", Public: true, Blocks: pageBlocks}),
+	content.MustDeclareGlobal[Slogan](content.Options{Public: true}),
 ).WithBlocks(Blocks)
 
 type Article struct {
@@ -228,6 +229,11 @@ type Album struct {
 	Backdrop *content.ImageID `json:"backdrop" cms:"localized" sizes:"thumb:160x90"`
 	Leaflet  *content.FileID  `json:"leaflet"`
 	Proof    *content.ImageID `json:"proof" cms:"internal" sizes:"thumb:160x90"`
+}
+
+// Slogan is the global the contract suite writes over MCP: the seed leaves it unwritten.
+type Slogan struct {
+	Line string `json:"line" cms:"localized"`
 }
 
 // Gallery and Emblem are written by the contract suite: the seed leaves them empty.

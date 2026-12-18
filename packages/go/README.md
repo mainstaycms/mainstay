@@ -1,9 +1,9 @@
 # Mainstay, Go
 
-Slices 1 to 15 of Mainstay as a native app on [Laravel for Go](https://laravel.com/go/docs): the content
+Slices 1 to 16 of Mainstay as a native app on [Laravel for Go](https://laravel.com/go/docs): the content
 API of `contract/api.openapi.yaml` (entries with scalar fields, locales, API tokens, `where`
 filtering, creating, updating, translating and trashing entries, reading and writing globals, relations between entries and
-`depth`, taxonomies and terms fields, rich text, drafts and publishing, paths, images and files, blocks, the JSON Schema of what a caller is handed), mounted at
+`depth`, taxonomies and terms fields, rich text, drafts and publishing, paths, images and files, blocks, the JSON Schema of what a caller is handed, the MCP endpoint), mounted at
 `/api/mainstay`, with the media routes at `/media`. It passes the black-box suite in `contract/suite`.
 
 ## Run it
@@ -30,7 +30,7 @@ databases; on SQLite they run in memory.
 
 The contract suite, from the repository root. It creates, updates and trashes entries in `sample`, `scrap`, `link`, `card`,
 `page`, `brief` and `label` and writes
-globals the seed leaves unwritten (`essay`, `notice`, `ticker` and `emblem` included) and entries in `gallery`, and saves, publishes and
+globals the seed leaves unwritten (`essay`, `notice`, `ticker`, `emblem` and `slogan` included) and entries in `gallery`, and saves, publishes and
 discards drafts, so seed again before each run:
 
 ```
@@ -300,6 +300,30 @@ to any other the reference's `type` is any string, which also takes the referenc
 hands out. So the document depends only on that class of caller, and `content.Schemas` builds it once per class and
 keeps the encoded bytes; a changed grant changes the class, so the next request is answered by the new one. The
 answer is `Cache-Control: private, no-store`.
+
+## MCP
+
+`POST /api/mainstay/mcp` serves the content API to an MCP client: JSON-RPC 2.0 over the Streamable HTTP transport, on
+[`github.com/modelcontextprotocol/go-sdk`](https://github.com/modelcontextprotocol/go-sdk) v1.9.1 (stateless, JSON
+answers, never SSE). It serves protocol versions 2025-06-18, 2025-11-25 and 2026-07-28: the list is `servedVersions`
+in `handlers/mcp/endpoint.go`, and narrowing or extending it is a change there (the SDK can only narrow its own).
+There is no session, no resource, prompt, completion or subscription, and no batch; any notification is a 202.
+
+Its fourteen tools are the REST routes by other names (`handlers/mcp/tools.go`): a tool builds the request its route
+would have been sent, from its arguments, and calls that route's handler, so authentication (the same
+`Authenticate`: a token that is not stored is a 401 before the body is read), capabilities, internal fields, private
+types, restricted media and the strings a write strips are the route's own, with no second path to keep in step. What
+the route answers (a 200 or 201 body) is the tool's `structuredContent`, and a 401, 403, 404 or 422 is a result
+with `isError`, a 422's `errors` as one `key: message` line each. `tools/list` is computed for each request: the
+`type` argument's `enum` is the types `GET /types` lists the caller.
+
+The SDK sees only a message that has passed `handlers/mcp/envelope.go`, which answers what the contract fixes and the
+SDK does not: a body that is not one JSON-RPC request object is a 400 with -32700 or -32600 and `"id": null` (an
+array is a batch, refused whole), a body past 1 MiB a 413 (the route's limit, ahead of everything), nesting past 1000
+levels a 400 (the SDK's own bound; REST takes 2048), a protocol version not served -32022, and a request for a method
+that is not served -32601. A `Content-Type` other than `application/json` is a 415 with -32600, `Accept` is not looked at, and `ping` and `initialize` of the 2026-07-28 form are answered here after their headers are checked. An argument of another JSON type than the tool's schema says is a refusal naming it. Bodies
+are read through a semaphore of one per processor, so a flood of large ones queues instead of piling up parse work. A
+panic in a tool or in the SDK is a fault the framework reports and answers, never the end of the process.
 
 ## Content types
 

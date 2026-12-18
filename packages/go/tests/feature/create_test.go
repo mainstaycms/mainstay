@@ -91,7 +91,7 @@ func TestACreateRefusesTheCallerBeforeItLooksAtTheBody(t *testing.T) {
 			response := caller.PostBody(samples+"?_method=DELETE", contentType, body).AssertStatus(status)
 			response.AssertExactJSONStructure([]string{"message"})
 		}
-		caller.PostBody(apiRoot+"/entries/nope", "application/json", []byte("{")).AssertStatus(map[bool]int{true: 401, false: 404}[header == "Bearer mst_nope"])
+		caller.PostBody(apiRoot+"/entries/nope", "application/json", []byte("{")).AssertStatus(map[bool]int{true: 401, false: 404}[status == 401])
 	}
 	if got := rows(t, client); got != [2]int{} {
 		t.Errorf("rows %v", got)

@@ -177,14 +177,14 @@ func savedSubject(r *web.Request, declared content.Type, entry, draft *int64) (a
 	return subject, nil
 }
 
-// draftable is the type of that handle, whole: a 404 for a handle no type has
+// draftable is the type of that handle, whole, as handlers.FindType finds it,
 // and a 422 for a taxonomy, whose terms are written live only.
 func draftable(r *web.Request, handle string) (content.Type, error) {
-	declared, found := services.From(r).Types.Find(handle)
-	switch {
-	case !found:
-		return content.Type{}, web.Errorf(http.StatusNotFound, "There is no type %q.", handle)
-	case declared.IsTaxonomy():
+	declared, err := handlers.FindType(r, handle)
+	if err != nil {
+		return content.Type{}, err
+	}
+	if declared.IsTaxonomy() {
 		return content.Type{}, unprocessable("a taxonomy has no drafts")
 	}
 

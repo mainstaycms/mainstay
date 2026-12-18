@@ -177,10 +177,11 @@ func TestTheChecksOfAGlobalWriteComeInTheContractsOrder(t *testing.T) {
 	putFooter(admin, `{"data":{"line":"Hello","email":"a@b.nl"},"locale":"en"}`).AssertOK()
 	admin.PutBody(footer, "text/plain", []byte(`{"data":{},"locale":"nl"}`)).AssertStatus(422)
 	admin.PutBody(footer, "application/json", []byte(`{"data":{"bogus":1,"rows":"x"}}`)).AssertStatus(422).AssertExactJSONStructure([]string{"message"})
-	for _, handle := range []string{"nope", "article", "memo"} {
-		for _, caller := range []*laraveltest.Client{admin, nobody} {
-			caller.PutBody(apiRoot+"/globals/"+handle, "application/json", []byte(`{not json`)).AssertStatus(404)
-			caller.GetJSON(apiRoot + "/globals/" + handle).AssertStatus(404)
+	// Nobody is told no more of a handle it may not read than of one no type has.
+	for handle, nobodys := range map[string]int{"nope": 401, "article": 404, "memo": 401} {
+		for caller, status := range map[*laraveltest.Client]int{admin: 404, nobody: nobodys} {
+			caller.PutBody(apiRoot+"/globals/"+handle, "application/json", []byte(`{not json`)).AssertStatus(status)
+			caller.GetJSON(apiRoot + "/globals/" + handle).AssertStatus(status)
 		}
 	}
 }
@@ -232,11 +233,16 @@ func TestAGlobalIsDescribedWithoutATitleAndIsNoEntryType(t *testing.T) {
 	nobody.GetJSON(apiRoot+"/types").AssertOK().AssertJSONCount("data", 9)
 
 	for _, caller := range []*laraveltest.Client{client, nobody} {
-		for _, path := range []string{"/entries/footer", "/entries/footer/1", "/entries/vault", "/globals/sample", "/globals"} {
+		for _, path := range []string{"/entries/footer", "/entries/footer/1", "/globals"} {
 			caller.GetJSON(apiRoot + path).AssertStatus(404)
 		}
-		caller.PostBody(apiRoot+"/entries/vault", "application/json", []byte(`{"data":{}}`)).AssertStatus(404)
 	}
+	client.GetJSON(apiRoot + "/entries/vault").AssertStatus(404)
+	client.GetJSON(apiRoot + "/globals/sample").AssertStatus(404)
+	client.PostBody(apiRoot+"/entries/vault", "application/json", []byte(`{"data":{}}`)).AssertStatus(404)
+	nobody.GetJSON(apiRoot + "/entries/vault").AssertStatus(401)
+	nobody.GetJSON(apiRoot + "/globals/sample").AssertStatus(401)
+	nobody.PostBody(apiRoot+"/entries/vault", "application/json", []byte(`{"data":{}}`)).AssertStatus(401)
 	for _, method := range []string{"POST", "PATCH", "DELETE"} {
 		request := httptest.NewRequest(method, footer, strings.NewReader(`{"data":{"line":"x"},"locale":"en"}`))
 		request.Header.Set("Content-Type", "application/json")

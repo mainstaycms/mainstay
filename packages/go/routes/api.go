@@ -14,6 +14,7 @@ import (
 	"mainstay/handlers/drafts/publications"
 	"mainstay/handlers/entries"
 	"mainstay/handlers/globals"
+	"mainstay/handlers/mcp"
 	"mainstay/handlers/path"
 	"mainstay/handlers/schema"
 	"mainstay/handlers/types"
@@ -30,6 +31,10 @@ func API(route *routing.Router, cfg *config.Config) {
 	route.Get("/types/{type}", types.Show)
 
 	route.Get("/schema", schema.Show)
+
+	route.Post("/mcp", mcp.NewEndpoint().Serve).
+		Middleware(middleware.LeaveBodyUnread{}).
+		Limits(web.Limits{Body: content.MaxBodyBytes, Uploads: content.MaxBodyBytes})
 
 	route.Get("/entries/{type}", entries.Index)
 	route.Get("/entries/{type}/{id}", entries.Show).Where("id", routing.Number)

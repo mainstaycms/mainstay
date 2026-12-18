@@ -402,6 +402,14 @@ func doubleOperand(literal string, nearest float64) operand {
 
 var errOutOfRange = errors.New("is out of range")
 
+// WholeNumber is the integer a JSON number literal stands for, as written: 5,
+// 5.0 and 5e0 are 5, and 5.5 and a number past 64 bits are none.
+func WholeNumber(literal string) (int64, bool) {
+	whole, err := wholeValue(literal)
+
+	return whole, err == nil
+}
+
 // wholeValue reads a JSON number exactly. Through a float64,
 // 20.0000000000000000001 would pass for 20.
 func wholeValue(literal string) (int64, error) {

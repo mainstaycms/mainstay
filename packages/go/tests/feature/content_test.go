@@ -185,9 +185,10 @@ func TestATypeIsDescribedAndAnUnknownOneRefused(t *testing.T) {
 	client := seededClient(t)
 
 	client.GetJSON(apiRoot+"/types/note").AssertOK().AssertJSONPath("label", "Note")
-	client.GetJSON(apiRoot + "/types/nope").AssertStatus(404).AssertJSONStructure([]string{"message"})
-	client.GetJSON(apiRoot + "/types/%00").AssertStatus(404)
-	client.GetJSON(apiRoot + "/entries/a%00b").AssertStatus(404)
+	admin := client.WithHeader("Authorization", "Bearer "+adminSecret)
+	admin.GetJSON(apiRoot + "/types/nope").AssertStatus(404).AssertJSONStructure([]string{"message"})
+	admin.GetJSON(apiRoot + "/types/%00").AssertStatus(404)
+	admin.GetJSON(apiRoot + "/entries/a%00b").AssertStatus(404)
 }
 
 func TestAnEntryHasEveryFieldNullWhereUnset(t *testing.T) {
@@ -338,7 +339,7 @@ func TestAPageFarPastTheLastIsEmptyAndKeepsItsNumber(t *testing.T) {
 }
 
 func TestATypeHandleWithANulByteIsNotFound(t *testing.T) {
-	client := seededClient(t)
+	client := seededClient(t).WithHeader("Authorization", "Bearer "+adminSecret)
 
 	for _, handle := range []string{"%00", "article%00"} {
 		client.GetJSON(apiRoot + "/entries/" + handle).AssertStatus(404)

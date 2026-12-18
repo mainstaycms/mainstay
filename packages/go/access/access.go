@@ -209,6 +209,20 @@ func CallerOf(ctx context.Context) Caller {
 	return caller
 }
 
+// UnlistedRequestID is the request id of an answer to a handle nobody may read.
+// The framework gives every response an id of its own unless one is set, which
+// would tell two such answers apart.
+const UnlistedRequestID = "unlisted"
+
+// Unlisted is the 401 nobody is answered for a handle it may not read, a
+// private type's and one no type has alike, the same down to its headers.
+func Unlisted() error {
+	refusal := Unauthenticated().(*web.Error)
+	refusal.Header.Set("X-Request-Id", UnlistedRequestID)
+
+	return refusal
+}
+
 // Unauthenticated is the one 401, so its answer says nothing about why.
 func Unauthenticated() error {
 	return &web.Error{
