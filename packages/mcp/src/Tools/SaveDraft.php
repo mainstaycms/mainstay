@@ -6,6 +6,7 @@ use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
 use Laravel\Mcp\ResponseFactory;
+use Mainstay\Http\StrippedData;
 use Mainstay\Mcp\Tool;
 
 class SaveDraft extends Tool
@@ -25,6 +26,6 @@ class SaveDraft extends Tool
 
     public function handle(Request $request): Response|ResponseFactory
     {
-        return $this->answer(fn () => $this->operations->saveDraft((string) $request->get('type'), (array) $request->get('data', []), $request->get('entry'), $request->get('draft'), $request->get('locale')));
+        return $this->answer($request, fn () => $this->operations->saveDraft((string) StrippedData::text($request->get('type')), $this->written($request), $request->get('entry'), $request->get('draft'), StrippedData::text($request->get('locale'))));
     }
 }

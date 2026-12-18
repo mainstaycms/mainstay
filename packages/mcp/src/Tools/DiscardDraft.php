@@ -21,6 +21,6 @@ class DiscardDraft extends Tool
 
     public function handle(Request $request): Response|ResponseFactory
     {
-        return $this->answer(fn () => $this->operations->discard((int) $request->get('id')));
+        return $this->answer($request, fn () => $this->operations->discard((int) $request->get('id')));
     }
 }

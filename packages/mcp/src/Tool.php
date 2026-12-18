@@ -18,6 +18,7 @@ use Mainstay\Auth\Gate;
 use Mainstay\Content\Entry;
 use Mainstay\Content\GlobalSet;
 use Mainstay\Database\BadQuery;
+use Mainstay\Http\StrippedData;
 
 /*
  | One of Operations as a tool. Its answer is the payload as structured
@@ -31,9 +32,13 @@ abstract class Tool extends McpTool
 
     abstract public function handle(Request $request): Response|ResponseFactory;
 
-    protected function answer(Closure $operation): Response|ResponseFactory
+    /* JSON Schema's type of an argument, as the rule that holds a value to it. */
+    private const RULES = ['integer' => 'integer', 'string' => 'string', 'object' => 'array', 'array' => 'list'];
+
+    protected function answer(Request $request, Closure $operation): Response|ResponseFactory
     {
         try {
+            $this->validateArguments($request);
             $result = $operation();
         } catch (AuthorizationException $exception) {
             return Response::error(Gate::user() === null ? Operations::NOBODY : $exception->getMessage());
@@ -51,6 +56,35 @@ abstract class Tool extends McpTool
         $text = json_encode($result, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE, Operations::ENCODING_DEPTH);
 
         return Response::make(Response::text($text))->withStructuredContent($result);
+    }
+
+    /*
+     | Each argument of the type its schema declares, a required one present:
+     | the operations take typed values, so a list where a string goes would
+     | otherwise reach them as an internal error rather than a refusal.
+     */
+    private function validateArguments(Request $request): void
+    {
+        $schema = $this->toArray()['inputSchema'];
+        $required = $schema['required'] ?? [];
+        $rules = [];
+
+        foreach ($schema['properties'] as $name => $property) {
+            $rules[$name] = [in_array($name, $required, true) ? 'present' : 'nullable', self::RULES[$property['type']]];
+        }
+
+        $request->validate($rules);
+
+        if ($mistyped = SentArguments::mistyped((array) $schema['properties'])) {
+            throw ValidationException::withMessages($mistyped);
+        }
+    }
+
+    /* The fields to write, stripped as the REST routes strip a body's: laravel/mcp
+       reads the raw body, which no request middleware has touched. */
+    protected function written(Request $request): array
+    {
+        return StrippedData::of((string) $request->get('type'), (array) $request->get('data', []));
     }
 
     /* A type's handle, from the ones the caller may read, of a shape:

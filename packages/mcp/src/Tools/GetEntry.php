@@ -8,6 +8,7 @@ use Laravel\Mcp\Response;
 use Laravel\Mcp\ResponseFactory;
 use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 use Mainstay\Content\Entry;
+use Mainstay\Http\StrippedData;
 use Mainstay\Mcp\Tool;
 
 #[IsReadOnly]
@@ -27,6 +28,6 @@ class GetEntry extends Tool
 
     public function handle(Request $request): Response|ResponseFactory
     {
-        return $this->answer(fn () => $this->operations->get((string) $request->get('type'), (int) $request->get('id'), $request->get('locale'), $request->get('depth')));
+        return $this->answer($request, fn () => $this->operations->get((string) $request->get('type'), (int) $request->get('id'), StrippedData::text($request->get('locale')), $request->get('depth')));
     }
 }

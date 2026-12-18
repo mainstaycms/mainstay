@@ -25,6 +25,6 @@ class TrashEntry extends Tool
 
     public function handle(Request $request): Response|ResponseFactory
     {
-        return $this->answer(fn () => $this->operations->trash((string) $request->get('type'), (int) $request->get('id')));
+        return $this->answer($request, fn () => $this->operations->trash((string) $request->get('type'), (int) $request->get('id')));
     }
 }

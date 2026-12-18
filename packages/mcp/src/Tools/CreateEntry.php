@@ -7,6 +7,7 @@ use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
 use Laravel\Mcp\ResponseFactory;
 use Mainstay\Content\Entry;
+use Mainstay\Http\StrippedData;
 use Mainstay\Mcp\Tool;
 
 class CreateEntry extends Tool
@@ -24,6 +25,6 @@ class CreateEntry extends Tool
 
     public function handle(Request $request): Response|ResponseFactory
     {
-        return $this->answer(fn () => $this->operations->create((string) $request->get('type'), (array) $request->get('data', []), $request->get('locale')));
+        return $this->answer($request, fn () => $this->operations->create((string) $request->get('type'), $this->written($request), StrippedData::text($request->get('locale'))));
     }
 }

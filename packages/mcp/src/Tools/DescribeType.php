@@ -21,6 +21,6 @@ class DescribeType extends Tool
 
     public function handle(Request $request): Response|ResponseFactory
     {
-        return $this->answer(fn () => $this->operations->describe((string) $request->get('type')));
+        return $this->answer($request, fn () => $this->operations->describe((string) $request->get('type')));
     }
 }

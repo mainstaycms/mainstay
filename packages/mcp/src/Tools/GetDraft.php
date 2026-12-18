@@ -7,6 +7,7 @@ use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
 use Laravel\Mcp\ResponseFactory;
 use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
+use Mainstay\Http\StrippedData;
 use Mainstay\Mcp\Tool;
 
 #[IsReadOnly]
@@ -26,8 +27,8 @@ class GetDraft extends Tool
 
     public function handle(Request $request): Response|ResponseFactory
     {
-        return $this->answer(fn () => $request->get('id') !== null
-            ? $this->operations->draft((int) $request->get('id'), $request->get('locale'))
-            : $this->operations->draftOf((string) $request->get('type'), $request->get('entry'), $request->get('locale')));
+        return $this->answer($request, fn () => $request->get('id') !== null
+            ? $this->operations->draft((int) $request->get('id'), StrippedData::text($request->get('locale')))
+            : $this->operations->draftOf((string) StrippedData::text($request->get('type')), $request->get('entry'), StrippedData::text($request->get('locale'))));
     }
 }

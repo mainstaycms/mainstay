@@ -2,6 +2,7 @@
 
 namespace Mainstay\Api;
 
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\RecordNotFoundException;
 use Illuminate\Validation\ValidationException;
 use Mainstay\Auth\Gate;
@@ -165,10 +166,20 @@ final class Operations
         $this->mainstay->drafts()->discard($id);
     }
 
-    /* A registered type by its handle, of the shape the call is for. */
+    /*
+     | A registered type by its handle, of the shape the call is for. Nobody
+     | is refused a handle that names no type nobody reads before anything
+     | else is judged, so a private type answers exactly as no type does and
+     | its handle cannot be found by guessing. A token reads every type and is
+     | listed every handle, so it is told which are not there.
+     */
     private function type(string $handle, ?string $shape = null): string
     {
         $type = $this->mainstay->registered()[$handle] ?? null;
+
+        if (Gate::user() === null && ($type === null || Gate::about($type)->denies('viewAny', [$type, $type]))) {
+            throw new AuthorizationException;
+        }
 
         if ($type === null || ($shape !== null && ! is_subclass_of($type, $shape))) {
             throw new RecordNotFoundException(sprintf('There is no %s called %s.', $shape === GlobalSet::class ? 'global' : ($shape === null ? 'type' : 'entry type'), $handle));

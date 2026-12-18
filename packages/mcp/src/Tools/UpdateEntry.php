@@ -8,6 +8,7 @@ use Laravel\Mcp\Response;
 use Laravel\Mcp\ResponseFactory;
 use Laravel\Mcp\Server\Tools\Annotations\IsIdempotent;
 use Mainstay\Content\Entry;
+use Mainstay\Http\StrippedData;
 use Mainstay\Mcp\Tool;
 
 #[IsIdempotent]
@@ -27,6 +28,6 @@ class UpdateEntry extends Tool
 
     public function handle(Request $request): Response|ResponseFactory
     {
-        return $this->answer(fn () => $this->operations->update((string) $request->get('type'), (int) $request->get('id'), (array) $request->get('data', []), $request->get('locale')));
+        return $this->answer($request, fn () => $this->operations->update((string) $request->get('type'), (int) $request->get('id'), $this->written($request), StrippedData::text($request->get('locale'))));
     }
 }

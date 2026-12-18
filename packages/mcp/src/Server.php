@@ -2,6 +2,7 @@
 
 namespace Mainstay\Mcp;
 
+use Laravel\Mcp\Enums\ErrorCode;
 use Laravel\Mcp\Server as McpServer;
 use Laravel\Mcp\Server\Attributes\Instructions;
 use Laravel\Mcp\Server\Attributes\Name;
@@ -46,6 +47,53 @@ class Server extends McpServer
     ];
 
     protected array $tools = self::TOOLS;
+
+    /* A body that is JSON but neither an object nor a list is an invalid
+       request: laravel/mcp hands it to a method that takes an array, whose
+       TypeError it answers as a 500. A tool call whose name is no string, or
+       whose arguments are no object, is invalid params for the same reason,
+       and the arguments are kept as written for the tool to judge. */
+    public function handle(string $rawMessage): void
+    {
+        $message = json_decode($rawMessage);
+        SentArguments::set(null);
+
+        if (json_last_error() !== JSON_ERROR_NONE) {
+            parent::handle($rawMessage);
+
+            return;
+        }
+
+        if (! is_object($message) && ! is_array($message)) {
+            $this->send(JsonRpcResponse::error(null, ErrorCode::INVALID_REQUEST->value, 'Invalid Request: a message is a JSON object.'), $this->createContext());
+
+            return;
+        }
+
+        if ($invalid = $this->invalidToolCall($message)) {
+            $this->send(JsonRpcResponse::error(is_object($message) ? ($message->id ?? null) : ($message['id'] ?? null), ErrorCode::INVALID_PARAMS->value, $invalid), $this->createContext());
+
+            return;
+        }
+
+        SentArguments::set(is_object($message) ? ($message->params->arguments ?? null) : null);
+
+        parent::handle($rawMessage);
+    }
+
+    private function invalidToolCall(mixed $message): ?string
+    {
+        if (! is_object($message) || ($message->jsonrpc ?? null) !== '2.0' || ($message->method ?? null) !== 'tools/call'
+            || ! (is_string($message->id ?? null) || is_int($message->id ?? null)) || ! is_object($message->params ?? null)) {
+            return null;
+        }
+
+        return match (true) {
+            property_exists($message->params, 'name') && $message->params->name !== null && ! is_string($message->params->name) => 'The name of the tool is a string.',
+            property_exists($message->params, 'arguments') && ! is_object($message->params->arguments) => 'The arguments are an object.',
+            default => null,
+        };
+    }
 
     /* A response encodes itself at json_encode()'s default depth, and sends
        nothing at all past it. */

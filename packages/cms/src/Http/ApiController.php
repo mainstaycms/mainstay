@@ -14,10 +14,6 @@ use Mainstay\Api\Operations;
 use Mainstay\Auth\Gate;
 use Mainstay\Database\BadQuery;
 use Mainstay\Database\ContentStore;
-use Mainstay\Fields\Blocks;
-use Mainstay\Fields\Content;
-use Mainstay\Fields\RichText;
-use Mainstay\Mainstay;
 
 /*
  | The API over HTTP: each route one of Operations, its arguments from the
@@ -197,78 +193,13 @@ class ApiController
         throw ValidationException::withMessages($messages ?: ['data' => 'The body nests deeper than can be read.']);
     }
 
-    /*
-     | Each document in `$data` as the body sent it. TrimStrings strips every
-     | string of a JSON body, and a document's text nodes are strings: "Hello "
-     | before a bold "world" would be stored as "Helloworld". A content whose
-     | type names blocks keeps its blocks' attrs as stripped, their data being
-     | fields of their own.
-     */
+    /* Each document in `$data` as the body sent it: the middleware stripped
+       it whole. */
     private function documents(Request $request, string $type, array $data): array
     {
-        $class = app(Mainstay::class)->registered()[$type] ?? null;
-        $sent = $class === null || ! $request->isJson() ? null : json_decode($request->getContent(), true)['data'] ?? null;
+        $sent = $request->isJson() ? json_decode($request->getContent(), true)['data'] ?? null : null;
 
-        if (! is_array($sent)) {
-            return [];
-        }
-
-        $documents = [];
-
-        foreach (app(Mainstay::class)->fields($class) as $name => $field) {
-            if (! $field instanceof RichText || ! array_key_exists($name, $data) || ! is_array($sent[$name] ?? null)) {
-                continue;
-            }
-
-            $blocks = $field instanceof Content ? $field->listing() : null;
-            $documents[$name] = $blocks === null ? $sent[$name] : $this->withStrippedBlocks($sent[$name], $data[$name], $blocks);
-        }
-
-        return $documents;
-    }
-
-    /*
-     | A node as sent, each block among its children given the attrs the
-     | request stripped, and the children of each block the same, through the
-     | blocks it names inside it. The two trees have one shape: stripping
-     | changes strings, never the nodes holding them.
-     */
-    private function withStrippedBlocks(mixed $sent, mixed $stripped, ?Blocks $blocks): mixed
-    {
-        if (! is_array($sent) || ! is_array($sent['content'] ?? null) || ! is_array($stripped) || ! is_array($stripped['content'] ?? null)) {
-            return $sent;
-        }
-
-        foreach ($sent['content'] as $index => $node) {
-            $strippedNode = $stripped['content'][$index] ?? null;
-
-            if (! is_array($node) || ($node['type'] ?? null) !== 'block' || ! is_array($strippedNode) || ! array_key_exists('attrs', $strippedNode)) {
-                continue;
-            }
-
-            $block = $blocks?->block($strippedNode['attrs']);
-            $node['attrs'] = $this->blockAttrs($node['attrs'] ?? null, $strippedNode['attrs'], $block);
-            $sent['content'][$index] = $this->withStrippedBlocks($node, $strippedNode, $block === null ? null : app(Mainstay::class)->innerBlocks($block));
-        }
-
-        return $sent;
-    }
-
-    /* A block's attrs as stripped, but for a rich text field in its data,
-       which is a document and so taken as sent. */
-    private function blockAttrs(mixed $sent, mixed $stripped, ?string $block): mixed
-    {
-        if ($block === null || ! is_array($sent) || ! is_array($stripped) || ! is_array($sent['data'] ?? null) || ! is_array($stripped['data'] ?? null)) {
-            return $stripped;
-        }
-
-        foreach (app(Mainstay::class)->fields($block) as $name => $field) {
-            if ($field instanceof RichText && array_key_exists($name, $stripped['data']) && is_array($sent['data'][$name] ?? null)) {
-                $stripped['data'][$name] = $sent['data'][$name];
-            }
-        }
-
-        return $stripped;
+        return is_array($sent) ? StrippedData::documents($type, $sent, $data) : [];
     }
 
     private function json(mixed $value): array

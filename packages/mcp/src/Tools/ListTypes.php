@@ -15,6 +15,6 @@ class ListTypes extends Tool
 
     public function handle(Request $request): Response|ResponseFactory
     {
-        return $this->answer(fn () => ['types' => $this->operations->types()]);
+        return $this->answer($request, fn () => ['types' => $this->operations->types()]);
     }
 }

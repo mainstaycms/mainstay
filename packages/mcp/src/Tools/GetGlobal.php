@@ -8,6 +8,7 @@ use Laravel\Mcp\Response;
 use Laravel\Mcp\ResponseFactory;
 use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 use Mainstay\Content\GlobalSet;
+use Mainstay\Http\StrippedData;
 use Mainstay\Mcp\Tool;
 
 #[IsReadOnly]
@@ -26,6 +27,6 @@ class GetGlobal extends Tool
 
     public function handle(Request $request): Response|ResponseFactory
     {
-        return $this->answer(fn () => $this->operations->global((string) $request->get('type'), $request->get('locale'), $request->get('depth')));
+        return $this->answer($request, fn () => $this->operations->global((string) $request->get('type'), StrippedData::text($request->get('locale')), $request->get('depth')));
     }
 }

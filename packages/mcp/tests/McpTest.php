@@ -15,6 +15,7 @@ use Mainstay\Tests\DatabaseTestCase;
 use Mainstay\Tests\Fixtures\Api\Colophon;
 use Mainstay\Tests\Fixtures\Api\Essay;
 use Mainstay\Tests\Fixtures\Api\Essayist;
+use Mainstay\Tests\Fixtures\Guide;
 use Mainstay\Tests\Fixtures\Linked\Genre;
 use Mainstay\Tests\Fixtures\Linked\Person;
 use Mainstay\Tests\Fixtures\Linked\Story;
@@ -80,7 +81,7 @@ class McpTest extends DatabaseTestCase
 
     private function tool(string $tool, array $arguments = [], ?string $secret = null): TestResponse
     {
-        return $this->rpc('tools/call', ['name' => $tool, 'arguments' => $arguments], $secret)->assertOk();
+        return $this->rpc('tools/call', ['name' => $tool, 'arguments' => (object) $arguments], $secret)->assertOk();
     }
 
     /** @return array<string, array<string, mixed>> the tools offered, by name */
@@ -188,6 +189,200 @@ class McpTest extends DatabaseTestCase
         $this->assertSame('There is no essay 999.', $this->refusal($this->tool('get-entry', ['type' => 'essay', 'id' => 999], $secret)));
         $this->assertSame('There is no entry type called banner.', $this->refusal($this->tool('get-entry', ['type' => 'banner', 'id' => 1], $secret)));
         $this->assertStringContainsString('at most 1 without a token', $this->refusal($this->tool('get-entry', ['type' => 'essay', 'id' => 1, 'depth' => 2])));
+    }
+
+    #[Test]
+    public function nobody_is_answered_a_type_it_may_not_read_exactly_as_one_there_is_not(): void
+    {
+        $calls = [
+            ['describe-type', []],
+            ['find-entries', ['locale' => 'de', 'depth' => 9, 'sort' => ['nope'], 'where' => ['nope' => 1]]],
+            ['get-entry', ['id' => 1, 'locale' => 'de', 'depth' => 9]],
+            ['get-global', ['locale' => 'de', 'depth' => 9]],
+            ['get-draft', ['entry' => 1, 'locale' => 'de']],
+            ['save-draft', ['entry' => 1, 'data' => ['title' => 'x'], 'locale' => 'de']],
+            ['create-entry', ['data' => ['title' => 'x'], 'locale' => 'de']],
+            ['update-entry', ['id' => 1, 'data' => ['title' => 'x']]],
+            ['trash-entry', ['id' => 1]],
+            ['save-global', ['data' => ['text' => 'x'], 'locale' => 'en']],
+        ];
+        $answered = function (string $tool, array $arguments): array {
+            $response = $this->tool($tool, $arguments);
+            $headers = $response->headers->all();
+            unset($headers['date']);
+
+            return [$response->getStatusCode(), $headers, $response->getContent()];
+        };
+
+        foreach ($calls as [$tool, $arguments]) {
+            $none = $answered($tool, ['type' => 'nothing', ...$arguments]);
+            $this->assertSame(Operations::NOBODY, json_decode($none[2], true)['result']['content'][0]['text'], $tool);
+
+            foreach (['person', 'story', 'genre', 'banner'] as $handle) {
+                $this->assertSame($none, $answered($tool, ['type' => $handle, ...$arguments]), "{$tool} {$handle}");
+            }
+        }
+
+        $this->assertSame('There is no type called nothing.', $this->refusal($this->tool('describe-type', ['type' => 'nothing'], $this->token())));
+    }
+
+    #[Test]
+    public function an_argument_of_another_type_than_its_schema_says_is_refused_by_its_name(): void
+    {
+        $secret = $this->token(['*']);
+
+        $this->assertSame('depth: The depth field must be an integer.', $this->refusal($this->tool('get-entry', ['type' => 'essay', 'id' => 1, 'depth' => 'deep'])));
+        $this->assertStringStartsWith('type: ', $this->refusal($this->tool('get-entry', ['type' => ['essay'], 'id' => 1])));
+        $this->assertStringStartsWith('id: ', $this->refusal($this->tool('get-entry', ['type' => 'essay', 'id' => 1.5])));
+        $this->assertStringStartsWith('sort: ', $this->refusal($this->tool('find-entries', ['type' => 'essay', 'sort' => 'title'])));
+        $this->assertStringStartsWith('data: ', $this->refusal($this->tool('create-entry', ['type' => 'essay', 'data' => null], $secret)));
+        $this->assertSame(0, DB::table('essay')->count());
+    }
+
+    /* A document whose text keeps spaces at its ends, as stripping would lose. */
+    private const SPACED_BODY = ['type' => 'doc', 'content' => [['type' => 'paragraph', 'content' => [
+        ['type' => 'text', 'text' => 'Hello '],
+        ['type' => 'text', 'text' => 'world', 'marks' => [['type' => 'strong']]],
+        ['type' => 'text', 'text' => ' '],
+    ]]]];
+
+    /* A content naming blocks: its text as sent, its blocks' fields stripped
+       but for a document among them. */
+    private static function spacedContent(): array
+    {
+        $paragraph = fn (string $text) => ['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => $text]]];
+
+        return ['type' => 'doc', 'content' => [
+            $paragraph('Hello '),
+            ['type' => 'block', 'attrs' => ['id' => ' c1 ', 'type' => 'callout', 'data' => ['heading' => '  Heads up  ', 'text' => ['type' => 'doc', 'content' => [$paragraph(' Kept ')]]]]],
+            ['type' => 'block', 'attrs' => ['id' => 'p1', 'type' => 'panel', 'data' => []], 'content' => [
+                $paragraph(' inside '),
+                ['type' => 'block', 'attrs' => ['id' => 's1', 'type' => 'slide', 'data' => ['title' => ' Slid ']]],
+            ]],
+        ]];
+    }
+
+    private function assertContentStoredAsRestStoresIt(array $stored): void
+    {
+        $this->assertSame('Hello ', $stored['content'][0]['content'][0]['text']);
+        $this->assertSame(['c1', 'Heads up'], [$stored['content'][1]['attrs']['id'], $stored['content'][1]['attrs']['data']['heading']]);
+        /* assertEquals: MySQL's JSON column and a draft reorder an object's keys. */
+        $this->assertEquals(self::spacedContent()['content'][1]['attrs']['data']['text'], $stored['content'][1]['attrs']['data']['text']);
+        $this->assertSame(' inside ', $stored['content'][2]['content'][0]['content'][0]['text']);
+        $this->assertSame('Slid', $stored['content'][2]['content'][1]['attrs']['data']['title']);
+    }
+
+    #[Test]
+    public function create_entry_strips_strings_as_rest_does_and_keeps_documents_as_sent(): void
+    {
+        $this->declare(Essay::class, Essayist::class, Colophon::class, Person::class, Story::class, Genre::class, Banner::class, Guide::class);
+        $this->artisan('mainstay:sync')->assertSuccessful();
+        $secret = $this->token(['*']);
+
+        $essay = $this->tool('create-entry', ['type' => 'essay', 'data' => ['title' => '  Spaced  ', 'slug' => 'spaced', 'note' => '   ', 'body' => self::SPACED_BODY]], $secret)->json('result.structuredContent');
+        $this->assertSame(['Spaced', null], [$essay['title'], $essay['note']]);
+        $this->assertSame('Spaced', $this->tool('get-entry', ['type' => 'essay', 'id' => $essay['id']], $secret)->json('result.structuredContent.title'));
+        $this->assertEquals(self::SPACED_BODY, $essay['body']);
+
+        $guide = $this->tool('create-entry', ['type' => 'guide', 'data' => ['title' => 'Blocks', 'slug' => 'blocks', 'content' => self::spacedContent()]], $secret);
+        $this->assertContentStoredAsRestStoresIt($guide->json('result.structuredContent.content'));
+
+        $this->assertStringStartsWith('title: ', $this->refusal($this->tool('create-entry', ['type' => 'essay', 'data' => ['title' => '   ', 'slug' => 'blank']], $secret)));
+    }
+
+    #[Test]
+    public function update_entry_strips_strings_as_rest_does_and_keeps_documents_as_sent(): void
+    {
+        $essay = Mainstay::create(Essay::class, ['title' => 'Plain', 'slug' => 'plain', 'note' => 'Kept'], overrideAccess: true);
+        $secret = $this->token(['*']);
+
+        $updated = $this->tool('update-entry', ['type' => 'essay', 'id' => $essay->id, 'data' => ['title' => "\t Renamed \n", 'note' => '  ', 'body' => self::SPACED_BODY]], $secret)->json('result.structuredContent');
+
+        $this->assertSame(['Renamed', null], [$updated['title'], $updated['note']]);
+        $this->assertEquals(self::SPACED_BODY, $updated['body']);
+        $this->assertStringStartsWith('title: ', $this->refusal($this->tool('update-entry', ['type' => 'essay', 'id' => $essay->id, 'data' => ['title' => ' ']], $secret)));
+    }
+
+    #[Test]
+    public function save_global_strips_strings_as_rest_does_and_keeps_documents_as_sent(): void
+    {
+        $secret = $this->token(['*']);
+
+        $saved = $this->tool('save-global', ['type' => 'colophon', 'data' => ['text' => '  Set  ', 'aside' => self::SPACED_BODY], 'locale' => 'en'], $secret)->json('result.structuredContent');
+        $this->assertSame('Set', $saved['text']);
+        $this->assertEquals(self::SPACED_BODY, $saved['aside']);
+
+        $this->assertNull($this->tool('save-global', ['type' => 'colophon', 'data' => ['text' => '   ']], $secret)->json('result.structuredContent.text'));
+    }
+
+    #[Test]
+    public function save_draft_strips_strings_as_rest_does_and_keeps_documents_as_sent(): void
+    {
+        $this->declare(Essay::class, Essayist::class, Colophon::class, Person::class, Story::class, Genre::class, Banner::class, Guide::class);
+        $this->artisan('mainstay:sync')->assertSuccessful();
+        $secret = $this->token(['*']);
+
+        $draft = $this->tool('save-draft', ['type' => 'guide', 'data' => ['title' => '  Drafted  ', 'slug' => 'drafted', 'body' => self::SPACED_BODY, 'content' => self::spacedContent()]], $secret)->json('result.structuredContent.entry');
+
+        $this->assertSame('Drafted', $draft['title']);
+        $this->assertEquals(self::SPACED_BODY, $draft['body']);
+        $this->assertContentStoredAsRestStoresIt($draft['content']);
+    }
+
+    #[Test]
+    public function json_that_is_no_message_is_an_invalid_request(): void
+    {
+        foreach (['5', 'null', '"ping"'] as $body) {
+            $this->call('POST', self::MCP, server: ['CONTENT_TYPE' => 'application/json', 'HTTP_ACCEPT' => 'application/json, text/event-stream'], content: $body)
+                ->assertStatus(400)
+                ->assertJsonPath('error.code', -32600);
+        }
+    }
+
+    #[Test]
+    public function a_string_argument_is_stripped_and_a_blank_one_is_not_given_as_the_routes_query_is(): void
+    {
+        $author = Mainstay::create(Essayist::class, ['title' => 'Ada', 'slug' => 'ada'], overrideAccess: true);
+        Mainstay::create(Essay::class, ['title' => 'On tokens', 'slug' => 'on-tokens', 'author' => $author->id], overrideAccess: true);
+
+        $this->assertSame('Ada', $this->tool('get-entry-by-path', ['path' => ' /essayists/ada ', 'locale' => ' '])->json('result.structuredContent.title'));
+        $this->assertSame('On tokens', $this->tool('find-entries', ['type' => 'essay', 'sort' => [' -title '], 'locale' => ''])->json('result.structuredContent.data.0.title'));
+        $this->assertSame('essay', $this->tool('get-entry', ['type' => 'essay', 'id' => 1, 'locale' => ' '])->json('result.structuredContent.type'));
+    }
+
+    /* A tools/call as a client on the earlier protocol sends it, its params written out as JSON text. */
+    private function rawCall(string $params): TestResponse
+    {
+        return $this->call('POST', self::MCP, server: ['CONTENT_TYPE' => 'application/json', 'HTTP_ACCEPT' => 'application/json, text/event-stream'], content: '{"jsonrpc":"2.0","id":7,"method":"tools/call","params":'.$params.'}');
+    }
+
+    #[Test]
+    public function a_tool_call_whose_name_is_no_string_or_whose_arguments_are_no_object_is_invalid_params(): void
+    {
+        foreach (['{"name":["list-types"]}', '{"name":5}', '{"name":"list-types","arguments":[]}', '{"name":"list-types","arguments":null}', '{"name":"list-types","arguments":"x"}'] as $params) {
+            $this->rawCall($params)->assertStatus(400)->assertJsonPath('error.code', -32602)->assertJsonPath('id', 7);
+        }
+    }
+
+    #[Test]
+    public function an_argument_is_taken_for_the_json_type_it_was_written_in(): void
+    {
+        foreach ([
+            ['id:', '{"name":"get-entry","arguments":{"type":"essay","id":"1"}}'],
+            ['id:', '{"name":"get-entry","arguments":{"type":"essay","id":true}}'],
+            ['id:', '{"name":"get-entry","arguments":{"type":"essay","id":9223372036854775808}}'],
+            ['sort:', '{"name":"find-entries","arguments":{"type":"essay","sort":{}}}'],
+            ['sort:', '{"name":"find-entries","arguments":{"type":"essay","sort":[1]}}'],
+            ['where:', '{"name":"find-entries","arguments":{"type":"essay","where":[]}}'],
+            ['data:', '{"name":"create-entry","arguments":{"type":"essay","data":[]}}'],
+        ] as [$start, $params]) {
+            $text = $this->refusal($this->rawCall($params)->assertOk());
+
+            $this->assertStringStartsWith($start, $text, $params);
+        }
+
+        $this->assertStringNotContainsString('id:', (string) $this->rawCall('{"name":"get-entry","arguments":{"type":"essay","id":1.0}}')->json('result.content.0.text'));
+        $this->assertSame(0, DB::table('essay')->count());
     }
 
     #[Test]

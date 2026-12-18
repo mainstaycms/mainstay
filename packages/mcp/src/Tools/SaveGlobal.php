@@ -8,6 +8,7 @@ use Laravel\Mcp\Response;
 use Laravel\Mcp\ResponseFactory;
 use Laravel\Mcp\Server\Tools\Annotations\IsIdempotent;
 use Mainstay\Content\GlobalSet;
+use Mainstay\Http\StrippedData;
 use Mainstay\Mcp\Tool;
 
 #[IsIdempotent]
@@ -26,6 +27,6 @@ class SaveGlobal extends Tool
 
     public function handle(Request $request): Response|ResponseFactory
     {
-        return $this->answer(fn () => $this->operations->saveGlobal((string) $request->get('type'), (array) $request->get('data', []), $request->get('locale')));
+        return $this->answer($request, fn () => $this->operations->saveGlobal((string) $request->get('type'), $this->written($request), StrippedData::text($request->get('locale'))));
     }
 }

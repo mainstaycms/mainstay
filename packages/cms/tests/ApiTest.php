@@ -215,6 +215,80 @@ class ApiTest extends DatabaseTestCase
         $this->assertStringContainsString('signature=', $read->json('content.content.0.attrs.data.image.sizes.thumb.src'));
     }
 
+    /*
+     | Every route naming a type, with what could otherwise be judged before
+     | whether nobody reads it: a bad locale, a depth too deep, a bad sort or
+     | where, a body that is not JSON, the shape of what names a draft.
+     */
+    private const NAMING_A_TYPE = [
+        ['GET', '/types/{type}', null],
+        ['GET', '/entries/{type}', null],
+        ['GET', '/entries/{type}?locale=de', null],
+        ['GET', '/entries/{type}?depth=9', null],
+        ['GET', '/entries/{type}?sort=nope', null],
+        ['GET', '/entries/{type}?where={"nope":1}', null],
+        ['GET', '/entries/{type}/1', null],
+        ['GET', '/entries/{type}/1?locale=de&depth=9', null],
+        ['POST', '/entries/{type}', '{"data":{"title":"x"}}'],
+        ['POST', '/entries/{type}', '{"data":{"title":"x"},"locale":"de"}'],
+        ['POST', '/entries/{type}', '{not json'],
+        ['PATCH', '/entries/{type}/1', '{"data":{"title":"x"}}'],
+        ['PATCH', '/entries/{type}/1', '{"data":{"title":"x"},"locale":"de"}'],
+        ['DELETE', '/entries/{type}/1', null],
+        ['GET', '/globals/{type}', null],
+        ['GET', '/globals/{type}?locale=de&depth=9', null],
+        ['PUT', '/globals/{type}', '{"data":{"text":"x"},"locale":"en"}'],
+        ['GET', '/drafts?type={type}', null],
+        ['GET', '/drafts?type={type}&entry=1&locale=de', null],
+        ['POST', '/drafts', '{"type":"{type}","data":{"title":"x"}}'],
+        ['POST', '/drafts', '{"type":"{type}","entry":1,"data":{"title":"x"},"locale":"de"}'],
+    ];
+
+    /* What a caller is answered, but for the moment it was answered at. */
+    private function answer(string $method, string $path, ?string $body, ?string $secret = null): array
+    {
+        $server = ['HTTP_ACCEPT' => 'application/json', ...($body === null ? [] : ['CONTENT_TYPE' => 'application/json']), ...($secret === null ? [] : ['HTTP_AUTHORIZATION' => "Bearer {$secret}"])];
+        $response = $this->call($method, self::API.$path, server: $server, content: $body);
+        $headers = $response->headers->all();
+        unset($headers['date']);
+
+        return [$response->getStatusCode(), $headers, $response->getContent()];
+    }
+
+    #[Test]
+    public function nobody_is_answered_a_type_it_may_not_read_exactly_as_one_there_is_not(): void
+    {
+        foreach (self::NAMING_A_TYPE as [$method, $path, $body]) {
+            $named = fn (string $handle) => [$method, str_replace('{type}', $handle, $path), $body === null ? null : str_replace('{type}', $handle, $body)];
+            $none = $this->answer(...$named('nothing'));
+
+            $this->assertSame(401, $none[0], "{$method} {$path}");
+            $this->assertSame(['message' => Operations::NOBODY], json_decode($none[2], true));
+            $this->assertSame(['Bearer'], $none[1]['www-authenticate']);
+
+            foreach (['person', 'story', 'genre', 'banner'] as $handle) {
+                $this->assertSame($none, $this->answer(...$named($handle)), "{$method} {$path} {$handle}");
+            }
+        }
+
+        $this->assertSame(0, DB::table('person')->count());
+        $this->assertSame(0, DB::table('mainstay_drafts')->count());
+    }
+
+    #[Test]
+    public function a_token_and_nobody_on_a_public_type_are_still_told_what_is_not_there(): void
+    {
+        $secret = $this->token();
+
+        $this->read('/types/nothing', $secret)->assertNotFound();
+        $this->read('/entries/nothing', $secret)->assertNotFound();
+        $this->read('/globals/person', $secret)->assertNotFound();
+        $this->postJson(self::API.'/drafts', ['type' => 'nothing', 'data' => []], self::bearer($secret))->assertNotFound();
+        $this->read('/globals/essay')->assertNotFound()->assertHeaderMissing('WWW-Authenticate');
+        $this->read('/entries/colophon')->assertNotFound();
+        $this->read('/entries/essay/999')->assertNotFound();
+    }
+
     #[Test]
     public function a_path_into_a_type_nobody_reads_is_not_there_to_nobody(): void
     {

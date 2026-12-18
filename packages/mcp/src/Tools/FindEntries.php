@@ -9,6 +9,7 @@ use Laravel\Mcp\ResponseFactory;
 use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 use Mainstay\Api\Operations;
 use Mainstay\Content\Entry;
+use Mainstay\Http\StrippedData;
 use Mainstay\Mcp\Tool;
 
 #[IsReadOnly]
@@ -31,13 +32,13 @@ class FindEntries extends Tool
 
     public function handle(Request $request): Response|ResponseFactory
     {
-        return $this->answer(fn () => $this->operations->find(
+        return $this->answer($request, fn () => $this->operations->find(
             (string) $request->get('type'),
             where: (array) $request->get('where', []),
-            sort: (array) $request->get('sort', []),
+            sort: trim(implode(',', (array) $request->get('sort', []))),
             page: (int) $request->get('page', 1),
             perPage: (int) $request->get('perPage', 15),
-            locale: $request->get('locale'),
+            locale: StrippedData::text($request->get('locale')),
             depth: $request->get('depth'),
         ));
     }
