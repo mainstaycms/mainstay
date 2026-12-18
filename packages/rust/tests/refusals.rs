@@ -6,7 +6,7 @@ const API: &str = "/api/mainstay";
 const REFUSED_GETS: [(&str, u16); 6] = [
     ("/types/%ff", 400),
     ("/nope", 404),
-    ("/types/nope", 404),
+    ("/types/nope", 401),
     ("/entries/blog_post/999999", 404),
     ("/entries/blog_post/abc", 404),
     ("/entries/blog_post?perPage=0", 422),

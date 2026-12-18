@@ -13,6 +13,7 @@ name = "app"
 image = { version = "0.25", default-features = false, features = ["avif", "gif", "jpeg", "png", "webp"] }
 laravel-rust = { version = "0.2", features = ["database-mysql", "database-postgres", "database-sqlite"] }
 mimalloc = "0.1"
+rmcp = { version = "3.16", default-features = false, features = ["server", "transport-streamable-http-server"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip", "raw_value", "unbounded_depth"] }
 sha2 = "0.11"

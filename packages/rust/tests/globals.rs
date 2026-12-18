@@ -168,7 +168,13 @@ async fn a_global_is_no_entry_type_and_an_entry_type_no_global(app: Application)
         "/globals/sample",
         "/globals",
     ] {
-        app.get(format!("/api/mainstay{path}")).await.assert_not_found();
+        // Nobody is not told whether a handle it may not read is a type.
+        let nobody = app.get(format!("/api/mainstay{path}")).await;
+        if path == "/entries/vault" {
+            nobody.assert_status(401);
+        } else {
+            nobody.assert_not_found();
+        }
         app.get(format!("/api/mainstay{path}"))
             .token(ADMIN)
             .await

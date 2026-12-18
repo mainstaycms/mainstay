@@ -251,7 +251,7 @@ fn locale_of(written: &RawValue) -> Result<Option<String>, Refusal> {
 /// Whether a `\u` escape names half a surrogate pair without the other half. Such a string is no
 /// text, and reading the syntax alone lets it by. `json` is well formed, so a backslash is only
 /// ever the start of an escape.
-fn holds_lone_surrogate(json: &str) -> bool {
+pub fn holds_lone_surrogate(json: &str) -> bool {
     let mut escapes = json.split('\\').skip(1);
 
     while let Some(escape) = escapes.next() {

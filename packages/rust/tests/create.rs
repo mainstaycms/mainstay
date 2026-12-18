@@ -72,7 +72,7 @@ async fn who_may_create_is_decided_before_the_body_is_looked_at(app: Application
     app.post("/api/mainstay/entries/nope")
         .body("{not json")
         .await
-        .assert_not_found();
+        .assert_status(401);
     assert_eq!(total(&app).await, 0);
 
     Ok(())

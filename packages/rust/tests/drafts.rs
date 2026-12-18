@@ -125,7 +125,7 @@ async fn a_body_that_cannot_be_read_one_way_is_refused_and_one_too_large_comes_f
     ] {
         raw(body.to_owned()).await.assert_unprocessable();
     }
-    raw(r#"["\ud800"]"#.to_owned()).await.assert_not_found();
+    raw(r#"["\ud800"]"#.to_owned()).await.assert_status(401);
     raw(format!(r#"{{"type":"nope"}}{}"#, " ".repeat(1 << 20)))
         .await
         .assert_status(413);

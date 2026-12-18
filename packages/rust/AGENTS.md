@@ -9,7 +9,9 @@ This is the Mainstay content API as a Laravel for Rust application. It has no fr
 - `src/console/` — Console commands (`mainstay:sync`, `mainstay:token`).
 - `src/access/` — Tokens, capabilities and who may read, create, update and delete what; the only place that decides it.
 - `src/routes/` — Route definitions (`api.rs`, and `media.rs` outside the API's middleware).
-- `src/http/handlers/` — Request handlers organized by resource.
+- `src/http/handlers/` — Request handlers organized by resource: they read the request and call `src/operations/`.
+- `src/operations/` — What each route does once its input is read (entries, globals, drafts, types, paths): the one place content is read or written through the API. A REST handler and an MCP tool both call it, so a new route is added here first and each caller gets the same refusals.
+- `src/mcp/` — The MCP endpoint, `POST /mcp`, on `rmcp`: `endpoint.rs` (caller, size, in-flight bound, hands the message to the SDK), `envelope.rs` (the JSON-RPC message, pure), `server.rs` (the SDK's handler), `tools.rs` (the fourteen tools, their arguments and listing), `outcome.rs` (a tool's result).
 - `src/http/middleware/` — Global middleware.
 - `src/http/json_body.rs` — The bounded JSON body of a write. A handler that writes takes the raw body, so the caller is judged first.
 - `src/content/` — The content model: types (entry types, taxonomies and globals), fields, their tables, schema sync, listing and `where` rules, what a create or an update takes, the store, `global.rs` (the one record of a global), `draft/` (drafts: the row, `save.rs`, `view.rs`, `publish.rs`), `draft/` (drafts: the row, `save.rs`, `view.rs`, `publish.rs`), relations (`relation.rs` the shape of a reference, `targets.rs` what a write holds new ones to, `embed.rs` what a read follows), `terms.rs` (the rows behind a terms field), `media/` (the library: `size.rs` the geometry and names of copies, pure; `kind.rs` what is an image or a document; `files.rs` the files and encoding; `store.rs` adding items), `document.rs` (the closed schema of a rich text document), `schema.rs` (the `GET /schema` document: the definitions no type owns, and one document kept per class of caller), `blocks/` (what a block declares and where blocks are in a content; `write.rs` takes one, `read.rs` answers a stored one) and the seed. `content/paths/` is the paths of routed types: `route.rs` (what a type declares and builds, pure) and `mod.rs` (the rows).
@@ -53,6 +55,13 @@ This is the Mainstay content API as a Laravel for Rust application. It has no fr
 - Values reach SQL as bound parameters only, through the `db` builder.
 - `/types` input and `/schema` are two views of one declaration: `Field::input_schema` is what a write may give, `Field::payload_schema` is that and, beside it, what a read puts in place of ids (`payload::payload_schema` makes a type's definition from it). A new field kind is described in both, in `field.rs` alone; never write schema JSON by hand elsewhere.
 - What a caller is told depends on `Audience` (which types it reads) and on which types' internal fields it sees, and on nothing else: `schema::document` keeps one document per such class, so a new input to the document must go into that class key. A reference to several types names them only to an audience that reads every one; a private handle is never in what nobody is told.
+
+## MCP
+
+- A tool is a route: it calls the operation its REST handler calls, never `store`, `global` or `draft` directly, and never judges a caller itself; a new tool or route takes its logic from `src/operations/`. Operations take the caller and the input as REST gives it (query values as text, a write's body raw), so an MCP argument is turned into that text and one rule reads it.
+- The caller is judged before the body is read (the endpoint takes `Caller` first) and before the SDK is reached; an arguments object is never parsed into a tree, since a number or document must reach its field as written. Nothing a client sends may give a 5xx, `-32603`, a panic or a hang: a failure no route would refuse with is reported and told to the caller as an error result.
+- The SDK spawns the task its handler runs on, outside the request's context: re-enter it (`Context::scope`) before any operation, and spawn through `laravel::task::spawn` so a panic is a result.
+- Which protocol versions are served is the owner's to change; the contract's suite asks for each by name.
 
 ## Skills
 

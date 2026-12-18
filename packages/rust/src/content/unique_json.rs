@@ -40,7 +40,7 @@ pub fn stored_document(text: &str) -> serde_json::Result<Value> {
     deep(text, DEEPEST_STORED)
 }
 
-pub(super) fn deep<'a, T: Deserialize<'a>>(text: &'a str, most: usize) -> serde_json::Result<T> {
+pub fn deep<'a, T: Deserialize<'a>>(text: &'a str, most: usize) -> serde_json::Result<T> {
     // Counted before parsing, as nothing else stops the parser from overflowing the stack.
     if nests_deeper_than(text, most) {
         return Err(serde_json::Error::custom("nests too deep"));
@@ -56,7 +56,7 @@ pub(super) fn deep<'a, T: Deserialize<'a>>(text: &'a str, most: usize) -> serde_
 
 /// Whether more than `most` arrays and objects are ever open at once. On a text that is no JSON it
 /// counts as the parser does, up to where the parser gives up.
-pub(super) fn nests_deeper_than(json: &str, most: usize) -> bool {
+pub fn nests_deeper_than(json: &str, most: usize) -> bool {
     let mut open = 0_usize;
     let mut is_in_string = false;
     let mut is_escaped = false;

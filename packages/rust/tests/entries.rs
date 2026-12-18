@@ -2,6 +2,7 @@ use laravel::db::{self, values};
 use laravel::testing::prelude::*;
 
 const ENTRIES: &str = "/api/mainstay/entries";
+const ADMIN: &str = "mst_FakeTestTokenAdmin000000000000000000000000000000";
 
 #[laravel::test]
 async fn an_entry_is_served_with_every_field(app: Application) -> laravel::Result<()> {
@@ -31,7 +32,11 @@ async fn an_unset_optional_field_is_null(app: Application) -> laravel::Result<()
 #[laravel::test]
 async fn an_entry_of_another_type_is_not_found(app: Application) -> laravel::Result<()> {
     app.get(format!("{ENTRIES}/note/101")).await.assert_not_found();
-    app.get(format!("{ENTRIES}/nope/1")).await.assert_not_found();
+    app.get(format!("{ENTRIES}/nope/1")).await.assert_status(401);
+    app.get(format!("{ENTRIES}/nope/1"))
+        .token(ADMIN)
+        .await
+        .assert_not_found();
 
     Ok(())
 }

@@ -170,6 +170,10 @@ pub fn declare() -> Vec<ContentType> {
         ContentType::new("showcase", "Showcase", "showcases")
             .public()
             .blocks(&["hero", "grid", "column", "figure", "callout"]),
+        // Only the MCP tests of the contract write it.
+        ContentType::global("slogan", "Slogan")
+            .public()
+            .fields([Field::text("line").localized()]),
     ]
 }
 

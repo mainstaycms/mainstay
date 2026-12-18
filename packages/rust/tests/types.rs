@@ -1,6 +1,7 @@
 use laravel::testing::prelude::*;
 
 const API: &str = "/api/mainstay";
+const ADMIN: &str = "mst_FakeTestTokenAdmin000000000000000000000000000000";
 
 #[laravel::test]
 async fn the_root_names_the_app(app: Application) -> laravel::Result<()> {
@@ -18,7 +19,7 @@ async fn types_are_listed_in_declaration_order(app: Application) -> laravel::Res
     app.get(format!("{API}/types"))
         .await
         .assert_ok()
-        .assert_json_count_at("data", 22)
+        .assert_json_count_at("data", 23)
         .assert_json_path("data.0.handle", "article")
         .assert_json_path("data.1.handle", "blog_post")
         .assert_json_path("data.2.handle", "note")
@@ -43,7 +44,8 @@ async fn types_are_listed_in_declaration_order(app: Application) -> laravel::Res
         .assert_json_path("data.19.handle", "emblem")
         .assert_json_path("data.19.shape", "global")
         .assert_json_path("data.20.handle", "landing")
-        .assert_json_path("data.21.handle", "showcase");
+        .assert_json_path("data.21.handle", "showcase")
+        .assert_json_path("data.22.handle", "slogan");
 
     Ok(())
 }
@@ -124,7 +126,11 @@ async fn a_global_is_described_without_a_title_and_its_internal_fields_are_left_
 
 #[laravel::test]
 async fn an_unknown_type_is_not_found(app: Application) -> laravel::Result<()> {
-    app.get(format!("{API}/types/nope")).await.assert_not_found();
+    app.get(format!("{API}/types/nope")).await.assert_status(401);
+    app.get(format!("{API}/types/nope"))
+        .token(ADMIN)
+        .await
+        .assert_not_found();
 
     Ok(())
 }
@@ -132,8 +138,16 @@ async fn an_unknown_type_is_not_found(app: Application) -> laravel::Result<()> {
 #[laravel::test]
 async fn a_handle_with_a_nul_byte_is_not_found(app: Application) -> laravel::Result<()> {
     for handle in ["%00", "a%00b"] {
-        app.get(format!("{API}/types/{handle}")).await.assert_not_found();
-        app.get(format!("{API}/entries/{handle}")).await.assert_not_found();
+        app.get(format!("{API}/types/{handle}")).await.assert_status(401);
+        app.get(format!("{API}/entries/{handle}")).await.assert_status(401);
+        app.get(format!("{API}/types/{handle}"))
+            .token(ADMIN)
+            .await
+            .assert_not_found();
+        app.get(format!("{API}/entries/{handle}"))
+            .token(ADMIN)
+            .await
+            .assert_not_found();
     }
 
     Ok(())

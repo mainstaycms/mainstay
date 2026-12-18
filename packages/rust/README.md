@@ -1,10 +1,10 @@
 # Mainstay for Rust
 
-Slices 1, 2b, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14 and 15 of Mainstay as a native app on [Laravel for Rust](https://laravel.com/rust/docs): the
+Slices 1, 2b, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15 and 16 of Mainstay as a native app on [Laravel for Rust](https://laravel.com/rust/docs): the
 content API of `contract/` (types, entries, listing with filtering, sort and pagination, content locales,
 API tokens and permissions, creating, updating, translating and trashing entries, reading and writing globals,
 relation fields read to a `depth`, taxonomies, their terms and terms fields, rich text, drafts, publishing, paths,
-media, blocks and `GET /schema`), stored in PostgreSQL, MySQL or SQLite. The contract is in `../../contract`; this app passes its black-box
+media, blocks, `GET /schema` and the MCP endpoint), stored in PostgreSQL, MySQL or SQLite. The contract is in `../../contract`; this app passes its black-box
 suite.
 
 ## Declaring content types
@@ -395,3 +395,14 @@ pnpm exec vitest run --config contract/suite/vitest.config.ts
 - A document depends only on which types the caller reads and which of them it sees the internal fields of, so one is built for each such class and kept in memory for the life of the process (`content/schema.rs`); the answer is `Cache-Control: private, no-store`.
 - A reference to several types names them only to a caller who reads every one; to nobody, where one is private, its `type` is any string, in `/schema` and in a type's `input`.
 - A rich text takes null whether or not it is required. A document's nodes are described by their `type` alone, and a block's data not at all. An image's `sizes` take any name.
+
+## MCP
+
+`POST /api/mainstay/mcp` serves the content API to an MCP client as fourteen tools over JSON-RPC: stateless Streamable HTTP, one message a POST, answered with one `application/json` object (202 for a notification), never SSE and never a session id. The rules are in `../../contract/content-model.md` ("MCP"). Of this app:
+
+- It is built on the official SDK, [`rmcp`](https://crates.io/crates/rmcp) 3.16 (Apache-2.0), with only the `server` and `transport-streamable-http-server` features: the SDK's `StreamableHttpService` answers `initialize`, `ping`, `tools/list`, `tools/call` and `server/discover`, and the protocol checks of 2026-07-28 (`-32020`, `-32022`). It serves `2025-06-18`, `2025-11-25` and `2026-07-28`; `initialize` always answers a version of the first two. Which versions are served is `Server::supported_protocol_versions` and `SERVED_VERSIONS` in `src/mcp/`.
+- What the contract fixes and the SDK does not is `src/mcp/`'s own: `endpoint.rs` judges the caller first (a token that is not stored is a 401 before the body is read, as on every route), then the body's size (413 past 1 MiB), then `envelope.rs` reads the message (`-32700`, `-32600`, a batch, `id: null`, `-32602` for params, a tool that is none or arguments that are no object; a notification is answered 202 there and never reaches the SDK), then a protocol version in the header that is not served. A tool call is handed to the SDK without its arguments, which travel beside it as the JSON text they were sent as. The SDK's own checks of `Host` and `Origin`, which guard servers on a loopback address, are off: the API is served on whatever host it is.
+- A tool is a route, not a second write path: every tool calls the function the REST handler calls (`src/operations/`), for the same `Caller`, so authentication, capabilities, internal fields, private types, drafts and restricted media are decided in one place. A write is given to the operation as the JSON body a client would have sent (`data` and `locale` as sent, byte for byte), so strings are stripped exactly as REST strips them. The arguments of each tool are checked against its JSON types in `tools.rs` and refused by name (`id: must be an integer.`); a refusal is a 200 result with `isError`, a REST 422's `errors` one `key: message` line each.
+- The tool listing is one list for every caller; a `type` argument's `enum` is the handles `GET /types` lists that caller, of the tool's shape.
+- Bounded: a body is read up to 1 MiB (the rest of a larger one is drained to 16 MiB and thrown away, as for a write); at most 64 bodies are read at once and the next waits for a place, never a 429; a body nested past 1000 levels is 400 with `-32600`, and `params` nested past rmcp's 128 are `-32700`. Where the SDK or an operation fails in a way no route would refuse with, the tool answers `The server could not do that.` as an error result and the fault is reported, so no client input gives a 5xx or `-32603`.
+- The SDK runs a request's handler on a task of its own, so a tool call re-enters the request's context (`Context::scope`) and runs on `laravel::task::spawn`, which turns a panic into a failed call.

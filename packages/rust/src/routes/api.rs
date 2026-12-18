@@ -1,6 +1,8 @@
 use laravel::http::middleware::{LimitBody, LimitUploads};
 use laravel::prelude::*;
 
+use crate::mcp;
+
 use crate::http::handlers::{about, draft_publications, drafts, entries, entry_types, globals, paths, schema};
 
 pub fn routes(route: &mut Router) {
@@ -48,6 +50,12 @@ pub fn routes(route: &mut Router) {
         .middleware(LimitUploads::none());
     route
         .post("/drafts/{id}/publish", draft_publications::store)
+        .middleware(LimitBody::none())
+        .middleware(LimitUploads::none());
+
+    // The endpoint bounds the body itself, once it knows the caller is stored.
+    route
+        .post("/mcp", mcp::post)
         .middleware(LimitBody::none())
         .middleware(LimitUploads::none());
 

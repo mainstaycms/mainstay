@@ -8,10 +8,12 @@ use crate::content::draft::DraftOf;
 use crate::content::owner::Owner;
 use crate::content::readable::{Audience, Readable};
 use crate::content::refusal::Refusal;
+use crate::content::{declared_entry_type, declared_global, declared_type};
 
 const SCHEME: &[u8] = b"bearer";
 const MOST_DEPTH_FOR_NOBODY: u64 = 1;
 const MOST_DEPTH_FOR_A_TOKEN: u64 = 3;
+const NEEDS_A_TOKEN: &str = "this needs an API token";
 
 /// Who sent the request. Every API handler takes one, so a token that is not stored is refused on
 /// every route, and entries can only be read, created, updated or trashed through what it hands out.
@@ -27,10 +29,43 @@ pub struct Creator<'a> {
 }
 
 impl Caller {
+    /// A type by its handle. Nobody is refused a handle that names no public type with the `401` of
+    /// every type it may not read, so a private type answers as none does and guessing finds no
+    /// handle; a public one of another shape than the route's is the `404` of a handle no type has.
+    /// A token is listed every handle, so it is told which are not there.
+    pub fn declared_type(&self, handle: &str) -> laravel::Result<&'static ContentType> {
+        self.listed(handle)?;
+
+        Ok(declared_type(handle)?)
+    }
+
+    /// As [`Caller::declared_type`], for a route of entry types.
+    pub fn declared_entry_type(&self, handle: &str) -> laravel::Result<&'static ContentType> {
+        self.listed(handle)?;
+
+        Ok(declared_entry_type(handle)?)
+    }
+
+    /// As [`Caller::declared_type`], for a route of globals.
+    pub fn declared_global(&self, handle: &str) -> laravel::Result<&'static ContentType> {
+        self.listed(handle)?;
+
+        Ok(declared_global(handle)?)
+    }
+
+    /// What a request that names a type is refused with, as this caller is told it: nobody is not told
+    /// whether a handle is a type, so the `401` takes the place of any refusal that would say so.
+    pub fn refusal_naming_a_type(&self, refusal: Refusal) -> laravel::Error {
+        match self {
+            Self::Nobody => Refusal::unlisted(),
+            Self::Token(_) => refusal.into(),
+        }
+    }
+
     /// The type as this caller reads it: a `401` for nobody on a private type.
     pub fn read<'a>(&self, content_type: &'a ContentType) -> laravel::Result<Readable<'a>> {
         self.readable(content_type)
-            .ok_or_else(|| Refusal::unauthenticated("this needs an API token"))
+            .ok_or_else(|| Refusal::unauthenticated(NEEDS_A_TOKEN))
     }
 
     /// The type as its creator reads it, internal fields and all, since creating takes the `edit`
@@ -118,9 +153,25 @@ impl Caller {
         }
     }
 
+    /// Whether a handle is one this caller is listed; every handle is, to a token.
+    fn listed(&self, handle: &str) -> laravel::Result<()> {
+        let is_listed = match self {
+            Self::Nobody => crate::content::types()
+                .iter()
+                .any(|content_type| content_type.is_public && content_type.handle == handle),
+            Self::Token(_) => true,
+        };
+
+        if is_listed {
+            return Ok(());
+        }
+
+        Err(Refusal::unlisted())
+    }
+
     fn signed_in(&self) -> laravel::Result<&Grant> {
         match self {
-            Self::Nobody => Err(Refusal::unauthenticated("this needs an API token")),
+            Self::Nobody => Err(Refusal::unauthenticated(NEEDS_A_TOKEN)),
             Self::Token(grant) => Ok(grant),
         }
     }

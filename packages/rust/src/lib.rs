@@ -5,6 +5,8 @@ mod console;
 pub mod content;
 pub mod content_types;
 pub mod http;
+pub mod mcp;
+pub mod operations;
 pub mod routes;
 #[path = "../database/seeders/mod.rs"]
 pub mod seeders;

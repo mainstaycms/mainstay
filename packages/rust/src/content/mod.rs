@@ -28,7 +28,7 @@ pub mod table;
 mod targets;
 pub mod temporal;
 pub mod terms;
-mod unique_json;
+pub(crate) mod unique_json;
 pub mod value;
 
 use blocks::Block;
