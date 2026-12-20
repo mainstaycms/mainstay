@@ -1,8 +1,9 @@
 <?php
 
-/* Drops every table of the database, creates the fixture types' tables and loads ../fixtures/seed.json. */
+/* Drops every table of the database, creates the fixture types' tables and loads ../fixtures/seed.json, then ../fixtures/identity.json. */
 
 use Illuminate\Contracts\Console\Kernel;
+use Illuminate\Filesystem\Filesystem;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
@@ -28,6 +29,13 @@ if (DB::getDriverName() === 'sqlite') {
 }
 
 Artisan::call('migrate:fresh', ['--force' => true]);
+
+/* Sessions and the login throttle of an earlier run go with its database. */
+foreach (['sessions', 'cache'] as $folder) {
+    (new Filesystem)->ensureDirectoryExists(__DIR__."/storage/{$folder}");
+    (new Filesystem)->cleanDirectory(__DIR__."/storage/{$folder}");
+}
+
 Artisan::call('mainstay:sync');
 echo Artisan::output();
 
@@ -183,3 +191,17 @@ foreach ($seed['tokens'] as $token) {
 }
 
 echo count($seed['users']).' users, '.count($seed['tokens'])." tokens\n";
+
+/* The accounts that sign in (../fixtures/identity.json), at their fixture ids. The file holds plain passwords, which
+   the model hashes with Argon2id (PasswordHasher); null is an account invited and not yet signed up. */
+$identity = json_decode(file_get_contents(__DIR__.'/../fixtures/identity.json'), true, flags: JSON_THROW_ON_ERROR);
+
+foreach ($identity['roles'] as $role) {
+    Role::query()->create($role);
+}
+
+foreach ($identity['users'] as $user) {
+    User::query()->forceCreate(['role_id' => Role::query()->where('name', $user['role'])->value('id')] + array_diff_key($user, ['role' => 0]));
+}
+
+echo count($identity['users'])." accounts that sign in\n";

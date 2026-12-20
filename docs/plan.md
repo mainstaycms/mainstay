@@ -827,6 +827,12 @@ written out, since only Laravel's skeleton has defaults for it: `mainstay_passwo
 links expiring after an hour, one mailed a minute at most. The notification is Mainstay's own, sent
 from `User::sendPasswordResetNotification()`: Laravel's builds its link from
 `route('password.reset')`, or from `ResetPassword::createUrlUsing()`, a static the host's users share.
+Since slice 17 of the parallel version (`contract/identity.md`) the broker keeps each token as its SHA-384
+digest, as API tokens are kept (`Auth/ResetLinks.php`), and every mailed address is built from `app.url`
+or the admin's domain, never the request's `Host` (`Auth/MailedUrl.php`).
+Passwords are hashed and checked with Argon2id at fixed parameters whatever the host's hasher
+(`Auth/PasswordHasher.php`, the `password` setter of `Auth/User.php`, and the `mainstay` user provider), so every
+byte counts, which bcrypt's 72 do not, and a hash the Rust or Go app writes checks here.
 
 **Capabilities.** Never stored: `Mainstay::capabilities()` computes them from the registered types
 each time it is asked. Each type has a set of its own, named from its handle, and every capability

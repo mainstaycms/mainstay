@@ -1,0 +1,20 @@
+{
+  "roles": [
+    {"name": "account_manager", "capabilities": ["manage_users"]}
+  ],
+  "users": [
+    {"id": 1001, "email": "session@example.test", "name": "Sam Session", "role": "editor", "password": "fake test password session"},
+    {"id": 1002, "email": "remember@example.test", "name": "Remy Remember", "role": "editor", "password": "fake test password remember"},
+    {"id": 1003, "email": "throttled@example.test", "name": "Theo Throttled", "role": "editor", "password": "fake test password throttled"},
+    {"id": 1004, "email": "wrong@example.test", "name": "Wren Wrong", "role": "editor", "password": "fake test password wrong"},
+    {"id": 1005, "email": "reset@example.test", "name": "Rhea Reset", "role": "editor", "password": "fake test password reset"},
+    {"id": 1006, "email": "resend@example.test", "name": "Reza Resend", "role": "editor", "password": "fake test password resend"},
+    {"id": 1007, "email": "host@example.test", "name": "Hana Host", "role": "editor", "password": "fake test password host"},
+    {"id": 1008, "email": "manager@example.test", "name": "Mona Manager", "role": "administrator", "password": "fake test password manager"},
+    {"id": 1009, "email": "limited@example.test", "name": "Lior Limited", "role": "account_manager", "password": "fake test password limited"},
+    {"id": 1010, "email": "invitee@example.test", "name": "Ines Invitee", "role": "editor", "password": null},
+    {"id": 1011, "email": "invited-admin@example.test", "name": "Ivo Invited", "role": "administrator", "password": null},
+    {"id": 1012, "email": "spaced@example.test", "name": "Sol Spaced", "role": "editor", "password": "  fake test password spaced  "},
+    {"id": 1013, "email": "long@example.test", "name": "Lena Long", "role": "editor", "password": "fake test password long"}
+  ]
+}

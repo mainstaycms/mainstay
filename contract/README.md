@@ -16,11 +16,18 @@ every app passes the same black-box suite over HTTP.
   JSON Schema 2020-12 of every payload a caller may be handed, what of it is fixed and what is each app's own; MCP:
   `POST /mcp`, the same operations as fourteen tools over JSON-RPC, what a client sees on the wire), with
   the PHP source of each rule and the PHP behaviour not copied.
+- `identity.md`: identity for the admin (slice 17): accounts and roles, signing in and out, the session cookie, the form
+  token, forgotten passwords and invitations by mail, how passwords and reset tokens are kept, and the PHP behaviour not
+  copied.
 - `fixtures/seed.json`: the types, blocks, media, entries, roles, accounts and tokens every app serves for the suite.
+- `fixtures/identity.json`: the accounts that sign in (fixed ids, fake passwords) and their extra role, for `suite-admin`.
 - `fixtures/media/`: the files of the seed's media, small and committed.
 - `suite/`: the black-box suite (vitest, TypeScript, no dependency beyond the repo's vitest). It checks `/schema` with
   an evaluator of its own (`suite/jsonschema.ts`) of the closed vocabulary "Schema" allows, not with a validator package,
   and speaks MCP with a JSON-RPC client of its own (`suite/mcp.ts`), not an MCP SDK.
+- `suite-admin/`: the identity suite (vitest, TypeScript, nothing beyond vitest and Node): a browser of its own
+  (`suite-admin/browser.ts`, plain HTTP with a cookie jar, redirects not followed) and an SMTP mail sink of its own
+  (`suite-admin/mail.ts`). No browser library yet.
 - `php/`: the PHP reference app: the fixture types, the seed loader, a server and its `artisan`. It keeps
   media in `php/storage/` (gitignored). It
   loads the site plugin as shipped, which gives entries their paths, and the MCP plugin, which serves `POST /mcp`; the
@@ -60,6 +67,22 @@ spaces, run from the repository root against the same database as the app under 
 `php contract/php/artisan.php mainstay:token`. With it the suite checks the command too, and that
 **writes tokens**; without it those tests are skipped.
 
+## Running the identity suite
+
+From the repository root, with the app under test serving the seed and `fixtures/identity.json`, and sending its mail
+over SMTP to `127.0.0.1:<port>`:
+
+```
+MAINSTAY_ADMIN_URL=http://127.0.0.1:8080/admin MAINSTAY_SMTP_PORT=2525 pnpm exec vitest run --config contract/suite-admin/vitest.config.ts
+```
+
+`MAINSTAY_ADMIN_URL` is the admin root, prefix included. `MAINSTAY_SMTP_PORT` is where the suite's sink listens while a
+file that reads mail runs; the app is configured to send there (nothing listens between those files, so an app must
+not mail on its own). The app's configured origin (`APP_URL`) must be the origin of `MAINSTAY_ADMIN_URL`, since mailed
+links are checked against it. Files run one after another. The suite **signs in, changes passwords and locks an
+account's sign-in for a minute**, so reseed (and restart the app, which keeps its sessions and throttle until then)
+before each run.
+
 ## Running the suite against PHP
 
 From the repository root, after `composer install` and `pnpm install`:
@@ -74,6 +97,10 @@ and, in another shell:
 ```
 MAINSTAY_BASE_URL=http://127.0.0.1:8080/api/mainstay pnpm exec vitest run --config contract/suite/vitest.config.ts
 ```
+
+For the identity suite, start the server with `APP_URL=http://127.0.0.1:8080` and `MAIL_PORT=2525` and run it as
+above with `MAINSTAY_ADMIN_URL=http://127.0.0.1:8080/admin MAINSTAY_SMTP_PORT=2525`. Without `MAIL_PORT` PHP writes mail
+to its log. Sessions and the sign-in throttle are files under `contract/php/storage/`, emptied by `prepare.php`.
 
 The database is SQLite in `contract/php/database.sqlite`. For a server, give both PHP commands
 `DATABASE_URL`, `postgres://user:password@host:port/database` or `mysql://...`.
@@ -111,6 +138,16 @@ The database is SQLite in `contract/php/database.sqlite`. For a server, give bot
   focal point, turned upright by the EXIF orientation, in AVIF and WebP, with no metadata. The bytes are
   the app's own; their format, dimensions, names and crop are compared.
 - Provide `mainstay:token` as `content-model.md` says.
+- Serve identity under an admin prefix as `identity.md` says: the sign-in form and `POST /login` with its throttle,
+  `POST /logout`, the `mainstay_session` cookie and the remember cookie, the form token and its `419`, a forgotten
+  password asked for, mailed and chosen, `POST /users/{id}/invite`, every session of an account ended when its password
+  changes, and `GET <admin>` naming the account signed in with a sign-out form; send mail over SMTP to a configured host
+  and port, with links at the configured origin (`APP_URL`), never the request's `Host`; keep reset tokens as
+  `hex(sha384(token))`; make the first account with a command of its own on the server.
+- Hash account passwords with Argon2id at the parameters `identity.md` "Passwords" fixes, stored as the PHC string
+  `$argon2id$v=19$m=47104,t=1,p=1$<salt>$<hash>`, and accept no other kind of hash.
+- Load `fixtures/identity.json` after the seed: its roles, then its accounts at their ids, each hash made by the seed
+  command from the plain fake password, as any password is hashed (`null` is an account with no password).
 - Declare the types of `fixtures/seed.json` in its own code, and create their tables with its
   `mainstay:sync`.
 - Before the suite runs, hold exactly the entries of `fixtures/seed.json`, loaded on boot or by a
@@ -150,8 +187,8 @@ The database is SQLite in `contract/php/database.sqlite`. For a server, give bot
   unknown ones too. `album` holds media in the seed; `gallery`, whose `album` relation embeds an album, has
   no entries and the global `emblem` is not written: the suite writes them.
 - Access in the file: `roles` (`name`, `capabilities`; `administrator` and `editor` are PHP's own,
-  repeated there), `users` (`email`, `name`, `role` by name, `grants`, `denials`; no password, since
-  nothing signs in) and `tokens` (`key`, the suite's and the stored token's name; `user`, an email;
+  repeated there), `users` (`email`, `name`, `role` by name, `grants`, `denials`; no password: those
+  that sign in are `fixtures/identity.json`'s) and `tokens` (`key`, the suite's and the stored token's name; `user`, an email;
   `capabilities`; `secret`). The secrets are fake test values, `mst_FakeTestToken...`, public in this
   repository: **never load this file into anything real.** A seed command stores only
   `hex(sha384(secret))`, never the secret, and inserts the rows as given rather than minting, which

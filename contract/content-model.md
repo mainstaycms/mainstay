@@ -15,7 +15,8 @@ blocks: the site blocks a type names, held in its content with their data as fie
 endpoint, the same operations as tools over JSON-RPC (slice 16, "MCP").
 Read off the PHP package (`packages/cms/src`) and, for paths, its site plugin (`packages/site/src`, cited
 `site/`), and for MCP its MCP plugin (`packages/mcp/src`); citations are `file:line` there.
-Out of scope and so unspecified: restoring and deleting for good, revisions, login, admin screens,
+Accounts, signing in to the admin, sessions, the form token and mailed links are `identity.md`'s (slice 17).
+Out of scope and so unspecified: restoring and deleting for good, revisions, admin screens,
 uploading and managing media, and what "Paths", "Media" and "Blocks" name admin-only or Blade
 rendering (the front page, public pages, redirects, `<picture>`, a block's view). An app may ignore a query parameter it does not know; the suite sends none.
 

@@ -79,6 +79,18 @@ $app['config']->set([
     'mainstay.media.disk' => 'contract_media',
     'mainstay.media.originals' => 'contract_media',
     'mainstay.media.legacy_disk' => null,
+    /* The origin mailed links point at, as the Rust and Go apps are told it: never the request's Host. */
+    'app.url' => getenv('APP_URL') ?: 'http://127.0.0.1:8080',
+    /* Sessions and the login throttle outlive a request, which the skeleton's `array` stores do not, and are
+       shared by every worker of the server. prepare.php empties both. */
+    'session.driver' => 'file',
+    'session.files' => __DIR__.'/storage/sessions',
+    'cache.default' => 'file',
+    'cache.stores.file' => ['driver' => 'file', 'path' => __DIR__.'/storage/cache', 'lock_path' => __DIR__.'/storage/cache'],
+    /* Mail goes to the identity suite's SMTP sink where MAIL_PORT names it (contract/suite-admin). */
+    'mail.default' => getenv('MAIL_PORT') ? 'smtp' : 'log',
+    'mail.mailers.smtp' => ['transport' => 'smtp', 'host' => '127.0.0.1', 'port' => (int) getenv('MAIL_PORT'), 'timeout' => 5],
+    'mail.from' => ['address' => 'mainstay@example.test', 'name' => 'Mainstay'],
 ]);
 
 return $app;
