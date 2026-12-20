@@ -21,7 +21,8 @@ const EVERY_ENTRY_TYPE: &str = "entries";
 const EVERY_GLOBAL: &str = "globals";
 const EVERY_TAXONOMY: &str = "terms";
 /// The names that belong to no type.
-const OTHER_NAMES: [&str; 4] = ["upload_media", "edit_others_media", "manage_users", "manage_settings"];
+const MANAGE_USERS: &str = "manage_users";
+const OTHER_NAMES: [&str; 4] = ["upload_media", "edit_others_media", MANAGE_USERS, "manage_settings"];
 
 /// What an account's role and the account itself allow and deny.
 #[derive(Clone, Debug, Default)]
@@ -100,6 +101,20 @@ impl Account {
         let is_within_limit = is_everything(limit) || limit.iter().any(|held| names.contains(&held.as_str()));
 
         is_within_limit && self.holds(&names)
+    }
+
+    pub fn may_manage_users(&self) -> bool {
+        self.holds(&[MANAGE_USERS])
+    }
+
+    /// Whether this account may hand out everything the other holds, through its role and its grants, as an
+    /// invitation does. A name no type derives gives nothing, so it is not counted.
+    pub fn covers(&self, other: &Account, types: &[ContentType]) -> bool {
+        other
+            .role
+            .iter()
+            .chain(&other.grants)
+            .all(|name| !is_derived(name, types) || self.may_hand_out(name, types))
     }
 
     /// Whether a token of this account may be given the name. A name nothing derives never is.

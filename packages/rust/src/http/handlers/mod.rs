@@ -1,10 +1,15 @@
 pub mod about;
+pub mod dashboard;
 pub mod draft_publications;
 pub mod drafts;
 pub mod entries;
 pub mod entry_types;
 pub mod globals;
+pub mod invitations;
 pub mod media;
+pub mod password_reset_links;
+pub mod password_resets;
 pub mod paths;
 pub mod schema;
+pub mod sessions;
 pub mod signed_media;

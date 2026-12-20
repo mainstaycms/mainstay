@@ -10,6 +10,7 @@ publish = false
 name = "app"
 
 [dependencies]
+argon2 = { version = "0.6", default-features = false, features = ["alloc"] }
 image = { version = "0.25", default-features = false, features = ["avif", "gif", "jpeg", "png", "webp"] }
 laravel-rust = { version = "0.2", features = ["database-mysql", "database-postgres", "database-sqlite"] }
 mimalloc = "0.1"
@@ -29,6 +30,11 @@ debug = false
 
 # Encoding an image unoptimized takes minutes, which would time the tests out.
 [profile.dev.package.image]
+opt-level = 3
+# A password check fills 46 MiB; unoptimized it takes seconds, and every seeded account is one.
+[profile.dev.package.argon2]
+opt-level = 3
+[profile.dev.package.blake2]
 opt-level = 3
 [profile.dev.package.image-webp]
 opt-level = 3

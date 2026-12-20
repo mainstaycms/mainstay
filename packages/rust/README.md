@@ -341,6 +341,27 @@ On PostgreSQL and SQLite the changes are made in one transaction, so a sync that
 changes nothing and can be run again. MySQL commits each schema statement at once, so there it keeps
 what it already did, and a half-made table may then need repair by hand.
 
+## Identity
+
+Admin accounts sign in at `/admin/login` with a plain server-rendered form (the admin screens come in later
+slices). The rules are in `../../contract/identity.md`. Of this app:
+
+- Passwords are Argon2id at the contract's costs (`m=47104,t=1,p=1`, 16-byte salt, 32-byte tag, PHC string) from
+  the `argon2` crate. A stored hash is checked at the costs it names, within bounds; one of other costs is
+  written again at the contract's after a good sign-in. At most 4 hashes run at once (each fills 46 MiB).
+- Reset and invitation tokens are stored as SHA-384 hex in `mainstay_password_reset_tokens`, valid 60 minutes
+  and spent once, in the transaction that stores the new password. Links are built from `APP_URL`.
+- Sign-in is throttled to 5 tries a minute per email and address (`request.ip()`; proxy headers count only
+  where trusted proxies are configured). The counter is in the cache: use a shared `CACHE_STORE` when more than
+  one server runs.
+- Sessions are in the database (`SESSION_DRIVER` defaults to `database`, cookie `mainstay_session`). The
+  `XSRF-TOKEN` cookie is removed; forms carry `_token`.
+- Mail goes through a hand-written plain SMTP transport (`MAIL_HOST`, `MAIL_PORT`; no STARTTLS, no AUTH).
+  Production needs STARTTLS and AUTH added before mail leaves a trusted network.
+- `laravel mainstay:user <email> --role=<role> [--name=<name>]` makes the first account, asking for the
+  password twice. `db:seed` also loads `MAINSTAY_IDENTITY_FILE` (default `../../contract/fixtures/identity.json`,
+  public passwords: never seed a real site).
+
 ## Running
 
 ```

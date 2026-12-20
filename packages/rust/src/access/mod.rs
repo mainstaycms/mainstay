@@ -2,6 +2,7 @@
 
 pub mod caller;
 pub mod capability;
+pub mod holdings;
 pub mod token;
 
 pub const ROLES_TABLE: &str = "mainstay_roles";

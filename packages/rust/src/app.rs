@@ -1,14 +1,19 @@
 use laravel::Application;
 use laravel::foundation::ApplicationBuilder;
-use laravel::http::middleware::SpoofMethods;
+use laravel::http::middleware::{SpoofMethods, TrimStrings};
 
 use crate::access::capability;
 use crate::config::content::Content;
+use crate::config::mail::Smtp as SmtpConfig;
 use crate::content;
 use crate::content::paths::route::validate_for_locales;
 use crate::http::api_errors;
 use crate::http::middleware::require_signing_key::RequireSigningKey;
-use crate::http::middleware::valid_path_encoding::refuse_malformed_path_encoding;
+use crate::http::middleware::strip_xsrf_cookie::strip_xsrf_cookie;
+use crate::http::middleware::valid_path_encoding::{refuse_malformed_path_encoding, refuse_too_long_admin_path};
+use crate::identity::links;
+use crate::identity::smtp::Smtp;
+use crate::identity::user::Users;
 use crate::routes;
 
 pub(crate) const API_PREFIX: &str = "/api/mainstay";
@@ -32,8 +37,28 @@ pub fn configure() -> ApplicationBuilder {
         .with_middleware(|middleware, config| {
             middleware.append(RequireSigningKey::new(&config.app));
             middleware.append(refuse_malformed_path_encoding);
+            middleware.append(refuse_too_long_admin_path);
             // For HTML forms, of which there are none, and it reads a form body before any handler.
             middleware.remove::<SpoofMethods>();
+            // A mailed token is compared exactly as sent, so one with a space or an invisible character at an end
+            // is a different token, not a typo to forgive.
+            middleware.replace(TrimStrings::except([links::TOKEN_FIELD]));
+            middleware.web(|web| {
+                web.prepend(strip_xsrf_cookie);
+            });
+        })
+        .with_auth(|auth, _| {
+            auth.session::<Users>();
+        })
+        .with_services(|app| {
+            app.mail().extend("smtp", async |app, _mailer| {
+                let smtp = app.config().section::<SmtpConfig>();
+
+                Ok(Smtp {
+                    host: smtp.host.clone(),
+                    port: smtp.port,
+                })
+            });
         })
         .with_errors(|errors, _| {
             errors.respond(api_errors::answer_in_json);
@@ -47,6 +72,7 @@ pub fn configure() -> ApplicationBuilder {
         .with_routing(|routing, _| {
             routing
                 .routes(routes::media::routes)
+                .web(routes::admin::routes)
                 .api(routes::api::routes)
                 .api_prefix(API_PREFIX)
                 .health(HEALTH_PATH);

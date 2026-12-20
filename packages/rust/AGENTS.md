@@ -7,6 +7,7 @@ This is the Mainstay content API as a Laravel for Rust application. It has no fr
 - `src/app.rs` — Application configuration (`Application::configure()`), migrations, routing, and middleware.
 - `src/content_types.rs` — The content types and blocks a site declares; a real site replaces this file.
 - `src/console/` — Console commands (`mainstay:sync`, `mainstay:token`).
+- `src/identity/` — Admin accounts: Argon2id passwords (`phc.rs`, `password.rs`), sign-in throttle, reset and invitation links, the plain SMTP transport. Admin pages are server-rendered views in `resources/views/admin/`, routed in `src/routes/admin.rs` under `/admin` in the web group; handlers are in `src/http/handlers/`.
 - `src/access/` — Tokens, capabilities and who may read, create, update and delete what; the only place that decides it.
 - `src/routes/` — Route definitions (`api.rs`, and `media.rs` outside the API's middleware).
 - `src/http/handlers/` — Request handlers organized by resource: they read the request and call `src/operations/`.

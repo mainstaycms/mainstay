@@ -1,11 +1,26 @@
 use laravel::http::{Next, Request, Response, middleware};
 
+use crate::identity::ADMIN_PREFIX;
+
 /// The router decodes a path segment leniently, so bytes that are not UTF-8 would reach a handler as
 /// replacement characters and read as an unknown handle instead of a malformed URL.
 #[middleware]
 pub async fn refuse_malformed_path_encoding(request: Request, next: Next) -> laravel::Result<Response> {
     if !decodes_to_utf8(request.path()) {
         laravel::abort!(400, "Malformed URL.");
+    }
+
+    Ok(next.run(request).await)
+}
+
+/// The framework looks an unmatched `GET` up among the public files before a fallback answers, and a path past the
+/// file system's limit makes that lookup fail as a server fault. The admin's guests and accounts reach its fallback.
+const LONGEST_ADMIN_PATH: usize = 4096;
+
+#[middleware]
+pub async fn refuse_too_long_admin_path(request: Request, next: Next) -> laravel::Result<Response> {
+    if request.path().starts_with(ADMIN_PREFIX) && request.path().len() > LONGEST_ADMIN_PATH {
+        laravel::abort!(414, "URI too long.");
     }
 
     Ok(next.run(request).await)

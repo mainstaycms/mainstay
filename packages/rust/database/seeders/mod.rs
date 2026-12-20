@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::path::Path;
 
-use laravel::db::{self, Driver, Json, Values, seeder, values};
+use laravel::db::{self, Driver, Json, Values, col, seeder, values};
 use laravel::prelude::*;
 use serde_json::Map;
 
@@ -14,6 +14,9 @@ use crate::content::media::{self, MEDIA_TABLE, size};
 use crate::content::paths::PATHS_TABLE;
 use crate::content::seed::{SeedEntry, SeedFile};
 use crate::content::{store, terms};
+use crate::identity::fixtures::IdentityFile;
+use crate::identity::links::LINKS_TABLE;
+use crate::identity::password;
 
 /// Replace every media item, entry, draft, path, role, account and token with those of the contract's seed file, so a rerun leaves the same state. The tables
 /// are `mainstay:sync`'s to create.
@@ -50,7 +53,9 @@ pub async fn database() -> laravel::Result<()> {
         }
     }
 
-    replace_accounts(&seed).await
+    replace_accounts(&seed).await?;
+
+    add_identity_accounts().await
 }
 
 /// The media first, which the entries name by id. Their files are content-addressed, so what an
@@ -80,7 +85,7 @@ async fn replace_media(seed: &SeedFile) -> laravel::Result<()> {
 
 /// The seed's token secrets are public, so this is for the contract suite, never a real site.
 async fn replace_accounts(seed: &SeedFile) -> laravel::Result<()> {
-    for table in [TOKENS_TABLE, USERS_TABLE, ROLES_TABLE] {
+    for table in [LINKS_TABLE, TOKENS_TABLE, USERS_TABLE, ROLES_TABLE] {
         db::table(table).delete().await?;
     }
 
@@ -166,4 +171,57 @@ async fn read_seed_file() -> laravel::Result<SeedFile> {
 
     SeedFile::parse(&json, content::types(), content::blocks(), &content_config.locales)
         .map_err(|problem| laravel::Error::msg(format!("the seed file `{path}` is invalid: {problem}")))
+}
+
+/// The accounts that sign in to the admin, at the ids the file gives, each with a hash of its own made from its
+/// plain password. Their roles are added to the seed's.
+async fn add_identity_accounts() -> laravel::Result<()> {
+    let path = laravel::config().section::<Content>().identity_file.clone();
+    let json = std::fs::read_to_string(&path).with_context(|| format!("`{path}` can't be read"))?;
+    let file: IdentityFile =
+        serde_json::from_str(&json).with_context(|| format!("`{path}` is not an identity file"))?;
+
+    let mut role_ids = HashMap::new();
+
+    for role in &file.roles {
+        let row = values! { name: role.name.clone(), capabilities: Json(role.capabilities.clone()) };
+
+        role_ids.insert(
+            role.name.clone(),
+            db::table(ROLES_TABLE).insert_get_id(row, "id").await?,
+        );
+    }
+
+    for user in &file.users {
+        let role_id = match role_ids.get(&user.role) {
+            Some(id) => *id,
+            None => db::table(ROLES_TABLE)
+                .filter(col("name").eq(user.role.as_str()))
+                .value("id")
+                .await?
+                .ok_or_else(|| laravel::Error::msg(format!("no role `{}`", user.role)))?,
+        };
+        let hash = match &user.password {
+            Some(plain) => Some(password::make(plain).await?),
+            None => None,
+        };
+
+        db::table(USERS_TABLE)
+            .insert(values! {
+                id: user.id,
+                email: user.email.clone(),
+                name: user.name.clone(),
+                role_id: role_id,
+                grants: Json(Vec::<String>::new()),
+                denials: Json(Vec::<String>::new()),
+                password: hash,
+            })
+            .await?;
+    }
+
+    if let Some(highest) = file.users.iter().map(|user| user.id).max() {
+        number_on_from(USERS_TABLE, highest).await?;
+    }
+
+    Ok(())
 }
