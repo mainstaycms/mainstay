@@ -24,7 +24,7 @@ class ResetPassword extends Notification
         return (new MailMessage)
             ->subject('Reset your Mainstay password')
             ->line('Someone asked to reset the password of your Mainstay account. If that was you, choose a new one:')
-            ->action('Choose a new password', route('mainstay.password.reset', ['token' => $this->token, 'email' => $user->email]))
+            ->action('Choose a new password', MailedUrl::to('mainstay.password.reset', ['token' => $this->token, 'email' => $user->email]))
             ->line(sprintf('The link works for %d minutes. If you did not ask, ignore this mail and your password stays as it is.', config('auth.passwords.mainstay.expire', 60)));
     }
 }

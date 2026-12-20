@@ -50,7 +50,8 @@ Route::middleware([Authenticate::class, AuthenticateSession::class])->group(func
     Route::get('users/new', [UserController::class, 'create'])->name('mainstay.users.create');
     Route::get('users/{id}', [UserController::class, 'edit'])->whereNumber('id')->name('mainstay.users.edit');
     Route::post('users/{id}', [UserController::class, 'update'])->whereNumber('id')->name('mainstay.users.update');
-    Route::post('users/{id}/invite', [UserController::class, 'invite'])->whereNumber('id')->name('mainstay.users.invite');
+    /* 18 digits at most: a longer one is no id an account can have, and would reach the controller's int as a string. */
+    Route::post('users/{id}/invite', [UserController::class, 'invite'])->where('id', '[0-9]{1,18}')->name('mainstay.users.invite');
     Route::post('users/{id}/destroy', [UserController::class, 'destroy'])->whereNumber('id')->name('mainstay.users.destroy');
 
     Route::get('roles', [RoleController::class, 'index'])->name('mainstay.roles');

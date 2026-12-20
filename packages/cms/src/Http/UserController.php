@@ -99,8 +99,10 @@ class UserController
 
     /*
      | The user's own name, email and password. A new password ends every
-     | other session: the layer rotates the remember token, and the guard
-     | sends this device a cookie with the new one, so it stays signed in.
+     | other session: the layer rotates the remember token, and signing this
+     | device in again sends it a cookie with the new one, so it stays signed
+     | in. Not the guard's logoutOtherDevices(), which checks the password
+     | with the host's default hasher, not PasswordHasher.
      */
     public function saveAccount(Request $request): RedirectResponse
     {
@@ -112,8 +114,8 @@ class UserController
 
         /* The guard's user is this one, read before the layer wrote. */
         if ($password !== null) {
-            $me->refresh();
-            Auth::guard('mainstay')->logoutOtherDevices($password);
+            $guard = Auth::guard('mainstay');
+            $guard->login($me->refresh(), remember: $request->hasCookie($guard->getRecallerName()));
         }
 
         return redirect()->route('mainstay.account')->with('status', 'Saved.');

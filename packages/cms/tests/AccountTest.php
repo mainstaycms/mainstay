@@ -5,15 +5,15 @@ namespace Mainstay\Tests;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Notification;
-use Illuminate\Support\Facades\Password;
 use Illuminate\Testing\TestResponse;
 use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
 use Mainstay\Auth\Capabilities;
 use Mainstay\Auth\Gate;
 use Mainstay\Auth\Invitation;
+use Mainstay\Auth\PasswordHasher;
+use Mainstay\Auth\ResetLinks;
 use Mainstay\Auth\ResetPassword;
 use Mainstay\Auth\Role;
 use Mainstay\Auth\User;
@@ -264,7 +264,7 @@ class AccountTest extends DatabaseTestCase
         $this->assertSame(['edit_ghosts'], Mainstay::accounts()->saveRole($stale->id, 'stale', ['edit_ghosts'])->capabilities);
 
         $this->assertThrows(fn () => Mainstay::accounts()->delete($manager->id), AuthorizationException::class, 'You cannot delete your own account.');
-        Password::broker('mainstay')->createToken($writer);
+        ResetLinks::broker()->createToken($writer);
         Mainstay::accounts()->delete($writer->id);
         $this->assertNull($writer->fresh());
         $this->assertFalse(DB::table('mainstay_password_reset_tokens')->where('email', $writer->email)->exists(), 'Its link goes with it.');
@@ -370,7 +370,7 @@ class AccountTest extends DatabaseTestCase
         ]);
         $saved->assertRedirect(route('mainstay.account'))->assertSessionHasNoErrors();
         $here = $this->keep($here, $saved);
-        $this->assertTrue(Hash::check('a new long password', $writer->fresh()->password));
+        $this->assertTrue((new PasswordHasher)->check('a new long password', $writer->fresh()->password));
 
         $this->browser($other)->get('/admin')->assertRedirect(route('mainstay.login'));
         $this->browser($this->remembered($other))->get(route('mainstay.login'))->assertOk()->assertSee('Remember me');

@@ -23,8 +23,8 @@ class Invitation extends Notification
     {
         return (new MailMessage)
             ->subject('Your Mainstay account')
-            ->line(($this->from === null ? 'An account was made for you' : "{$this->from} made you an account").' in the Mainstay admin at '.route('mainstay.admin').'. Choose a password to sign in with:')
-            ->action('Choose a password', route('mainstay.password.reset', ['token' => $this->token, 'email' => $user->email]))
+            ->line(($this->from === null ? 'An account was made for you' : "{$this->from} made you an account").' in the Mainstay admin at '.MailedUrl::to('mainstay.admin').'. Choose a password to sign in with:')
+            ->action('Choose a password', MailedUrl::to('mainstay.password.reset', ['token' => $this->token, 'email' => $user->email]))
             ->line(sprintf('The link works for %d minutes. After that, ask for another with "Forgot your password?" on the sign-in page.', config('auth.passwords.mainstay.expire', 60)));
     }
 }

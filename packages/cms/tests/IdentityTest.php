@@ -9,7 +9,6 @@ use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate as HostGate;
-use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Storage;
@@ -19,6 +18,8 @@ use Illuminate\Testing\TestResponse;
 use InvalidArgumentException;
 use Mainstay\Auth\Capabilities;
 use Mainstay\Auth\Gate;
+use Mainstay\Auth\Invitation;
+use Mainstay\Auth\PasswordHasher;
 use Mainstay\Auth\ResetPassword;
 use Mainstay\Auth\Role;
 use Mainstay\Auth\User;
@@ -180,6 +181,17 @@ class IdentityTest extends DatabaseTestCase
         $response->assertRedirect()->assertSessionHasNoErrors();
 
         return $this->keep($jar, $response);
+    }
+
+    /* Kept as identity.md says every app keeps a password, so the Rust and Go
+       apps read the hash: Argon2id at its parameters, a 16-byte salt and a
+       32-byte hash in PHP's PHC string. */
+    private function assertPasswordKept(string $password, User $user): void
+    {
+        $stored = $user->fresh()->password;
+
+        $this->assertMatchesRegularExpression('~^\$argon2id\$v=19\$m=47104,t=1,p=1\$[A-Za-z0-9+/]{22}\$[A-Za-z0-9+/]{43}$~', $stored);
+        $this->assertTrue((new PasswordHasher)->check($password, $stored));
     }
 
     private function stored(string $key): mixed
@@ -554,6 +566,46 @@ class IdentityTest extends DatabaseTestCase
     }
 
     #[Test]
+    public function a_password_is_kept_as_argon2id_whatever_the_hosts_hasher_and_every_byte_counts(): void
+    {
+        $refused = 'That email and password do not match an account.';
+        $shared = str_repeat('x', 72);
+
+        foreach (['bcrypt' => [], 'argon' => [], 'argon2id' => ['memory' => 1024, 'time' => 2, 'threads' => 2]] as $driver => $options) {
+            config(['hashing.driver' => $driver, 'hashing.argon' => $options + config('hashing.argon')]);
+            $user = $this->user(role: 'editor');
+            Mainstay::accounts()->update($user->id, password: "{$shared}A", overrideAccess: true);
+
+            $this->assertPasswordKept("{$shared}A", $user);
+            $this->browser()->post(route('mainstay.login'), ['email' => $user->email, 'password' => "{$shared}B"])->assertSessionHasErrors(['email' => $refused]);
+            $this->browser()->post(route('mainstay.login'), ['email' => $user->email, 'password' => $shared])->assertSessionHasErrors(['email' => $refused]);
+            $this->browser($this->login($user, password: "{$shared}A"))->get('/admin')->assertOk();
+        }
+    }
+
+    #[Test]
+    public function a_bcrypt_hash_from_before_signs_nobody_in(): void
+    {
+        $user = $this->user(role: 'editor');
+        DB::table('mainstay_users')->where('id', $user->id)->update(['password' => password_hash(self::PASSWORD, PASSWORD_BCRYPT)]);
+
+        $this->browser()->post(route('mainstay.login'), ['email' => $user->email, 'password' => self::PASSWORD])
+            ->assertSessionHasErrors(['email' => 'That email and password do not match an account.']);
+    }
+
+    #[Test]
+    public function an_argon2id_hash_of_other_parameters_signs_in_once_and_is_kept_at_these_from_then_on(): void
+    {
+        $user = $this->user(role: 'editor');
+        DB::table('mainstay_users')->where('id', $user->id)->update(['password' => password_hash(self::PASSWORD, PASSWORD_ARGON2ID, ['memory_cost' => 1024, 'time_cost' => 2, 'threads' => 1])]);
+
+        $this->browser($this->login($user))->get('/admin')->assertOk();
+
+        $this->assertPasswordKept(self::PASSWORD, $user);
+        $this->browser($this->login($user))->get('/admin')->assertOk();
+    }
+
+    #[Test]
     public function the_layer_reads_as_the_signed_in_user_behind_the_admin_and_as_a_visitor_elsewhere(): void
     {
         $note = $this->note();
@@ -595,7 +647,7 @@ class IdentityTest extends DatabaseTestCase
 
         $reset = ['token' => $token, 'email' => $user->email, 'password' => 'a new long password', 'password_confirmation' => 'a new long password'];
         $this->browser()->post(route('mainstay.password.update'), $reset)->assertRedirect(route('mainstay.login'));
-        $this->assertTrue(Hash::check('a new long password', $user->fresh()->password));
+        $this->assertPasswordKept('a new long password', $user);
 
         $this->browser($device)->get('/admin')->assertRedirect(route('mainstay.login'));
         $this->browser($waiting)->get('/admin')->assertRedirect(route('mainstay.login'));
@@ -605,6 +657,96 @@ class IdentityTest extends DatabaseTestCase
             ->assertSessionHasErrors(['email' => 'This link has expired or been used. Ask for another.']);
 
         $this->browser($this->login($user, password: 'a new long password'))->get('/admin')->assertOk();
+    }
+
+    #[Test]
+    public function a_mailed_link_points_at_the_configured_origin_whatever_host_was_asked_and_its_token_is_kept_as_a_sha384_digest(): void
+    {
+        Notification::fake();
+        config(['app.url' => 'https://cms.example.org']);
+        $user = $this->user(role: 'editor');
+
+        $this->browser()->post('http://attacker.example/admin/forgot-password', ['email' => $user->email])->assertRedirect();
+
+        Notification::assertSentTo($user, ResetPassword::class, function (ResetPassword $mail) use ($user, &$token, &$link) {
+            [$token, $link] = [$mail->token, $mail->toMail($user)->actionUrl];
+
+            return true;
+        });
+        $this->assertSame("https://cms.example.org/admin/reset-password/{$token}?email=".urlencode($user->email), $link);
+        $this->assertSame(hash('sha384', $token), DB::table('mainstay_password_reset_tokens')->where('email', $user->email)->value('token'));
+
+        $this->browser()->post(route('mainstay.password.update'), ['token' => $token, 'email' => $user->email, 'password' => 'a new long password', 'password_confirmation' => 'a new long password'])
+            ->assertRedirect(route('mainstay.login'));
+        $this->assertPasswordKept('a new long password', $user);
+    }
+
+    #[Test]
+    public function an_invitation_points_at_the_configured_origin_whatever_host_was_asked(): void
+    {
+        Notification::fake();
+        config(['app.url' => 'https://cms.example.org']);
+        $admin = $this->user(role: 'administrator');
+        $invited = User::query()->create(['name' => 'Grace', 'email' => 'grace@example.com', 'role_id' => Role::query()->where('name', 'editor')->value('id')]);
+
+        $this->browser($this->login($admin))->post("http://attacker.example/admin/users/{$invited->id}/invite")->assertRedirect();
+
+        Notification::assertSentTo($invited, Invitation::class, function (Invitation $mail) use ($invited) {
+            $message = $mail->toMail($invited);
+
+            return $message->actionUrl === "https://cms.example.org/admin/reset-password/{$mail->token}?email=grace%40example.com"
+                && str_contains(implode(' ', $message->introLines), 'https://cms.example.org/admin.')
+                && ! str_contains(implode(' ', $message->introLines), 'attacker.example');
+        });
+    }
+
+    #[Test]
+    public function an_email_spelt_with_letters_the_database_folds_is_no_account_of_its_own(): void
+    {
+        $user = $this->user(role: 'editor');
+        $user->forceFill(['email' => 'session@example.com'])->save();
+
+        foreach (["sess\u{0130}on@example.com", "\u{FF53}ession@example.com", "s\u{00E9}ssion@example.com"] as $spelling) {
+            $this->browser()->post(route('mainstay.login'), ['email' => $spelling, 'password' => self::PASSWORD])->assertSessionHasErrors('email');
+        }
+    }
+
+    #[Test]
+    public function an_id_no_account_can_have_is_not_found_and_mails_nothing(): void
+    {
+        Notification::fake();
+        $browser = $this->browser($this->login($this->user(role: 'administrator')));
+
+        $browser->post('/admin/users/99999999999999999999999/invite')->assertNotFound();
+
+        Notification::assertNothingSent();
+    }
+
+    #[Test]
+    public function a_token_that_is_not_the_one_mailed_byte_for_byte_is_refused_and_the_link_stays_good(): void
+    {
+        Notification::fake();
+        $user = $this->user(role: 'editor');
+
+        $this->browser()->post(route('mainstay.password.email'), ['email' => $user->email]);
+        Notification::assertSentTo($user, ResetPassword::class, function (ResetPassword $mail) use (&$token) {
+            $token = $mail->token;
+
+            return true;
+        });
+
+        $mistyped = ['leading space' => " {$token}", 'trailing space' => "{$token} ", 'tab' => "{$token}\t", 'newline' => "{$token}\n",
+            'NUL' => "{$token}\0", 'zero-width space' => "{$token}\u{200B}", 'uppercase' => strtoupper($token)];
+
+        foreach ($mistyped as $case => $sent) {
+            $this->browser()->post(route('mainstay.password.update'), ['token' => $sent, 'email' => $user->email, 'password' => 'a new long password', 'password_confirmation' => 'a new long password'])
+                ->assertSessionHasErrors(['email' => 'This link has expired or been used. Ask for another.']);
+            $this->assertPasswordKept(self::PASSWORD, $user);
+        }
+
+        $this->browser()->post(route('mainstay.password.update'), ['token' => $token, 'email' => $user->email, 'password' => 'a new long password', 'password_confirmation' => 'a new long password'])
+            ->assertRedirect(route('mainstay.login'));
+        $this->assertPasswordKept('a new long password', $user);
     }
 
     #[Test]
@@ -624,7 +766,7 @@ class IdentityTest extends DatabaseTestCase
 
         $this->browser()->post(route('mainstay.password.update'), ['token' => $token, 'email' => $user->email, 'password' => 'a new long password', 'password_confirmation' => 'a new long password'])
             ->assertSessionHasErrors(['email' => 'This link has expired or been used. Ask for another.']);
-        $this->assertTrue(Hash::check(self::PASSWORD, $user->fresh()->password));
+        $this->assertPasswordKept(self::PASSWORD, $user);
     }
 
     #[Test]
@@ -639,7 +781,7 @@ class IdentityTest extends DatabaseTestCase
 
         $ada = User::query()->sole();
         $this->assertSame(['Ada', 'ada@example.com', 'administrator'], [$ada->name, $ada->email, $ada->role->name]);
-        $this->assertTrue(Hash::check(self::PASSWORD, $ada->password));
+        $this->assertPasswordKept(self::PASSWORD, $ada);
         $this->browser()->get(route('mainstay.login'))->assertOk()->assertDontSee('mainstay:user');
 
         $this->artisan('mainstay:user', ['email' => 'ADA@example.com', '--role' => 'editor'])->expectsOutputToContain('already has an account')->assertFailed();

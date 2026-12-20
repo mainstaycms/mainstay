@@ -61,12 +61,6 @@ parameters:
 			path: packages/cms/src/Auth/Accounts.php
 
 		-
-			message: '#^Call to an undefined method Illuminate\\Contracts\\Auth\\PasswordBroker\:\:createToken\(\)\.$#'
-			identifier: method.notFound
-			count: 1
-			path: packages/cms/src/Auth/Accounts.php
-
-		-
 			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$capabilities\.$#'
 			identifier: property.notFound
 			count: 1

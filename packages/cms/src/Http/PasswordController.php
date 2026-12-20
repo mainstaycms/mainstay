@@ -5,11 +5,11 @@ namespace Mainstay\Http;
 use Illuminate\Contracts\Auth\PasswordBroker;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rules\Password as PasswordRule;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
+use Mainstay\Auth\ResetLinks;
 use Mainstay\Auth\User;
 
 /*
@@ -28,7 +28,7 @@ class PasswordController
     {
         $request->validate(['email' => ['required', 'string', 'email']]);
 
-        Password::broker('mainstay')->sendResetLink(['email' => Str::lower($request->input('email'))]);
+        ResetLinks::broker()->sendResetLink(['email' => Str::lower($request->input('email'))]);
 
         return back()->with('status', 'If that email has an account, a link to choose a new password is on its way.');
     }
@@ -48,7 +48,7 @@ class PasswordController
 
         /* A new remember token too, so a device remembered with the old
            password is signed out with it. */
-        $status = Password::broker('mainstay')->reset(
+        $status = ResetLinks::broker()->reset(
             ['email' => Str::lower($request->input('email')), ...$request->only('password', 'password_confirmation', 'token')],
             fn (User $user, string $password) => $user->forceFill(['password' => $password, 'remember_token' => Str::random(60)])->save(),
         );

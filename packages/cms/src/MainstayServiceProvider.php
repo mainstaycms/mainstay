@@ -2,10 +2,12 @@
 
 namespace Mainstay;
 
+use Illuminate\Auth\EloquentUserProvider;
 use Illuminate\Auth\RequestGuard;
 use Illuminate\Console\Events\CommandStarting;
 use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
 use Illuminate\Cookie\Middleware\EncryptCookies;
+use Illuminate\Foundation\Http\Middleware\TrimStrings;
 use Illuminate\Routing\Middleware\SubstituteBindings;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Blade;
@@ -14,6 +16,7 @@ use Illuminate\Support\Facades\Route;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\View\Middleware\ShareErrorsFromSession;
 use Mainstay\Auth\Gate;
+use Mainstay\Auth\PasswordHasher;
 use Mainstay\Auth\User;
 use Mainstay\Console\MoveMediaCommand;
 use Mainstay\Console\ReprocessCommand;
@@ -64,7 +67,7 @@ class MainstayServiceProvider extends ServiceProvider
         foreach ([
             'auth.guards.mainstay' => ['driver' => 'session', 'provider' => 'mainstay'],
             'auth.guards.'.Gate::VISITOR => ['driver' => Gate::VISITOR],
-            'auth.providers.mainstay' => ['driver' => 'eloquent', 'model' => User::class],
+            'auth.providers.mainstay' => ['driver' => 'mainstay', 'model' => User::class],
             'auth.passwords.mainstay' => ['provider' => 'mainstay', 'table' => 'mainstay_password_reset_tokens', 'expire' => 60, 'throttle' => 60],
         ] as $key => $value) {
             if (! $this->app['config']->has($key)) {
@@ -76,6 +79,14 @@ class MainstayServiceProvider extends ServiceProvider
     public function boot(): void
     {
         Auth::extend(Gate::VISITOR, fn ($app) => new RequestGuard(fn () => null, $app['request']));
+
+        /* Laravel's Eloquent provider, checking passwords as User hashes them
+           rather than with the host's default hasher. */
+        Auth::provider('mainstay', fn ($app, array $config) => new EloquentUserProvider(new PasswordHasher, $config['model']));
+
+        /* A mailed token is compared exactly as sent: one with a space or an
+           invisible character at an end is another token, not a typo to forgive. */
+        TrimStrings::except('token');
 
         $this->loadViewsFrom(__DIR__.'/../resources/views', 'mainstay');
 

@@ -7,8 +7,6 @@ use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\RecordNotFoundException;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rules\Password as PasswordRule;
@@ -62,7 +60,7 @@ final class Accounts
                 throw new AuthorizationException('Only the account itself chooses its password. Send it an invitation, or it can use "Forgot your password?".');
             }
 
-            if ($gate !== null && $caller->is($user) && ($password !== null || ($email !== null && $email !== $user->email)) && ! Hash::check((string) $current, (string) $user->password)) {
+            if ($gate !== null && $caller->is($user) && ($password !== null || ($email !== null && $email !== $user->email)) && ! (new PasswordHasher)->check((string) $current, $user->password)) {
                 throw ValidationException::withMessages(['current_password' => 'That is not your current password.']);
             }
 
@@ -96,7 +94,7 @@ final class Accounts
             return $user;
         });
 
-        $user->notify(new Invitation(Password::broker('mainstay')->createToken($user), $overrideAccess ? null : Gate::user()?->name));
+        $user->notify(new Invitation(ResetLinks::broker()->createToken($user), $overrideAccess ? null : Gate::user()?->name));
     }
 
     /* Erased, and any link it was mailed with it. What it owns keeps an
