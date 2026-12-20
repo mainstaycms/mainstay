@@ -23,7 +23,10 @@ func (*Seed) Description() string {
 }
 
 func (*Seed) Arguments() []laravel.Argument {
-	return []laravel.Argument{{Name: "file", Description: "Path of the seed JSON file", Required: true}}
+	return []laravel.Argument{
+		{Name: "file", Description: "Path of the seed JSON file", Required: true},
+		{Name: "identity", Description: "Path of a file of accounts that sign in, loaded after the seed"},
+	}
 }
 
 func (*Seed) Run(ctx context.Context, c *console.Console) error {
@@ -48,7 +51,31 @@ func (*Seed) Run(ctx context.Context, c *console.Console) error {
 		return err
 	}
 
+	if len(c.Args) > 1 {
+		if err := loadIdentity(ctx, c.Args[1], seed); err != nil {
+			return err
+		}
+	}
+
 	c.Successf("Seeded %d types.", len(types))
 
 	return nil
+}
+
+// loadIdentity adds the accounts of an identity file to what the seed stored.
+func loadIdentity(ctx context.Context, path string, seed content.Seed) error {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	seeded := make([]string, len(seed.Roles))
+	for i, role := range seed.Roles {
+		seeded[i] = role.Name
+	}
+	identity, err := content.ParseIdentity(data, seeded)
+	if err != nil {
+		return err
+	}
+
+	return actions.LoadIdentity(ctx, services.From(ctx).Hasher, identity)
 }

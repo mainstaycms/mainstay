@@ -7,6 +7,7 @@ require (
 	github.com/gen2brain/gav1d v0.4.1
 	github.com/modelcontextprotocol/go-sdk v1.9.1
 	go.laravel.com v0.2.0
+	golang.org/x/crypto v0.59.0
 	golang.org/x/image v0.49.0
 )
 
@@ -47,7 +48,6 @@ require (
 	go.opentelemetry.io/otel/trace v1.47.0 // indirect
 	go.opentelemetry.io/proto/otlp v1.11.0 // indirect
 	go.uber.org/atomic v1.12.0 // indirect
-	golang.org/x/crypto v0.59.0 // indirect
 	golang.org/x/net v0.62.0 // indirect
 	golang.org/x/oauth2 v0.36.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect

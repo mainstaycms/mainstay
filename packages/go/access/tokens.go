@@ -89,3 +89,20 @@ func (a Account) canHandOut(types content.Types, name string) bool {
 
 	return a.holds(name)
 }
+
+// ManageUsers is what an account holds to invite others.
+const ManageUsers = "manage_users"
+
+// MayManageUsers says the account holds manage_users, as its role or a grant
+// and with no denial.
+func (a Account) MayManageUsers() bool {
+	return a.holds(ManageUsers)
+}
+
+// Covers says the account could hand out every name the other holds in its role
+// and grants, so inviting it gives nobody more than the inviter has.
+func (a Account) Covers(types content.Types, other Account) bool {
+	return !slices.ContainsFunc(slices.Concat(other.Role, other.Grants), func(name string) bool {
+		return !a.canHandOut(types, name)
+	})
+}

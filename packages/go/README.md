@@ -1,24 +1,26 @@
 # Mainstay, Go
 
-Slices 1 to 16 of Mainstay as a native app on [Laravel for Go](https://laravel.com/go/docs): the content
+Slices 1 to 17 of Mainstay as a native app on [Laravel for Go](https://laravel.com/go/docs): the content
 API of `contract/api.openapi.yaml` (entries with scalar fields, locales, API tokens, `where`
 filtering, creating, updating, translating and trashing entries, reading and writing globals, relations between entries and
 `depth`, taxonomies and terms fields, rich text, drafts and publishing, paths, images and files, blocks, the JSON Schema of what a caller is handed, the MCP endpoint), mounted at
-`/api/mainstay`, with the media routes at `/media`. It passes the black-box suite in `contract/suite`.
+`/api/mainstay`, with the media routes at `/media`, and the identity of the admin (who signs in, and how) under `/admin`. It
+passes the black-box suites in `contract/suite` and `contract/suite-admin`.
 
 ## Run it
 
 `DATABASE_URL` picks the database: `postgres://`, `mysql://` or `sqlite:`.
 
-Signed addresses of restricted files need `APP_KEY`: `go run . key:generate` writes a random one to
-`.env`, which is not committed. Without one of 32 random bytes (`APP_PREVIOUS_KEYS` likewise) every
+Signed addresses of restricted files, and the admin's cookies, need `APP_KEY`: `go run . key:generate` writes a random one to
+`.env`, which is not committed (with `DATABASE_URL` set: the admin's sessions are kept in the database, so every command
+wants one). Without one of 32 random bytes (`APP_PREVIOUS_KEYS` likewise) every
 request but `/up` is a 500, with the reason in the log, and nothing is read or written. Commands run. A
 key that is set but not the cipher's length stops `serve` before it listens.
 
 ```
 DATABASE_URL=sqlite:storage/database.sqlite SERVER_PORT=8080 APP_URL=http://127.0.0.1:8080 \
   go run . mainstay:sync
-go run . mainstay:seed ../../contract/fixtures/seed.json
+go run . mainstay:seed ../../contract/fixtures/seed.json ../../contract/fixtures/identity.json
 go run .
 ```
 
@@ -363,9 +365,13 @@ A table per type, as in PHP: `<handle>` with `id`, a column per shared field, `c
 `parent_id`) and a column per localized field. Columns are the field names in snake_case. A global's table has
 a unique `site_id` in place of `owner_id` and `deleted_at`. There are no migrations.
 
-`mainstay:sync` also creates `mainstay_roles`, `mainstay_users`, `mainstay_tokens`, `mainstay_drafts` and
+`mainstay:sync` also creates `mainstay_roles`, `mainstay_users`, `mainstay_tokens`,
+`mainstay_password_resets`, `mainstay_sessions`, `mainstay_drafts` and
 `mainstay_paths` and `mainstay_media` where they are
-missing, and does not compare ones that exist.
+missing, and does not compare ones that exist. It adds the sign-in columns (`password`, `remember_token`,
+`created_at`, `updated_at`) to a `mainstay_users` from before slice 17, whose accounts keep their rows and have no
+password. To upgrade a database from slice 16: `migrate` (there are no migrations, so it does nothing), then `mainstay:sync`,
+before the app serves a request to `/admin`.
 
 `mainstay:sync` creates the tables and columns the declarations lack. It never drops anything:
 a type or field no longer declared keeps its table or column. Before changing anything it compares
@@ -375,10 +381,53 @@ does not see one declared as another, which reads then fail on. It also refuses 
 rows, and a field whose `localized` changed. PostgreSQL and SQLite apply a sync in one
 transaction; on MySQL a statement that fails leaves the earlier ones applied, and a half-made table may then need repair by hand.
 
-`mainstay:seed` loads the media, entries, roles, accounts and tokens of a seed file, replacing those there
+`mainstay:seed <seed> [identity]` loads the media, entries, roles, accounts and tokens of a seed file, replacing those there
 and deleting every draft and path (building the paths of the entries loaded). It reads each media file from
 beside the seed file and writes its copies, and refuses a file whose
 locale or type list is not the declared one. On PostgreSQL it also moves each id sequence past the
 seeded ids.
 
 A sort or a condition on a field is unindexed. Text order and equality are the database's collation.
+
+## Identity
+
+Under `/admin` (`services.AdminPrefix`): the sign-in form and `POST /login`, `POST /logout`, `/forgot-password`,
+`/reset-password/{token}` and `POST /reset-password`, `POST /users/{id}/invite`, and `GET /admin/` naming the account
+signed in. Every other path under it is a 302 to the sign-in form for a guest and a 404 for an account; the admin's screens
+are later slices. `contract/identity.md` has the rules, and `contract/suite-admin` checks them.
+
+The first account is made on the server, never over the web:
+
+```
+go run . mainstay:user ada@example.test --role=administrator --name="Ada"
+```
+
+It asks for the password twice and never takes it as an argument. `mainstay:seed` loads `contract/fixtures/identity.json` as
+its second argument, hashing each plain password with a salt of its own: **never load that file into anything real**.
+
+- **Passwords** are Argon2id at the contract's parameters (`identity/password.go`: 46 MiB, one pass, one lane, 16-byte salt,
+  32-byte tag), kept as the PHC string, checked by the parameters the stored string names, compared in constant time. Nothing
+  else is a password: a bcrypt hash, another Argon2 variant or version, or a string outside the bounds signs nobody in. A
+  hash of other parameters signs in once and is made again. An email no account has, and an account with no password,
+  cost the work of a check, so a sign-in does not tell. At most four hashes run at once (46 MiB each), so sign-ins
+  cannot exhaust memory; a request waits for its turn, and gives up with its request. A password is as long as the 1 MiB
+  body allows.
+- **Sessions** are the framework's, in `mainstay_sessions` (`SESSION_DRIVER` is fixed to `database`), in the cookie
+  `mainstay_session`; the remember cookie is the framework's `remember_web`, whose value holds a fingerprint of the password
+  hash, so a changed password ends every session and remember cookie. `middleware.VerifyFormToken` replaces the framework's
+  form-token check, which sets an `XSRF-TOKEN` cookie the contract forbids. The 419 is its.
+- **Throttle**: five tries per email (trimmed, lowercased) and client address in a minute that begins with the first, kept in
+  the process (`identity/throttle.go`), so a second process counts apart: keep the counts in the database if the app is
+  run in several. A try is counted before the password is looked at, so tries made together cannot all be looked at. The
+  client address is the framework's `r.IP()`, which trusts `X-Forwarded-For` only from the proxies the app is told.
+  The throttle holds at most 100000 keys; past that a new pair waits out a minute.
+- **Links** (reset and invitation) hold a 256-bit token, stored as the SHA-384 of it in `mainstay_password_resets` with the
+  account, one row per account. A link is at `APP_URL` and never at the host a request named. A reset link is mailed once a
+  minute at most, whatever the answer; an invitation always mails a new one. A link used or expired is refused as a link
+  that was never there.
+- **Mail** goes over SMTP (`identity.SMTP`, the mailer `smtp`, the default unless `MAIL_MAILER` names another) to `MAIL_HOST`
+  (127.0.0.1) and `MAIL_PORT` (25), with TLS where the server offers it and a sign-in where `MAIL_USERNAME` is set. A mail
+  that cannot be sent is reported and answered like one that was: the answer must not tell an account from none. With
+  `MAIL_MAILER=log` the framework logs each mail, a link and its token included.
+- The contract suite for identity needs `APP_URL=http://127.0.0.1:8080` (the origin of `MAINSTAY_ADMIN_URL`) and `MAIL_PORT`
+  set to the port of its sink; seed again, and restart the app, before each run.

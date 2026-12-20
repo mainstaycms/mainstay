@@ -17,6 +17,9 @@ const (
 	rolesTable  = "mainstay_roles"
 	usersTable  = "mainstay_users"
 	tokensTable = "mainstay_tokens"
+	resetsTable = "mainstay_password_resets"
+	// SessionsTable is where the framework keeps the admin's sessions.
+	SessionsTable = "mainstay_sessions"
 )
 
 // createAccessTables creates those that are missing, each after the one it
@@ -38,6 +41,9 @@ func createAccessTables(ctx context.Context) ([]string, error) {
 			table.ForeignID("role_id")
 			table.JSON("grants")
 			table.JSON("denials")
+			table.String("password").Nullable()
+			table.RememberToken()
+			table.Timestamps()
 			table.Foreign("role_id").References(rolesTable, "id")
 		}},
 		{tokensTable, func(table *schema.Blueprint) {
@@ -48,9 +54,28 @@ func createAccessTables(ctx context.Context) ([]string, error) {
 			table.JSON("capabilities")
 			table.Foreign("user_id").References(usersTable, "id").CascadeOnDelete()
 		}},
+		{resetsTable, func(table *schema.Blueprint) {
+			table.ID()
+			table.ForeignID("user_id").Unique()
+			table.String("token_hash").Unique()
+			table.Timestamp("created_at")
+			table.Foreign("user_id").References(usersTable, "id").CascadeOnDelete()
+		}},
+		// The columns the framework's database session store reads and writes.
+		{SessionsTable, func(table *schema.Blueprint) {
+			table.String("id").Primary()
+			table.BigInteger("user_id").Nullable().Index()
+			table.String("ip_address").Length(45).Nullable()
+			table.Text("user_agent").Nullable()
+			table.LongText("payload")
+			table.Timestamp("last_activity").Index()
+		}},
 	}
 
-	var done []string
+	done, err := addIdentityColumns(ctx)
+	if err != nil {
+		return nil, err
+	}
 	for _, wanted := range tables {
 		exists, err := schema.HasTable(ctx, wanted.name)
 		if err != nil {
@@ -66,6 +91,28 @@ func createAccessTables(ctx context.Context) ([]string, error) {
 	}
 
 	return done, nil
+}
+
+// addIdentityColumns gives accounts made before sign-in the columns it needs.
+func addIdentityColumns(ctx context.Context) ([]string, error) {
+	exists, err := schema.HasTable(ctx, usersTable)
+	if err != nil || !exists {
+		return nil, err
+	}
+	has, err := schema.HasColumn(ctx, usersTable, "password")
+	if err != nil || has {
+		return nil, err
+	}
+	err = schema.Alter(ctx, usersTable, func(table *schema.Blueprint) {
+		table.String("password").Nullable()
+		table.RememberToken()
+		table.Timestamps()
+	})
+	if err != nil {
+		return nil, fmt.Errorf("adding the sign-in columns to %s: %w", usersTable, err)
+	}
+
+	return []string{"Added the sign-in columns to table " + usersTable}, nil
 }
 
 // FindCaller is the caller a secret stands for, and false where no stored token

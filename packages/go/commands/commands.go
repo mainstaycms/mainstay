@@ -6,4 +6,5 @@ var All = []laravel.Command{
 	&Sync{},
 	&Seed{},
 	&Token{},
+	&User{},
 }

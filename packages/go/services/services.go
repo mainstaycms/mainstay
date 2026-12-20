@@ -7,6 +7,7 @@ import (
 	"go.laravel.com/config"
 
 	"mainstay/content"
+	"mainstay/identity"
 	"mainstay/paths"
 	"mainstay/site"
 )
@@ -20,12 +21,17 @@ type Services struct {
 	Addresses paths.Addresses
 	// Schemas keeps what GET /schema answers each class of caller.
 	Schemas *content.Schemas
+	// Hasher hashes and checks account passwords, a few at a time.
+	Hasher *identity.Hasher
+	// Throttle counts failed sign-ins.
+	Throttle *identity.Throttle
 }
 
 // The paths the app's own routes are served on; the framework serves its disks
 // under /storage.
 const (
 	APIPrefix   = "/api/mainstay"
+	AdminPrefix = "/admin"
 	HealthPath  = "/up"
 	storagePath = "/storage"
 	// The media routes: a public file's, and beneath it the signed one.
@@ -34,12 +40,12 @@ const (
 )
 
 func New(env *config.Env, app *laravel.App) Services {
-	addresses := paths.Addresses{Prefixes: site.Prefixes, Under: []string{APIPrefix, storagePath, MediaPath}, At: []string{HealthPath}}
+	addresses := paths.Addresses{Prefixes: site.Prefixes, Under: []string{APIPrefix, AdminPrefix, storagePath, MediaPath}, At: []string{HealthPath}}
 	if err := paths.Check(site.Types, site.Locales, addresses); err != nil {
 		panic(err)
 	}
 
-	return Services{Types: site.Types, Locales: site.Locales, Addresses: addresses, Schemas: &content.Schemas{}}
+	return Services{Types: site.Types, Locales: site.Locales, Addresses: addresses, Schemas: &content.Schemas{}, Hasher: identity.NewHasher(), Throttle: identity.NewThrottle()}
 }
 
 func From(ctx context.Context) *Services {
