@@ -60,7 +60,7 @@ var Types = content.NewTypes(
 	content.MustDeclare[Gallery](content.Options{Plural: "galleries", Public: true}),
 	content.MustDeclareGlobal[Emblem](content.Options{Public: true}),
 	content.MustDeclare[Landing](content.Options{Plural: "landings", Public: true, Blocks: pageBlocks, Route: content.Route{Every: "/landing/{slug}"}}),
-	content.MustDeclare[Showcase](content.Options{Plural: "showcases", Public: true, Blocks: pageBlocks}),
+	content.MustDeclare[Showcase](content.Options{Plural: "showcases", Public: true, Blocks: pageBlocks, Heading: "Showcases"}),
 	content.MustDeclareGlobal[Slogan](content.Options{Public: true}),
 ).WithBlocks(Blocks)
 

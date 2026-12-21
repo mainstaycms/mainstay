@@ -65,7 +65,7 @@ func ParseSeed(data []byte, locales Locales, declared Types) (Seed, error) {
 	if blocks := declared.SiteBlocks(); !reflect.DeepEqual(Blocks(seed.Blocks), blocks) {
 		return Seed{}, fmt.Errorf("the seed's blocks are not the declared ones:\nseed     %+v\ndeclared %+v", seed.Blocks, blocks)
 	}
-	if !reflect.DeepEqual(Types(seed.Types).linked(declared.SiteBlocks()), declared) {
+	if !reflect.DeepEqual(Types(seed.Types).linked(declared.SiteBlocks()), declared.withoutHeadings()) {
 		return Seed{}, fmt.Errorf("the seed's types are not the declared ones:\nseed     %+v\ndeclared %+v", seed.Types, declared)
 	}
 
@@ -142,4 +142,15 @@ func decodeSeedEntry(declared Type, locales Locales, seeded seedEntry) (SeedEntr
 		Entry:        Entry{ID: seeded.ID, CreatedAt: seeded.CreatedAt, UpdatedAt: seeded.UpdatedAt, Values: shared},
 		Translations: translations,
 	}, nil
+}
+
+// withoutHeadings is the types as a seed file can say them: where the admin
+// lists a type is the site's own, and no part of the contract's types.
+func (types Types) withoutHeadings() Types {
+	plain := slices.Clone(types)
+	for i := range plain {
+		plain[i].Heading = ""
+	}
+
+	return plain
 }

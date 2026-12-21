@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -129,8 +130,8 @@ func signedInAs(t *testing.T, client *laraveltest.Client) string {
 		return ""
 	}
 	page.AssertOK()
-	for _, held := range identityAccounts {
-		if regexp.MustCompile(`Signed in as ` + regexp.QuoteMeta(held.name) + `\.`).MatchString(page.Body) {
+	for _, held := range append(slices.Clone(identityAccounts), frameAccounts...) {
+		if strings.Contains(page.Body, ">"+held.name+"<") {
 			return held.email
 		}
 	}

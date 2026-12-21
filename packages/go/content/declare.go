@@ -22,6 +22,9 @@ type Options struct {
 	Blocks []string
 	// Route gives each entry a path per locale.
 	Route Route
+	// Heading makes the type one edited as a page: the admin lists it under
+	// this heading and not under Content or Globals.
+	Heading string
 }
 
 // MustDeclare reads a content type off a struct: the struct's name gives the
@@ -60,14 +63,15 @@ func MustDeclareGlobal[T any](options Options) Type {
 func mustDeclare[T any](options Options, shape Shape) Type {
 	structure := reflect.TypeFor[T]()
 	declared := Type{
-		Handle: str.Snake(structure.Name()),
-		Label:  str.Headline(structure.Name()),
-		Shape:  shape,
-		Plural: options.Plural,
-		Public: options.Public,
-		Fields: []Field{},
-		Route:  options.Route,
-		Blocks: options.Blocks,
+		Handle:  str.Snake(structure.Name()),
+		Label:   str.Headline(structure.Name()),
+		Shape:   shape,
+		Plural:  options.Plural,
+		Public:  options.Public,
+		Fields:  []Field{},
+		Route:   options.Route,
+		Blocks:  options.Blocks,
+		Heading: options.Heading,
 	}
 
 	for field := range structure.Fields() {

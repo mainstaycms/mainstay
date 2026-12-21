@@ -1,10 +1,10 @@
 # Mainstay, Go
 
-Slices 1 to 17 of Mainstay as a native app on [Laravel for Go](https://laravel.com/go/docs): the content
+Slices 1 to 18 of Mainstay as a native app on [Laravel for Go](https://laravel.com/go/docs): the content
 API of `contract/api.openapi.yaml` (entries with scalar fields, locales, API tokens, `where`
 filtering, creating, updating, translating and trashing entries, reading and writing globals, relations between entries and
 `depth`, taxonomies and terms fields, rich text, drafts and publishing, paths, images and files, blocks, the JSON Schema of what a caller is handed, the MCP endpoint), mounted at
-`/api/mainstay`, with the media routes at `/media`, and the identity of the admin (who signs in, and how) under `/admin`. It
+`/api/mainstay`, with the media routes at `/media`, and the admin's identity (who signs in, and how) and frame (its layout, navigation, dashboard shell, settings screen and account page) under `/admin`. It
 passes the black-box suites in `contract/suite` and `contract/suite-admin`.
 
 ## Run it
@@ -29,6 +29,19 @@ go run .
 Tests (`go test ./...`) run on the database `DATABASE_URL` names. On PostgreSQL and MySQL the
 framework makes its own `_test_N` databases beside it, so the user must be allowed to create
 databases; on SQLite they run in memory.
+
+The admin draws its stylesheet and script from the shared build, `packages/cms/dist`, which `go:embed` cannot reach from this
+folder: the app reads it from the folder `MAINSTAY_DIST` names (default `../cms/dist`, which is right when it runs from
+`packages/go`; set it when it runs from elsewhere or from a container without the repository) and serves it unchanged at
+`/vendor/mainstay/`. The admin suite, from the repository root, with the mail sink's port the app is configured to send to
+(`MAIL_PORT`) and `APP_URL` the origin of the admin's address:
+
+```
+MAINSTAY_ADMIN_URL=http://127.0.0.1:8080/admin MAINSTAY_SMTP_PORT=2525 pnpm exec vitest run --config contract/suite-admin/vitest.config.ts
+```
+
+It signs in, changes passwords, names and emails and locks accounts, so seed again and restart the app before each run (the
+sessions and throttles are kept in the database and in memory).
 
 The contract suite, from the repository root. It creates, updates and trashes entries in `sample`, `scrap`, `link`, `card`,
 `page`, `brief` and `label` and writes

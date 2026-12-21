@@ -192,6 +192,18 @@ func (a Account) holds(names ...string) bool {
 	return slices.Contains(a.Role, content.Every) || containsAny(a.Role, names...) || containsAny(a.Grants, names...)
 }
 
+// Works says the account may work in the type: edit an entry type or a global,
+// manage a taxonomy, by the type's own name or that of every type of its shape.
+// It is what the admin offers the type for.
+func (a Account) Works(declared content.Type) bool {
+	verb := content.Edit
+	if declared.IsTaxonomy() {
+		verb = content.Manage
+	}
+
+	return a.holds(declared.Capability(verb), declared.AllCapability(verb))
+}
+
 func containsAny(held []string, names ...string) bool {
 	return slices.ContainsFunc(names, func(name string) bool { return slices.Contains(held, name) })
 }

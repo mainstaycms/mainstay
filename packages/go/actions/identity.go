@@ -48,7 +48,7 @@ func LoadIdentity(ctx context.Context, hasher *identity.Hasher, file content.Ide
 			}
 			values := db.Values{
 				"id": user.ID, "email": user.Email, "name": user.Name, "role_id": roleID,
-				"grants": db.NewJSON([]string{}), "denials": db.NewJSON([]string{}),
+				"grants": db.NewJSON(nonNil(user.Grants)), "denials": db.NewJSON(nonNil(user.Denials)),
 				"created_at": now, "updated_at": now,
 			}
 			if hashes[i] != nil {
@@ -67,4 +67,13 @@ func LoadIdentity(ctx context.Context, hasher *identity.Hasher, file content.Ide
 
 		return nil
 	})
+}
+
+// nonNil is the list, or an empty one, so a column holds [] and never null.
+func nonNil(names []string) []string {
+	if names == nil {
+		return []string{}
+	}
+
+	return names
 }

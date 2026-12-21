@@ -13,7 +13,9 @@ import (
 	"mainstay/handlers/admin"
 	"mainstay/handlers/admin/invitations"
 	"mainstay/handlers/admin/passwords"
+	"mainstay/handlers/admin/profile"
 	"mainstay/handlers/admin/sessions"
+	"mainstay/handlers/admin/settings"
 	"mainstay/middleware"
 	"mainstay/services"
 )
@@ -38,13 +40,25 @@ func Admin(route *routing.Router, _ *config.Config) {
 	// path, and an account signed in is told what the path does not take.
 	accounts.Any("/", allowing(admin.Show, http.MethodGet, http.MethodHead))
 	accounts.Post("/users/{id}/invite", invitations.Store)
+	accounts.Get("/account", profile.Show)
+	accounts.Post("/account", profile.Update)
+	accounts.Get("/settings", settings.Show)
+	accounts.Post("/settings", settings.Update)
 	// Paths that take only a POST, and that a guest may not tell from any other path of the admin.
 	for _, path := range []string{"/logout", "/reset-password", "/users/{id}/invite"} {
-		accounts.Get(path, func(*web.Request) *web.Response { return web.Abort(http.StatusNotFound) })
+		accounts.Get(path, admin.NotFound)
 	}
-	accounts.Fallback(func(*web.Request) *web.Response {
-		return web.Abort(http.StatusNotFound)
-	})
+	// A method no screen of the path takes is the not-found as well, never a 405 that names the methods one takes.
+	for _, path := range screenAndFormPaths {
+		accounts.Match([]string{http.MethodPut, http.MethodPatch, http.MethodDelete}, path, admin.NotFound)
+	}
+	accounts.Fallback(admin.NotFound)
+}
+
+// screenAndFormPaths are the paths above that take some of GET and POST only.
+var screenAndFormPaths = []string{
+	"/login", "/logout", "/forgot-password", "/reset-password", "/reset-password/{token}",
+	"/account", "/settings", "/users/{id}/invite",
 }
 
 // allowing answers the methods a route takes, and a 405 to any other.

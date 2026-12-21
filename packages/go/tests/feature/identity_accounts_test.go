@@ -179,7 +179,7 @@ func TestTheIdentityFileLoadsEachAccountAtItsIdWithAHashOfItsOwnForEachPassword(
 	if err != nil {
 		t.Fatal(err)
 	}
-	file, err := content.ParseIdentity(data, []string{"administrator", "editor"})
+	file, err := content.ParseIdentity(data, []string{"administrator", "editor", "article_editor", "viewer"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -187,7 +187,9 @@ func TestTheIdentityFileLoadsEachAccountAtItsIdWithAHashOfItsOwnForEachPassword(
 	// sequence of accounts would meet the ids the file gives.
 	file.Roles = append(file.Roles,
 		content.SeedRole{Name: "administrator", Capabilities: []string{"*"}},
-		content.SeedRole{Name: "editor", Capabilities: []string{"edit_entries"}})
+		content.SeedRole{Name: "editor", Capabilities: []string{"edit_entries"}},
+		content.SeedRole{Name: "article_editor", Capabilities: []string{"edit_articles"}},
+		content.SeedRole{Name: "viewer", Capabilities: []string{}})
 	if err := actions.LoadIdentity(client.Context(), services.From(client.Context()).Hasher, file); err != nil {
 		t.Fatal(err)
 	}

@@ -103,6 +103,8 @@ type Type struct {
 	registry Blocks
 	// Route gives each entry a path per locale.
 	Route Route `json:"route,omitzero"`
+	// Heading is where the admin lists a type edited as a page, "" for any other.
+	Heading string `json:"-"`
 }
 
 const (

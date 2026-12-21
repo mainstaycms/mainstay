@@ -22,6 +22,11 @@ func NormalizedEmail(typed string) string {
 
 // TrimmedEmail is an email as it was typed, less what surrounds it.
 func TrimmedEmail(typed string) string {
+	return Trimmed(typed)
+}
+
+// Trimmed is any text typed, less what surrounds it, as TrimStrings leaves it.
+func Trimmed(typed string) string {
 	return strings.TrimFunc(typed, isTrimmed)
 }
 

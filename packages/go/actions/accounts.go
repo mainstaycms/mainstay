@@ -284,3 +284,69 @@ func roleIDByName(ctx context.Context, name string) (int64, error) {
 func (a Account) HasPassword() bool {
 	return a.Password != nil && *a.Password != ""
 }
+
+// ErrEmailTaken is an email another account holds.
+var ErrEmailTaken = errors.New("another account has that email")
+
+// OwnChange is what an account changes of itself. Email is as accounts store
+// it, and NewHash, where there is one, a password already hashed.
+type OwnChange struct {
+	Name, Email string
+	NewHash     *string
+}
+
+// ChangeOwn writes the change whole or not at all. A new password replaces the
+// remember token, so no remember cookie of the account signs in but the one
+// the caller then issues, and a new email ends the account's mailed link,
+// which is kept for the account and would otherwise reset it under the new
+// address. Sessions are the caller's to end.
+func ChangeOwn(ctx context.Context, accountID int64, change OwnChange) error {
+	return db.Transaction(ctx, func(ctx context.Context) error {
+		current, err := FindAccount(ctx, accountID)
+		if err != nil || current == nil {
+			return err
+		}
+		other, err := FindAccountByEmail(ctx, change.Email)
+		if err != nil {
+			return err
+		}
+		if other != nil && other.ID != accountID {
+			return ErrEmailTaken
+		}
+
+		values := db.Values{"name": change.Name, "email": change.Email, "updated_at": date.Now(ctx).UTC()}
+		if change.NewHash != nil {
+			values["password"] = *change.NewHash
+			values["remember_token"] = NewToken()
+		}
+		if _, err := db.Table(usersTable).Where("id", "=", accountID).Update(ctx, values); err != nil {
+			if db.IsUniqueViolation(err) {
+				return ErrEmailTaken
+			}
+
+			return err
+		}
+		if current.Email != change.Email {
+			_, err = db.Table(resetsTable).Where("user_id", "=", accountID).Delete(ctx)
+		}
+
+		return err
+	})
+}
+
+// RoleNameOf is the name of the account's role.
+func RoleNameOf(ctx context.Context, accountID int64) (string, error) {
+	var rows []struct {
+		Name string `db:"name"`
+	}
+	err := db.Table(usersTable).
+		Join(rolesTable, rolesTable+".id", "=", usersTable+".role_id").
+		Where(usersTable+".id", "=", accountID).
+		Select(rolesTable+".name as name").
+		GetInto(ctx, &rows)
+	if err != nil || len(rows) == 0 {
+		return "", err
+	}
+
+	return rows[0].Name, nil
+}

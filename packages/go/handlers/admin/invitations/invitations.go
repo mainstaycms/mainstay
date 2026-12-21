@@ -33,19 +33,19 @@ func Store(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	if !found || !holdings.MayManageUsers() {
-		return web.Abort(http.StatusNotFound)
+		return admin.NotFound(r)
 	}
 
 	id, found := accountID(r.PathValue("id"))
 	if !found {
-		return web.Abort(http.StatusNotFound)
+		return admin.NotFound(r)
 	}
 	invited, err := actions.FindAccount(r, id)
 	if err != nil {
 		return web.Fail(err)
 	}
 	if invited == nil {
-		return web.Abort(http.StatusNotFound)
+		return admin.NotFound(r)
 	}
 	invitedHoldings, _, err := actions.HoldingsOf(r, invited.ID)
 	if err != nil {

@@ -2,6 +2,7 @@ package identity
 
 import (
 	"crypto/sha256"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -37,6 +38,13 @@ func NewThrottle() *Throttle {
 // letter case and spaces it was typed with, and the client's address.
 func ThrottleKey(email, address string) string {
 	return strings.ToLower(strings.TrimSpace(email)) + "|" + address
+}
+
+// AccountThrottleKey names who is throttled on the account page: the account,
+// by its id so that no spelling of its email splits the count, and the client's
+// address. It holds no email, so it is never a sign-in's key.
+func AccountThrottleKey(accountID int64, address string) string {
+	return "account:" + strconv.FormatInt(accountID, 10) + "|" + address
 }
 
 // Take counts a try, and says false, counting nothing, once the key has had its

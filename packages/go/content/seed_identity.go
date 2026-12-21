@@ -22,6 +22,10 @@ type IdentityAccount struct {
 	Name     string  `json:"name"`
 	Role     string  `json:"role"`
 	Password *string `json:"password"`
+	// Grants and Denials are the capability names the account holds or is
+	// refused beside its role's; none where absent.
+	Grants  []string `json:"grants"`
+	Denials []string `json:"denials"`
 }
 
 // ParseIdentity reads an identity file, and refuses an account that refers to

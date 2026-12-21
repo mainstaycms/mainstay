@@ -99,6 +99,15 @@ func (a Account) MayManageUsers() bool {
 	return a.holds(ManageUsers)
 }
 
+// ManageSettings is the capability to change the site's settings.
+const ManageSettings = "manage_settings"
+
+// MayManageSettings says the account holds manage_settings, as its role or a
+// grant and with no denial.
+func (a Account) MayManageSettings() bool {
+	return a.holds(ManageSettings)
+}
+
 // Covers says the account could hand out every name the other holds in its role
 // and grants, so inviting it gives nobody more than the inviter has.
 func (a Account) Covers(types content.Types, other Account) bool {
