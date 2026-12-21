@@ -19,15 +19,21 @@ every app passes the same black-box suite over HTTP.
 - `identity.md`: identity for the admin (slice 17): accounts and roles, signing in and out, the session cookie, the form
   token, forgotten passwords and invitations by mail, how passwords and reset tokens are kept, and the PHP behaviour not
   copied.
+- `admin-frame.md`: the admin frame (slice 18): what parity means for a server-drawn page (hooks and data, not markup),
+  every signed-in page's document, top bar, navigation by capability, command centre, user menu and breadcrumb, the
+  dashboard shell, the settings screen, the account page, the admin's not-found, serving the shared build
+  (`packages/cms/dist`) unchanged, language and theme, and the PHP behaviour not copied.
 - `fixtures/seed.json`: the types, blocks, media, entries, roles, accounts and tokens every app serves for the suite.
-- `fixtures/identity.json`: the accounts that sign in (fixed ids, fake passwords) and their extra role, for `suite-admin`.
+- `fixtures/identity.json`: the accounts that sign in (fixed ids, fake passwords, optional `grants` and `denials`) and
+  their extra roles, for `suite-admin`.
 - `fixtures/media/`: the files of the seed's media, small and committed.
 - `suite/`: the black-box suite (vitest, TypeScript, no dependency beyond the repo's vitest). It checks `/schema` with
   an evaluator of its own (`suite/jsonschema.ts`) of the closed vocabulary "Schema" allows, not with a validator package,
   and speaks MCP with a JSON-RPC client of its own (`suite/mcp.ts`), not an MCP SDK.
-- `suite-admin/`: the identity suite (vitest, TypeScript, nothing beyond vitest and Node): a browser of its own
-  (`suite-admin/browser.ts`, plain HTTP with a cookie jar, redirects not followed) and an SMTP mail sink of its own
-  (`suite-admin/mail.ts`). No browser library yet.
+- `suite-admin/`: the admin suite, identity and the frame (vitest, TypeScript, nothing beyond vitest, Node and the
+  repository's jsdom): a browser of its own (`suite-admin/browser.ts`, plain HTTP with a cookie jar, redirects not
+  followed), an SMTP mail sink of its own (`suite-admin/mail.ts`), pages parsed with jsdom and the served admin script
+  mounted in it (`suite-admin/frame.ts`). No headless browser yet.
 - `php/`: the PHP reference app: the fixture types, the seed loader, a server and its `artisan`. It keeps
   media in `php/storage/` (gitignored). It
   loads the site plugin as shipped, which gives entries their paths, and the MCP plugin, which serves `POST /mcp`; the
@@ -67,7 +73,7 @@ spaces, run from the repository root against the same database as the app under 
 `php contract/php/artisan.php mainstay:token`. With it the suite checks the command too, and that
 **writes tokens**; without it those tests are skipped.
 
-## Running the identity suite
+## Running the admin suite
 
 From the repository root, with the app under test serving the seed and `fixtures/identity.json`, and sending its mail
 over SMTP to `127.0.0.1:<port>`:
@@ -79,8 +85,11 @@ MAINSTAY_ADMIN_URL=http://127.0.0.1:8080/admin MAINSTAY_SMTP_PORT=2525 pnpm exec
 `MAINSTAY_ADMIN_URL` is the admin root, prefix included. `MAINSTAY_SMTP_PORT` is where the suite's sink listens while a
 file that reads mail runs; the app is configured to send there (nothing listens between those files, so an app must
 not mail on its own). The app's configured origin (`APP_URL`) must be the origin of `MAINSTAY_ADMIN_URL`, since mailed
-links are checked against it. Files run one after another. The suite **signs in, changes passwords and locks an
-account's sign-in for a minute**, so reseed (and restart the app, which keeps its sessions and throttle until then)
+links are checked against it. The admin's stylesheet and script are fetched from the addresses its pages name, so they
+must be reachable from the suite. Files run one after another. The suite **signs in, changes passwords, names and
+emails and locks an
+account's sign-in and another's current-password check for a minute**, so reseed (and restart the app, which keeps its
+sessions and throttles until then)
 before each run.
 
 ## Running the suite against PHP
@@ -98,9 +107,10 @@ and, in another shell:
 MAINSTAY_BASE_URL=http://127.0.0.1:8080/api/mainstay pnpm exec vitest run --config contract/suite/vitest.config.ts
 ```
 
-For the identity suite, start the server with `APP_URL=http://127.0.0.1:8080` and `MAIL_PORT=2525` and run it as
+For the admin suite, start the server with `APP_URL=http://127.0.0.1:8080` and `MAIL_PORT=2525` and run it as
 above with `MAINSTAY_ADMIN_URL=http://127.0.0.1:8080/admin MAINSTAY_SMTP_PORT=2525`. Without `MAIL_PORT` PHP writes mail
-to its log. Sessions and the sign-in throttle are files under `contract/php/storage/`, emptied by `prepare.php`.
+to its log. Sessions and the throttles are files under `contract/php/storage/`, emptied by `prepare.php`. The
+server answers the admin's build (`packages/cms/dist`) at `/vendor/mainstay/`, where a host's web server would.
 
 The database is SQLite in `contract/php/database.sqlite`. For a server, give both PHP commands
 `DATABASE_URL`, `postgres://user:password@host:port/database` or `mysql://...`.

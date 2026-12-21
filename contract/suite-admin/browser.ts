@@ -20,6 +20,9 @@ export interface Page {
   location: string | null
   contentType: string
   body: string
+  /* The body as sent, for what is no text (a font). */
+  bytes: Buffer
+  headers: Record<string, string | string[] | undefined>
   cookies: SetCookie[]
 }
 
@@ -74,6 +77,7 @@ export class Browser {
     return new Browser([...this.jar].filter(([name]) => keep(name)))
   }
 
+  /* `path` is under the admin, or an absolute address (the build's files may be served anywhere). */
   get(path: string, headers: Record<string, string> = {}): Promise<Page> {
     return this.send('GET', path, null, headers)
   }
@@ -90,7 +94,7 @@ export class Browser {
   }
 
   private send(method: string, path: string, body: string | null, headers: Record<string, string>): Promise<Page> {
-    const url = new URL(adminUrl + path)
+    const url = /^https?:\/\//.test(path) ? new URL(path) : new URL(adminUrl + path)
     const cookie = [...this.jar].map(([name, value]) => `${name}=${value}`).join('; ')
     const sent: Record<string, string> = { Accept: 'text/html', ...(cookie ? { Cookie: cookie } : {}), ...headers }
     if (body !== null) sent['Content-Length'] = String(Buffer.byteLength(body))
@@ -112,6 +116,8 @@ export class Browser {
             location: location === undefined ? null : new URL(location, url).href,
             contentType: incoming.headers['content-type'] ?? '',
             body: Buffer.concat(chunks).toString('utf8'),
+            bytes: Buffer.concat(chunks),
+            headers: incoming.headers,
             cookies,
           })
         })
@@ -131,6 +137,8 @@ export interface Account {
   email: string
   name: string
   role: string
+  grants?: string[]
+  denials?: string[]
   password: string | null
 }
 

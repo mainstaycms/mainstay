@@ -80,7 +80,7 @@ app's own, since the suite never runs it (it asks interactively).
 
 `fixtures/identity.json`, loaded after `fixtures/seed.json` by the app's seed command: `roles` (`name`,
 `capabilities`, as the seed's) and `users`, each with a fixed `id`, `email`, `name`, `role` by name (a role of either
-file) and `password`, a plain fake test value, or `null` for an account invited and not signed up. The file holds no
+file), optionally `grants` and `denials` (lists of capability names, as the seed's users; none where absent) and `password`, a plain fake test value, or `null` for an account invited and not signed up. The file holds no
 hash: the seed command makes each account's hash from its plain password as "Passwords" says, with a salt of its own,
 so the stored hashes differ from app to app and from run to run. Ids are stored as given. Like the seed's tokens,
 these passwords are public in this repository: **never load the file into anything real.** PHP: `php/prepare.php`
@@ -91,7 +91,8 @@ Each account serves one part of the suite, so that one test's sessions, throttle
 `session` signs in and out, `remember` remembers, `throttled` is locked, `wrong` fails, `reset` and `resend` and `host`
 ask for links, `manager` (administrator) and `limited` (`account_manager`, only `manage_users`) invite, `invitee`
 (editor) and `invited-admin` (administrator) have no password, `spaced`'s password begins and ends with spaces, and
-`long` chooses a password longer than 72 bytes.
+`long` chooses a password longer than 72 bytes. The `frame-*` accounts, `profile`, `mover`, `changer`, `guessed`,
+`neighbour` and `cleared` are the admin frame's (`admin-frame.md`, "The fixture navigation").
 
 ## Pages and forms
 

@@ -1,6 +1,7 @@
 {
   "roles": [
-    {"name": "account_manager", "capabilities": ["manage_users"]}
+    {"name": "account_manager", "capabilities": ["manage_users"]},
+    {"name": "settings_manager", "capabilities": ["manage_settings"]}
   ],
   "users": [
     {"id": 1001, "email": "session@example.test", "name": "Sam Session", "role": "editor", "password": "fake test password session"},
@@ -15,6 +16,20 @@
     {"id": 1010, "email": "invitee@example.test", "name": "Ines Invitee", "role": "editor", "password": null},
     {"id": 1011, "email": "invited-admin@example.test", "name": "Ivo Invited", "role": "administrator", "password": null},
     {"id": 1012, "email": "spaced@example.test", "name": "Sol Spaced", "role": "editor", "password": "  fake test password spaced  "},
-    {"id": 1013, "email": "long@example.test", "name": "Lena Long", "role": "editor", "password": "fake test password long"}
+    {"id": 1013, "email": "long@example.test", "name": "Lena Long", "role": "editor", "password": "fake test password long"},
+    {"id": 1014, "email": "frame-admin@example.test", "name": "Fay Frame", "role": "administrator", "password": "fake test password frame-admin"},
+    {"id": 1015, "email": "frame-editor@example.test", "name": "Ezra Editor", "role": "editor", "password": "fake test password frame-editor"},
+    {"id": 1016, "email": "frame-article@example.test", "name": "Ada Article", "role": "article_editor", "password": "fake test password frame-article"},
+    {"id": 1017, "email": "frame-viewer@example.test", "name": "Vic <Viewer> & \"Co\"", "role": "viewer", "password": "fake test password frame-viewer"},
+    {"id": 1018, "email": "frame-settings@example.test", "name": "Sia Settings", "role": "settings_manager", "password": "fake test password frame-settings"},
+    {"id": 1019, "email": "frame-users@example.test", "name": "Uma Users", "role": "account_manager", "password": "fake test password frame-users"},
+    {"id": 1020, "email": "frame-granted@example.test", "name": "Gus Granted", "role": "viewer", "grants": ["edit_memos"], "password": "fake test password frame-granted"},
+    {"id": 1021, "email": "frame-denied@example.test", "name": "Dee Denied", "role": "administrator", "denials": ["edit_blog_posts", "manage_settings"], "password": "fake test password frame-denied"},
+    {"id": 1022, "email": "profile@example.test", "name": "Pat Profile", "role": "editor", "password": "fake test password profile"},
+    {"id": 1023, "email": "mover@example.test", "name": "Moe Mover", "role": "editor", "password": "fake test password mover"},
+    {"id": 1024, "email": "changer@example.test", "name": "Cha Changer", "role": "editor", "password": "fake test password changer"},
+    {"id": 1025, "email": "guessed@example.test", "name": "Gwen Guessed", "role": "editor", "password": "fake test password guessed"},
+    {"id": 1026, "email": "neighbour@example.test", "name": "Nell Neighbour", "role": "editor", "password": "fake test password neighbour"},
+    {"id": 1027, "email": "cleared@example.test", "name": "Cleo Cleared", "role": "editor", "password": "fake test password cleared"}
   ]
 }
