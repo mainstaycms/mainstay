@@ -1,6 +1,7 @@
 //! Who signs in to the admin: how a password is kept and checked, the sign-in throttle, the mailed links that
 //! choose a password, and the mail itself. `contract/identity.md` is the specification.
 
+pub mod account_change;
 pub mod email;
 pub mod fixtures;
 pub mod links;

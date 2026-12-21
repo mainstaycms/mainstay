@@ -26,7 +26,7 @@ async fn an_account_signs_in_and_out(app: Application) -> laravel::Result<()> {
 
     let page = app.get("/admin").with_cookies_from(&signed_in).await;
 
-    page.assert_ok().assert_see("Signed in as");
+    page.assert_ok().assert_see("Sign out");
     app.post("/admin/logout")
         .with_cookies_from(&signed_in)
         .await

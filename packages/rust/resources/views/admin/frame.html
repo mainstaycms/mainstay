@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en" class="h-full">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="csrf-token" content="{{ csrf_token() }}">
+    <title>{% if frame.title %}{{ frame.title }} · {% endif %}Mainstay</title>
+    <link rel="stylesheet" href="{{ stylesheet }}">
+</head>
+<body class="h-full">
+<div class="flex h-full flex-col bg-canvas font-sans text-ink">
+    <header class="flex h-8.5 shrink-0 items-center gap-3 border-b border-border bg-surface px-3">
+        <div class="flex flex-1 items-center gap-2">
+            <span class="inline-flex items-center" style="gap: 5.333px">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 2v19M11 4 4 18h7" /><path d="M13 6.5 20 18h-7z" fill="currentColor" stroke="none" /><path d="M3 21.5h18" /></svg>
+                <span class="font-sans font-semibold leading-none" style="font-size: 11.333px; letter-spacing: -0.01em">Mainstay</span>
+            </span>
+            <nav aria-label="Main" class="flex items-center">
+                <a href="{{ frame.website }}" target="_blank" rel="noreferrer" class="rounded-control transition-colors inline-flex h-6 items-center px-2.5 text-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent text-muted hover:bg-canvas hover:text-ink gap-1.5">
+                    <span class="max-sm:sr-only">Visit website</span>
+                    <span class="sr-only">(opens in a new tab)</span>
+                    <svg aria-hidden="true" viewBox="0 0 16 16" class="size-3.5 opacity-70" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 3.5H12.5V6.5" /><path d="M12.5 3.5 7 9" /><path d="M12 9.5v2a1 1 0 0 1-1 1H4.5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h2" /></svg>
+                </a>
+            </nav>
+        </div>
+
+        <div data-command-center class="relative w-full max-w-sm">
+            <svg aria-hidden="true" viewBox="0 0 16 16" class="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="7" cy="7" r="4.5" /><path d="m10.5 10.5 4 4" /></svg>
+            <input type="text" role="combobox" aria-expanded="false" aria-autocomplete="list" aria-label="Search or jump to" autocomplete="off" data-command-field placeholder="Search or jump to…" class="w-full rounded-control border border-border bg-canvas focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent h-6.5 pl-8 pr-12 text-xs text-ink placeholder:text-muted">
+            <kbd data-command-shortcut class="pointer-events-none max-sm:hidden absolute right-1.5 top-1/2 h-4.5 -translate-y-1/2 rounded-control border border-border px-1.5 text-center font-sans text-[0.6875rem] leading-4.5 text-muted">Ctrl K</kbd>
+            <p data-command-empty hidden class="absolute z-20 mt-1 w-full rounded-control border border-border bg-canvas shadow-lg px-3 py-2 text-sm text-muted">No matches</p>
+            <ul data-command-list id="command-center-list" role="listbox" hidden class="absolute z-20 mt-1 w-full rounded-control border border-border bg-canvas shadow-lg max-h-80 overflow-y-auto py-1"></ul>
+            <template data-command-option>
+                <li role="option" class="group flex cursor-pointer items-center justify-between gap-4 px-3 py-1.5 text-sm text-ink aria-selected:bg-accent aria-selected:text-accent-ink">
+                    <span data-command-label class="truncate"></span>
+                    <span data-command-group class="text-xs text-muted group-aria-selected:text-inherit" hidden></span>
+                </li>
+            </template>
+            <script type="application/json" data-commands>{{ frame.commands|tojson }}</script>
+        </div>
+
+        <div class="flex flex-1 items-center justify-end gap-2">
+            <details data-dropdown class="relative">
+                <summary class="flex cursor-pointer list-none items-center gap-1.5 rounded-control focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent [&::-webkit-details-marker]:hidden h-6 px-1.5 text-xs font-medium text-ink hover:bg-canvas">
+                    <span aria-hidden="true" class="flex size-5 items-center justify-center rounded-full bg-accent text-[0.6875rem] font-semibold text-accent-ink">{{ frame.initials }}</span>
+                    <span class="max-w-40 truncate max-sm:sr-only">{{ frame.name }}</span>
+                    <svg aria-hidden="true" viewBox="0 0 16 16" class="size-3.5 opacity-70" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m4 6 4 4 4-4" /></svg>
+                </summary>
+                <div class="absolute z-20 mt-1 min-w-48 rounded-control border border-border bg-canvas py-1 shadow-lg right-0">
+                    <div class="w-56 border-b border-border px-3 pb-2 pt-1.5">
+                        <p class="truncate text-sm font-medium text-ink">{{ frame.name }}</p>
+                        <p class="truncate text-xs text-muted">{{ frame.email }}</p>
+                    </div>
+                    <a href="{{ admin_path }}/account" class="block w-full px-3 py-1.5 text-left text-sm hover:bg-surface text-ink focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent">Account settings</a>
+                    <a href="{{ admin_path }}/account/tokens" class="block w-full px-3 py-1.5 text-left text-sm hover:bg-surface text-ink focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent">API tokens</a>
+                    <form method="post" action="{{ admin_path }}/logout" data-sign-out>
+                        {{ csrf_field() }}
+                        <button type="submit" class="block w-full px-3 py-1.5 text-left text-sm hover:bg-surface text-ink focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent">Sign out</button>
+                    </form>
+                </div>
+            </details>
+        </div>
+    </header>
+
+    <div class="flex min-h-0 flex-1">
+        <nav aria-label="Sections" class="flex w-48 shrink-0 flex-col gap-5 border-r border-border bg-surface px-2 py-3">
+            {% for group in frame.groups %}
+            <div>
+                {% if group.name %}<h2 id="sidebar-{{ loop.index0 }}" class="px-2 pb-2 text-xs font-medium uppercase tracking-wider text-muted">{{ group.name }}</h2>{% endif %}
+                <ul{% if group.name %} aria-labelledby="sidebar-{{ loop.index0 }}"{% endif %} class="flex flex-col gap-1">
+                    {% for item in group.items %}
+                    <li>
+                        <a href="{{ item.href }}"{% if item.is_current %} aria-current="page"{% endif %} class="rounded-control transition-colors px-2 py-1.5 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent {{ 'bg-canvas font-medium text-ink' if item.is_current else 'text-muted hover:bg-canvas hover:text-ink' }} flex flex-1 items-center gap-2"><span class="flex shrink-0" aria-hidden="true"><svg aria-hidden="true" viewBox="0 0 16 16" class="size-4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">{{ item.icon|safe }}</svg></span>{{ item.label }}</a>
+                    </li>
+                    {% endfor %}
+                </ul>
+            </div>
+            {% endfor %}
+        </nav>
+
+        <main class="flex min-w-0 flex-1 flex-col overflow-hidden bg-canvas">
+            <div class="flex min-h-[calc(2.125rem+1.5rem+1px)] shrink-0 flex-wrap items-center gap-3 border-b border-border px-5 py-3">
+                <nav aria-label="Breadcrumb" class="flex min-w-0 items-center gap-1.5 text-sm">
+                    {% for crumb in frame.breadcrumb %}
+                    {% if not loop.first %}<span aria-hidden="true" class="text-muted/60">/</span>{% endif %}
+                    {% if crumb.href %}<a href="{{ crumb.href }}" class="truncate rounded-control text-muted hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">{{ crumb.label }}</a>{% else %}<span aria-current="page" class="truncate font-medium">{{ crumb.label }}</span>{% endif %}
+                    {% endfor %}
+                </nav>
+                {% block actions %}{% endblock %}
+            </div>
+
+            <div class="relative min-h-0 flex-1">{% block screen %}{% endblock %}</div>
+        </main>
+    </div>
+</div>
+
+<script type="module" src="{{ script }}"></script>
+</body>
+</html>

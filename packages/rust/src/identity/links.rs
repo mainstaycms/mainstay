@@ -54,6 +54,16 @@ pub async fn issue(user_id: i64, replace: Replace) -> laravel::Result<Option<Str
     Ok(Some(token))
 }
 
+/// Ends the account's link, which an email change does: a link names whoever holds the address it was mailed to.
+pub async fn forget(user_id: i64) -> laravel::Result<()> {
+    db::table(LINKS_TABLE)
+        .filter(col("user_id").eq(user_id))
+        .delete()
+        .await?;
+
+    Ok(())
+}
+
 #[derive(db::FromRow)]
 struct Stored {
     token: String,

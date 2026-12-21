@@ -108,6 +108,33 @@ impl Users {
     }
 }
 
+impl Users {
+    /// The name of the account's role.
+    pub async fn role_name(id: i64) -> laravel::Result<Option<String>> {
+        db::table(USERS_TABLE)
+            .join(ROLES_TABLE, col("mainstay_roles.id").eq(col("mainstay_users.role_id")))
+            .filter(col("mainstay_users.id").eq(id))
+            .value("mainstay_roles.name")
+            .await
+    }
+
+    /// An account's own name and email, and its password where it chose one, with the remember token that ends
+    /// every remember cookie. One statement, so a change is whole.
+    pub async fn update_own(id: i64, name: &str, email: &str, new_hash: Option<String>) -> laravel::Result<()> {
+        let mut row = values! { name: name, email: email };
+
+        if let Some(hash) = new_hash {
+            row = row
+                .set("password", hash)
+                .set("remember_token", laravel::str::random(REMEMBER_TOKEN_LENGTH));
+        }
+
+        db::table(USERS_TABLE).filter(col("id").eq(id)).update(row).await?;
+
+        Ok(())
+    }
+}
+
 const REMEMBER_TOKEN_LENGTH: usize = 60;
 
 impl UserProvider for Users {

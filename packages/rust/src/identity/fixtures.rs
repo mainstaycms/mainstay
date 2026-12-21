@@ -17,6 +17,10 @@ pub struct FixtureUser {
     pub email: String,
     pub name: String,
     pub role: String,
+    #[serde(default)]
+    pub grants: Vec<String>,
+    #[serde(default)]
+    pub denials: Vec<String>,
     /// `None` is an account invited and not signed up.
     pub password: Option<String>,
 }

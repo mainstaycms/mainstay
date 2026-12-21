@@ -3,6 +3,7 @@ use laravel::foundation::ApplicationBuilder;
 use laravel::http::middleware::{SpoofMethods, TrimStrings};
 
 use crate::access::capability;
+use crate::admin::assets;
 use crate::config::content::Content;
 use crate::config::mail::Smtp as SmtpConfig;
 use crate::content;
@@ -10,7 +11,10 @@ use crate::content::paths::route::validate_for_locales;
 use crate::http::api_errors;
 use crate::http::middleware::require_signing_key::RequireSigningKey;
 use crate::http::middleware::strip_xsrf_cookie::strip_xsrf_cookie;
-use crate::http::middleware::valid_path_encoding::{refuse_malformed_path_encoding, refuse_too_long_admin_path};
+use crate::http::middleware::valid_path_encoding::{
+    refuse_malformed_path_encoding, refuse_nul_in_head_path, refuse_too_long_admin_path,
+};
+use crate::identity::ADMIN_PREFIX;
 use crate::identity::links;
 use crate::identity::smtp::Smtp;
 use crate::identity::user::Users;
@@ -38,6 +42,7 @@ pub fn configure() -> ApplicationBuilder {
             middleware.append(RequireSigningKey::new(&config.app));
             middleware.append(refuse_malformed_path_encoding);
             middleware.append(refuse_too_long_admin_path);
+            middleware.append(refuse_nul_in_head_path);
             // For HTML forms, of which there are none, and it reads a form body before any handler.
             middleware.remove::<SpoofMethods>();
             // A mailed token is compared exactly as sent, so one with a space or an invisible character at an end
@@ -49,6 +54,11 @@ pub fn configure() -> ApplicationBuilder {
         })
         .with_auth(|auth, _| {
             auth.session::<Users>();
+        })
+        .with_views(|views, _| {
+            views.share("admin_path", ADMIN_PREFIX);
+            views.share("stylesheet", assets::STYLESHEET);
+            views.share("script", assets::SCRIPT);
         })
         .with_services(|app| {
             app.mail().extend("smtp", async |app, _mailer| {
@@ -72,6 +82,7 @@ pub fn configure() -> ApplicationBuilder {
         .with_routing(|routing, _| {
             routing
                 .routes(routes::media::routes)
+                .routes(routes::assets::routes)
                 .web(routes::admin::routes)
                 .api(routes::api::routes)
                 .api_prefix(API_PREFIX)

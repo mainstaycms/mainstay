@@ -69,6 +69,9 @@ pub struct ContentType {
     /// The blocks its content holds at its top level, by handle.
     pub blocks: &'static [&'static str],
     pub declared_fields: Vec<Field>,
+    /// The navigation heading of a type the admin edits as a page, which is listed under it and not under
+    /// Content or Globals.
+    pub page_heading: Option<&'static str>,
 }
 
 impl ContentType {
@@ -83,6 +86,7 @@ impl ContentType {
             route: None,
             blocks: &[],
             declared_fields: Vec::new(),
+            page_heading: None,
         }
     }
 
@@ -114,6 +118,12 @@ impl ContentType {
     /// The blocks its content holds, by handle (`blocks::Block`).
     pub fn blocks(mut self, handles: &'static [&'static str]) -> Self {
         self.blocks = handles;
+        self
+    }
+
+    /// Edited as a page of the admin, under a navigation heading of its own.
+    pub fn as_page(mut self, heading: &'static str) -> Self {
+        self.page_heading = Some(heading);
         self
     }
 

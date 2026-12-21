@@ -1,14 +1,19 @@
 use laravel::auth::Authenticated;
 use laravel::prelude::*;
 use laravel::view::View;
+use serde::Serialize;
 
-use crate::identity::ADMIN_PREFIX;
+use crate::admin::frame::{Crumb, Frame};
 use crate::identity::user::User;
 
-/// The admin's screens come in later slices; this page names the account and offers to sign it out.
-pub async fn show(Authenticated(user): Authenticated<User>) -> View {
-    view(
-        "admin.dashboard",
-        data! { name => user.name, admin_path => ADMIN_PREFIX },
-    )
+#[derive(Serialize)]
+struct Dashboard {
+    frame: Frame,
+}
+
+/// The frame, Dashboard current; its widgets are a later slice's.
+pub async fn show(Authenticated(user): Authenticated<User>, request: Request) -> laravel::Result<View> {
+    let frame = Frame::of(&user, Some(request.path()), None, vec![Crumb::here("Dashboard")]).await?;
+
+    Ok(view("admin.dashboard", Dashboard { frame }))
 }

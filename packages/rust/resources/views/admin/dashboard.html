@@ -1,9 +1,9 @@
-{% extends "admin.layout" %}
-{% block title %}Mainstay{% endblock %}
-{% block content %}
-<h1>Signed in as {{ name }}</h1>
-<form method="post" action="{{ admin_path }}/logout">
-    {{ csrf_field() }}
-    <p><button type="submit">Sign out</button></p>
-</form>
+{% extends "admin.frame" %}
+{% block screen %}
+<div class="h-full overflow-y-auto">
+    <div class="space-y-6 px-6 py-8">
+        {% include "admin.notices" %}
+        <h1 class="text-sm font-medium">Welcome, {{ frame.name }}</h1>
+    </div>
+</div>
 {% endblock %}

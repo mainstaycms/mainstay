@@ -343,8 +343,7 @@ what it already did, and a half-made table may then need repair by hand.
 
 ## Identity
 
-Admin accounts sign in at `/admin/login` with a plain server-rendered form (the admin screens come in later
-slices). The rules are in `../../contract/identity.md`. Of this app:
+Admin accounts sign in at `/admin/login` with a plain server-rendered form. The signed-in pages are drawn in the admin frame (slice 18, `../../contract/admin-frame.md`): the navigation each account is offered, the command centre, the user menu, the dashboard shell, the settings screen, the account page and the not-found. The shared build (`../cms/dist`) is compiled into the binary (`src/admin/assets.rs`, `include_bytes!`), so the app builds from the repository layout and a change to `dist` needs a rebuild; it is served at `/vendor/mainstay/<file>` with `Cache-Control: no-cache`. The account page's current-password check is throttled like a sign-in, per account and address; a new password or email ends the other sessions or the mailed link. The rules are in `../../contract/identity.md`. Of this app:
 
 - Passwords are Argon2id at the contract's costs (`m=47104,t=1,p=1`, 16-byte salt, 32-byte tag, PHC string) from
   the `argon2` crate. A stored hash is checked at the costs it names, within bounds; one of other costs is

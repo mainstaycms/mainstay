@@ -26,6 +26,17 @@ pub async fn refuse_too_long_admin_path(request: Request, next: Next) -> laravel
     Ok(next.run(request).await)
 }
 
+/// The framework looks a `HEAD` up among the public files as it does a `GET`, and a NUL in the path makes that lookup
+/// fail as a server fault. No file or screen has one, so the path is not found, as a `GET` of it is.
+#[middleware]
+pub async fn refuse_nul_in_head_path(request: Request, next: Next) -> laravel::Result<Response> {
+    if *request.method() == laravel::http::Method::HEAD && percent_decoded(request.path()).contains(&0) {
+        laravel::abort!(404, "Not found.");
+    }
+
+    Ok(next.run(request).await)
+}
+
 fn decodes_to_utf8(path: &str) -> bool {
     std::str::from_utf8(&percent_decoded(path)).is_ok()
 }

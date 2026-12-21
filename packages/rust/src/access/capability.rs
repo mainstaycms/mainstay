@@ -22,7 +22,8 @@ const EVERY_GLOBAL: &str = "globals";
 const EVERY_TAXONOMY: &str = "terms";
 /// The names that belong to no type.
 const MANAGE_USERS: &str = "manage_users";
-const OTHER_NAMES: [&str; 4] = ["upload_media", "edit_others_media", MANAGE_USERS, "manage_settings"];
+const MANAGE_SETTINGS: &str = "manage_settings";
+const OTHER_NAMES: [&str; 4] = ["upload_media", "edit_others_media", MANAGE_USERS, MANAGE_SETTINGS];
 
 /// What an account's role and the account itself allow and deny.
 #[derive(Clone, Debug, Default)]
@@ -101,6 +102,15 @@ impl Account {
         let is_within_limit = is_everything(limit) || limit.iter().any(|held| names.contains(&held.as_str()));
 
         is_within_limit && self.holds(&names)
+    }
+
+    /// Whether the admin lists the type to this account: it edits the entries or the global, or manages the terms.
+    pub fn may_work_in(&self, content_type: &ContentType) -> bool {
+        self.may(EDIT, &[EVERYTHING.to_owned()], content_type)
+    }
+
+    pub fn may_manage_settings(&self) -> bool {
+        self.holds(&[MANAGE_SETTINGS])
     }
 
     pub fn may_manage_users(&self) -> bool {

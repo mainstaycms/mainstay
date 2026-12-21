@@ -48,9 +48,7 @@ pub async fn database() -> laravel::Result<()> {
             insert(content_type, entry).await?;
         }
 
-        if let Some(highest) = entries.iter().map(|entry| entry.id).max() {
-            number_on_from(&content_type.main_table(), highest).await?;
-        }
+        number_on_from(&content_type.main_table()).await?;
     }
 
     replace_accounts(&seed).await?;
@@ -76,11 +74,7 @@ async fn replace_media(seed: &SeedFile) -> laravel::Result<()> {
         media::add(item.to_new(contents, trashed_at), sizes.clone()).await?;
     }
 
-    if let Some(highest) = seed.media.iter().map(|item| item.id).max() {
-        number_on_from(MEDIA_TABLE, highest).await?;
-    }
-
-    Ok(())
+    number_on_from(MEDIA_TABLE).await
 }
 
 /// The seed's token secrets are public, so this is for the contract suite, never a real site.
@@ -149,12 +143,18 @@ async fn insert(content_type: &ContentType, entry: &SeedEntry) -> laravel::Resul
     Ok(())
 }
 
-/// An id given outright leaves PostgreSQL's sequence behind, so the next entry created would be
-/// given one already taken. MySQL and SQLite move on by themselves.
-async fn number_on_from(table: &str, highest: i64) -> laravel::Result<()> {
+/// An id given outright leaves PostgreSQL's sequence behind, so the next row created would be
+/// given one already taken. The sequence moves to the highest id the table holds, not the highest
+/// of the batch just written: rows given ids by an earlier batch may lie above it. MySQL and SQLite
+/// move on by themselves.
+async fn number_on_from(table: &str) -> laravel::Result<()> {
     if db::default_connection()?.driver() != Driver::Postgres {
         return Ok(());
     }
+
+    let Some(highest) = db::table(table).order_by(col("id").desc()).value::<i64>("id").await? else {
+        return Ok(());
+    };
 
     db::query!("SELECT setval(pg_get_serial_sequence({table}, 'id'), {highest})")
         .statement()
@@ -212,16 +212,12 @@ async fn add_identity_accounts() -> laravel::Result<()> {
                 email: user.email.clone(),
                 name: user.name.clone(),
                 role_id: role_id,
-                grants: Json(Vec::<String>::new()),
-                denials: Json(Vec::<String>::new()),
+                grants: Json(user.grants.clone()),
+                denials: Json(user.denials.clone()),
                 password: hash,
             })
             .await?;
     }
 
-    if let Some(highest) = file.users.iter().map(|user| user.id).max() {
-        number_on_from(USERS_TABLE, highest).await?;
-    }
-
-    Ok(())
+    number_on_from(USERS_TABLE).await
 }

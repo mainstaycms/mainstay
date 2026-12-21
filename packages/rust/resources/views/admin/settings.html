@@ -1,0 +1,22 @@
+{% extends "admin.frame" %}
+{% block screen %}
+<div class="flex h-full flex-col md:flex-row">
+    <nav aria-label="Settings" class="shrink-0 border-b border-border md:w-48 md:border-b-0 md:border-r">
+        <ul class="flex gap-1 overflow-x-auto px-3 py-2 md:flex-col md:px-2 md:py-3">
+            <li class="shrink-0">
+                <a href="{{ admin_path }}/settings" aria-current="page" class="block whitespace-nowrap rounded-control px-2 py-1.5 text-sm bg-surface font-medium text-ink">General</a>
+            </li>
+        </ul>
+    </nav>
+
+    <div class="min-w-0 flex-1 overflow-y-auto">
+        <form id="settings-form" method="post" action="{{ admin_path }}/settings" data-dirty-form>
+            {{ csrf_field() }}
+            <div class="space-y-6 px-6 py-8">
+                {% include "admin.notices" %}
+                <p class="text-sm text-muted">No plugin has settings for you to change.</p>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}

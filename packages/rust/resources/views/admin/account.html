@@ -1,0 +1,44 @@
+{% extends "admin.frame" %}
+{% macro field(label, id, name, value="", type="text", autocomplete="", hint="", constraints=false) %}
+<div class="border-b border-border px-4 py-3.5">
+    <div class="flex items-baseline justify-between gap-2 pb-1.5">
+        <label for="{{ id }}" class="text-xs font-medium text-muted">{{ label }}</label>
+    </div>
+    <input id="{{ id }}" name="{{ name }}" type="{{ type }}" value="{{ value }}" autocomplete="{{ autocomplete }}"{% if constraints %} maxlength="255" required{% endif %}{% if hint %} aria-describedby="{{ id }}-hint"{% endif %} class="w-full rounded-control border border-border bg-canvas focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent px-2.5 py-1.5 text-sm placeholder:text-muted/70">
+    {% if hint %}<p id="{{ id }}-hint" class="pt-1.5 text-xs text-muted">{{ hint }}</p>{% endif %}
+</div>
+{% endmacro %}
+{% block actions %}
+<div class="ml-auto flex flex-wrap items-center gap-2">
+    <button type="submit" form="settings-form" class="inline-flex items-center justify-center gap-2 rounded-control px-3 py-1.5 text-sm font-medium transition-opacity focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:pointer-events-none disabled:opacity-50 bg-accent text-accent-ink hover:opacity-90">Save</button>
+</div>
+{% endblock %}
+{% block screen %}
+<form id="settings-form" method="post" action="{{ admin_path }}/account" data-dirty-form class="h-full overflow-y-auto">
+    {{ csrf_field() }}
+    <div class="space-y-6 px-6 py-8">
+        {% include "admin.notices" %}
+
+        <section class="rounded-control border border-border bg-surface">
+            <h2 class="border-b border-border px-4 py-2.5 text-xs font-medium text-muted">Account</h2>
+            <div class="[&>*:last-child]:border-b-0">
+                {{ field("Name", "settings-name", "name", name, autocomplete="name", constraints=true) }}
+                {{ field("Email", "settings-email", "email", email, type="email", autocomplete="username", constraints=true) }}
+                <div class="border-b border-border px-4 py-3">
+                    <h2 class="pb-1.5 text-xs font-medium text-muted">Role</h2>
+                    <p class="text-sm">{{ role }}</p>
+                </div>
+            </div>
+        </section>
+
+        <section class="rounded-control border border-border bg-surface">
+            <h2 class="border-b border-border px-4 py-2.5 text-xs font-medium text-muted">Password</h2>
+            <div class="[&>*:last-child]:border-b-0">
+                {{ field("New password", "settings-password", "password", type="password", autocomplete="new-password", hint="Leave empty to keep the one you have. A new one signs you out everywhere else.") }}
+                {{ field("New password again", "settings-password-confirmation", "password_confirmation", type="password", autocomplete="new-password") }}
+                {{ field("Current password", "settings-current", "current_password", type="password", autocomplete="current-password", hint="Needed to change your email or your password.") }}
+            </div>
+        </section>
+    </div>
+</form>
+{% endblock %}
