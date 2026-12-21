@@ -125,6 +125,18 @@ class AccountTest extends DatabaseTestCase
         return array_filter($jar, fn (string $name) => str_starts_with($name, 'remember_mainstay_'), ARRAY_FILTER_USE_KEY);
     }
 
+    /* Account settings posted from its page by this browser from this
+       address, which keeps the cookies it is sent: the errors the page that follows shows, none
+       where it was saved. */
+    private function savedAccount(array &$jar, array $fields, string $address = '127.0.0.1', array $headers = []): array
+    {
+        $response = $this->browser($jar)->withServerVariables(['REMOTE_ADDR' => $address])->post(route('mainstay.account.update'), $fields, ['Referer' => route('mainstay.account'), ...$headers]);
+        $response->assertRedirect(route('mainstay.account'));
+        $jar = $this->keep($jar, $response);
+
+        return $this->app['session.store']->get('errors')?->getBag('default')->toArray() ?? [];
+    }
+
     private function refusal(callable $write): array
     {
         try {
@@ -356,6 +368,23 @@ class AccountTest extends DatabaseTestCase
         $this->assertThrows(fn () => Mainstay::accounts()->update($writer->id, password: 'chosen for them'), AuthorizationException::class);
     }
 
+    /* Links are kept under the address they were mailed to, so one outliving
+       an email change would reset whichever account holds that address next. */
+    #[Test]
+    public function a_link_mailed_before_an_email_change_resets_nobody_after_it(): void
+    {
+        $writer = $this->user(Capabilities::of(Note::class));
+        $token = ResetLinks::broker()->createToken($writer);
+        $this->signIn($writer);
+        Mainstay::accounts()->update($writer->id, email: 'moved@example.com', current: self::PASSWORD);
+
+        $this->signIn($this->user(role: 'administrator'));
+        $successor = Mainstay::accounts()->create(name: 'Successor', email: $writer->email, role: $this->role('editor'));
+
+        $this->assertFalse(ResetLinks::broker()->tokenExists($successor, $token));
+        $this->assertFalse(ResetLinks::broker()->tokenExists($writer->fresh(), $token));
+    }
+
     #[Test]
     public function a_new_password_signs_out_every_other_device_and_keeps_this_one(): void
     {
@@ -378,6 +407,66 @@ class AccountTest extends DatabaseTestCase
 
         $this->browser($here)->get('/admin')->assertOk();
         $this->browser($this->remembered($here))->get('/admin')->assertOk();
+    }
+
+    /* As a sign-in is locked, and with the answer a wrong password gets, so
+       the lock tells a guesser nothing a wrong password does not. */
+    #[Test]
+    public function five_wrong_current_passwords_lock_the_account_page_check_for_a_minute(): void
+    {
+        $writer = $this->user(Capabilities::of(Note::class));
+        $other = $this->user(Capabilities::of(Note::class));
+        $jar = $this->login($writer);
+        $wrong = ['current_password' => ['That is not your current password.']];
+        $moving = fn (string $current, string $email = 'moved@example.com') => ['name' => 'Not kept', 'email' => $email, 'current_password' => $current];
+
+        foreach (range(1, 5) as $try) {
+            $this->assertSame($wrong, $this->savedAccount($jar, $moving('wrong')));
+        }
+
+        $this->assertSame($wrong, $this->savedAccount($jar, $moving(self::PASSWORD)));
+        $this->assertSame($wrong, $this->savedAccount($jar, $moving(self::PASSWORD), headers: ['X-Forwarded-For' => '10.0.0.9']));
+        $this->assertSame($wrong, $this->savedAccount($jar, ['name' => $writer->name, 'email' => $writer->email, 'current_password' => self::PASSWORD, 'password' => 'a new long password', 'password_confirmation' => 'a new long password']));
+        $this->assertSame([$writer->name, $writer->email], [$writer->fresh()->name, $writer->fresh()->email]);
+        $this->assertTrue((new PasswordHasher)->check(self::PASSWORD, $writer->fresh()->password));
+
+        $this->assertSame([], $this->savedAccount($jar, ['name' => 'Renamed', 'email' => $writer->email]), 'A change that needs no current password is not locked.');
+        $this->assertSame($wrong, $this->savedAccount($jar, $moving(self::PASSWORD)), 'Nor does it clear the count.');
+
+        $elsewhere = $this->login($other);
+        $this->assertSame([], $this->savedAccount($elsewhere, $moving(self::PASSWORD, 'other@example.com')), 'Another account is not locked.');
+        $this->assertSame([], $this->savedAccount($jar, $moving(self::PASSWORD, 'elsewhere@example.com'), address: '10.0.0.2'), 'Nor is this one from another address.');
+        $this->assertSame($wrong, $this->savedAccount($jar, $moving(self::PASSWORD, 'here@example.com')));
+
+        $this->travel(61)->seconds();
+        $this->assertSame([], $this->savedAccount($jar, $moving(self::PASSWORD, 'here@example.com')));
+        $this->assertSame('here@example.com', $writer->fresh()->email);
+    }
+
+    #[Test]
+    public function a_right_current_password_clears_the_count_and_a_wrong_new_password_counts_too(): void
+    {
+        $writer = $this->user(Capabilities::of(Note::class));
+        $jar = $this->login($writer);
+        $wrong = ['current_password' => ['That is not your current password.']];
+        $choosing = fn (string $current) => ['name' => $writer->name, 'email' => $writer->email, 'current_password' => $current, 'password' => 'a new long password', 'password_confirmation' => 'a new long password'];
+        $moving = fn (string $current, string $email) => ['name' => $writer->name, 'email' => $email, 'current_password' => $current];
+
+        foreach (range(1, 4) as $try) {
+            $this->assertSame($wrong, $this->savedAccount($jar, $choosing('wrong')));
+        }
+        $this->assertSame([], $this->savedAccount($jar, $choosing(self::PASSWORD)));
+
+        foreach (range(1, 4) as $try) {
+            $this->assertSame($wrong, $this->savedAccount($jar, $moving('wrong', 'moved@example.com')));
+        }
+        $this->assertSame([], $this->savedAccount($jar, $moving('a new long password', 'moved@example.com')));
+
+        foreach (range(1, 5) as $try) {
+            $this->assertSame($wrong, $this->savedAccount($jar, $moving('wrong', 'again@example.com')));
+        }
+        $this->assertSame($wrong, $this->savedAccount($jar, $moving('a new long password', 'again@example.com')));
+        $this->assertSame('moved@example.com', $writer->fresh()->email);
     }
 
     #[Test]

@@ -2,12 +2,15 @@
 
 namespace Mainstay\Http;
 
+use Closure;
 use Illuminate\Database\RecordNotFoundException;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 use Mainstay\Auth\Capabilities;
 use Mainstay\Auth\Gate;
@@ -108,9 +111,16 @@ class UserController
     {
         $request->validate(['password' => ['nullable', 'confirmed']]);
         $me = Gate::user();
+        $accounts = $this->mainstay->accounts();
+        $email = (string) $request->input('email');
         $password = $request->filled('password') ? (string) $request->input('password') : null;
+        $update = fn (?string $current) => $accounts->update($me->getKey(), name: (string) $request->input('name'), email: $email, password: $password, current: $current);
 
-        $this->mainstay->accounts()->update($me->getKey(), name: (string) $request->input('name'), email: (string) $request->input('email'), password: $password, current: $request->input('current_password'));
+        if ($accounts->asksCurrentPassword($me, $email, $password)) {
+            $this->checkedThrottled('mainstay-account:'.$me->getKey().'|'.$request->ip(), $request->input('current_password'), $update);
+        } else {
+            $update(null);
+        }
 
         /* The guard's user is this one, read before the layer wrote. */
         if ($password !== null) {
@@ -119,6 +129,29 @@ class UserController
         }
 
         return redirect()->route('mainstay.account')->with('status', 'Saved.');
+    }
+
+    /*
+     | The current password guessed as a sign-in is: five wrong ones for an
+     | account from one address lock the check for a minute. Locked, the
+     | change goes to the layer without the password, so it is refused as a
+     | wrong one is and the lock tells a guesser nothing.
+     */
+    private function checkedThrottled(string $key, ?string $current, Closure $update): void
+    {
+        $locked = RateLimiter::tooManyAttempts($key, LoginController::ATTEMPTS);
+
+        try {
+            $update($locked ? null : $current);
+        } catch (ValidationException $refused) {
+            if (array_key_exists('current_password', $refused->errors())) {
+                RateLimiter::hit($key);
+            }
+
+            throw $refused;
+        }
+
+        RateLimiter::clear($key);
     }
 
     /* After the account is written: a mailer that fails leaves it made, and

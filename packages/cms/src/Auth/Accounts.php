@@ -60,7 +60,7 @@ final class Accounts
                 throw new AuthorizationException('Only the account itself chooses its password. Send it an invitation, or it can use "Forgot your password?".');
             }
 
-            if ($gate !== null && $caller->is($user) && ($password !== null || ($email !== null && $email !== $user->email)) && ! (new PasswordHasher)->check((string) $current, $user->password)) {
+            if ($gate !== null && $caller->is($user) && $this->asksCurrentPassword($user, $email, $password) && ! (new PasswordHasher)->check((string) $current, $user->password)) {
                 throw ValidationException::withMessages(['current_password' => 'That is not your current password.']);
             }
 
@@ -72,10 +72,21 @@ final class Accounts
                 $user->forceFill(['password' => $password, 'remember_token' => Str::random(60)]);
             }
 
+            /* A link is kept under the address it was mailed to, and would otherwise reset whoever holds it next. */
+            if ($user->isDirty('email')) {
+                DB::table('mainstay_password_reset_tokens')->where('email', $user->getOriginal('email'))->delete();
+            }
+
             $user->save();
 
             return $user->setRelation('role', $moved ?? $user->role);
         });
+    }
+
+    /* What an account changing itself proves with its current password. */
+    public function asksCurrentPassword(User $user, ?string $email, #[\SensitiveParameter] ?string $password): bool
+    {
+        return $password !== null || ($email !== null && Str::lower($email) !== $user->email);
     }
 
     /* Mails an account still without a password a link to choose one,

@@ -19,6 +19,7 @@ use Illuminate\Support\Str;
  | can() asks the host's Gate and its callbacks: what this user may do is
  | asked of Mainstay's, or of holds() here.
 
+   @property string $email
    @property string|null $password */
 class User extends Model implements AuthenticatableContract, CanResetPasswordContract
 {

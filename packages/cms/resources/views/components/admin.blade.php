@@ -8,8 +8,10 @@
 
 {{-- Every signed-in screen: the document, the shell, the bar and the
      navigation, with the screen's own title, trail and actions. --}}
+{{-- English whatever the host's locale: the admin's copy is English, and a screen reader reads the page in the
+     language its root names. --}}
 <!DOCTYPE html>
-<html lang="{{ str_replace('_', '-', app()->getLocale()) }}" class="h-full">
+<html lang="en" class="h-full">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">

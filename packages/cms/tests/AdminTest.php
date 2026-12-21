@@ -414,6 +414,20 @@ class AdminTest extends DatabaseTestCase
         $this->post('/admin/post/1/nothing')->assertNotFound()->assertSee('There is nothing here');
     }
 
+    /* The admin's copy is English whatever the host's locale, and a screen
+       reader reads a page in the language its root names. */
+    #[Test]
+    public function every_admin_page_is_marked_english_whatever_the_hosts_locale(): void
+    {
+        $this->app->setLocale('nl');
+
+        $this->get('/admin')->assertOk()->assertSee('<html lang="en"', escape: false);
+        $this->get('/admin/nothing')->assertNotFound()->assertSee('<html lang="en"', escape: false);
+        $this->flushSession();
+        $this->app['auth']->forgetGuards();
+        $this->get(route('mainstay.login'))->assertOk()->assertSee('<html lang="en"', escape: false);
+    }
+
     #[Test]
     public function a_field_type_without_its_component_is_named_and_a_handle_the_admin_uses_is_refused(): void
     {

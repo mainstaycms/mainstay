@@ -18,7 +18,7 @@ use Mainstay\Auth\User;
  */
 class LoginController
 {
-    private const ATTEMPTS = 5;
+    public const ATTEMPTS = 5;
 
     public function show(): View|RedirectResponse
     {

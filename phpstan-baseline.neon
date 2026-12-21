@@ -55,12 +55,6 @@ parameters:
 			path: packages/ai/src/Connectors.php
 
 		-
-			message: '#^Access to an undefined property Mainstay\\Auth\\User\:\:\$email\.$#'
-			identifier: property.notFound
-			count: 1
-			path: packages/cms/src/Auth/Accounts.php
-
-		-
 			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$capabilities\.$#'
 			identifier: property.notFound
 			count: 1
@@ -77,18 +71,6 @@ parameters:
 			identifier: identical.alwaysFalse
 			count: 1
 			path: packages/cms/src/Auth/Capabilities.php
-
-		-
-			message: '#^Access to an undefined property Mainstay\\Auth\\User\:\:\$email\.$#'
-			identifier: property.notFound
-			count: 1
-			path: packages/cms/src/Auth/Invitation.php
-
-		-
-			message: '#^Access to an undefined property Mainstay\\Auth\\User\:\:\$email\.$#'
-			identifier: property.notFound
-			count: 1
-			path: packages/cms/src/Auth/ResetPassword.php
 
 		-
 			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$capabilities\.$#'
