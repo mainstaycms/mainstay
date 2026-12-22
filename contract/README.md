@@ -23,6 +23,9 @@ every app passes the same black-box suite over HTTP.
   every signed-in page's document, top bar, navigation by capability, command centre, user menu and breadcrumb, the
   dashboard shell, the settings screen, the account page, the admin's not-found, serving the shared build
   (`packages/cms/dist`) unchanged, language and theme, and the PHP behaviour not copied.
+- `admin-lists.md`: entry lists and the trash (slice 19): a type's list and its trash, their rows, columns, search,
+  status filter, sorting, paging and language, a row's actions, the selection moved to the trash, restoring and deleting
+  for good, who is offered and allowed each, the empty screens, the messages, and the PHP behaviour not copied.
 - `fixtures/seed.json`: the types, blocks, media, entries, roles, accounts and tokens every app serves for the suite.
 - `fixtures/identity.json`: the accounts that sign in (fixed ids, fake passwords, optional `grants` and `denials`) and
   their extra roles, for `suite-admin`.
@@ -30,7 +33,7 @@ every app passes the same black-box suite over HTTP.
 - `suite/`: the black-box suite (vitest, TypeScript, no dependency beyond the repo's vitest). It checks `/schema` with
   an evaluator of its own (`suite/jsonschema.ts`) of the closed vocabulary "Schema" allows, not with a validator package,
   and speaks MCP with a JSON-RPC client of its own (`suite/mcp.ts`), not an MCP SDK.
-- `suite-admin/`: the admin suite, identity and the frame (vitest, TypeScript, nothing beyond vitest, Node and the
+- `suite-admin/`: the admin suite, identity, the frame and the lists (vitest, TypeScript, nothing beyond vitest, Node and the
   repository's jsdom): a browser of its own (`suite-admin/browser.ts`, plain HTTP with a cookie jar, redirects not
   followed), an SMTP mail sink of its own (`suite-admin/mail.ts`), pages parsed with jsdom and the served admin script
   mounted in it (`suite-admin/frame.ts`). No headless browser yet.
@@ -87,8 +90,9 @@ file that reads mail runs; the app is configured to send there (nothing listens 
 not mail on its own). The app's configured origin (`APP_URL`) must be the origin of `MAINSTAY_ADMIN_URL`, since mailed
 links are checked against it. The admin's stylesheet and script are fetched from the addresses its pages name, so they
 must be reachable from the suite. Files run one after another. The suite **signs in, changes passwords, names and
-emails and locks an
-account's sign-in and another's current-password check for a minute**, so reseed (and restart the app, which keeps its
+emails, locks an
+account's sign-in and another's current-password check for a minute, and moves entries of `story`, `person`, `dossier` and
+`tag` to the trash, restores them and deletes them for good**, so reseed (and restart the app, which keeps its
 sessions and throttles until then)
 before each run.
 

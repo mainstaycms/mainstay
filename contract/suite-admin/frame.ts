@@ -92,7 +92,7 @@ export interface Mounted {
 
 /*
  | The served script run against a page, as the browser runs it once the page has loaded. jsdom has no layout, so the
- | calls a browser answers from layout are stubbed; jsdom runs no module script itself, and the build is one file with no
+ | calls a browser answers from layout are stubbed, and so is a dialog's modal, which it lacks; jsdom runs no module script itself, and the build is one file with no
  | import or export, so it runs as the page's own code.
  */
 export const mount = (page: Page, address: string, script: string): Mounted => {
@@ -102,6 +102,13 @@ export const mount = (page: Page, address: string, script: string): Mounted => {
   console.on('error', (...parts: unknown[]) => errors.push(parts.map(String).join(' ')))
   const dom = new JSDOM(page.body, { url: address, runScripts: 'outside-only', virtualConsole: console, pretendToBeVisual: true })
   dom.window.Element.prototype.scrollIntoView = () => {}
+  /* jsdom has the element and not its modal: opening marks it open, as the browser's does. */
+  dom.window.HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
+    this.setAttribute('open', '')
+  }
+  dom.window.HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
+    this.removeAttribute('open')
+  }
   try {
     dom.window.eval(script)
   } catch (error) {

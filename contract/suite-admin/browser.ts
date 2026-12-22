@@ -86,6 +86,11 @@ export class Browser {
     return this.send('POST', path, new URLSearchParams(fields).toString(), { 'Content-Type': 'application/x-www-form-urlencoded', ...headers })
   }
 
+  /* A form whose fields may repeat a name (`rows[]`), in order. */
+  postEntries(path: string, fields: [string, string][], headers: Record<string, string> = {}): Promise<Page> {
+    return this.send('POST', path, new URLSearchParams(fields).toString(), { 'Content-Type': 'application/x-www-form-urlencoded', ...headers })
+  }
+
   /* Fetches the form's page and posts the form from it, with its token, as a person filling it in does. */
   async submit(formPath: string, action: string, fields: Record<string, string>, headers: Record<string, string> = {}): Promise<Page> {
     const form = await this.get(formPath, headers)

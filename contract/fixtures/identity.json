@@ -30,6 +30,14 @@
     {"id": 1024, "email": "changer@example.test", "name": "Cha Changer", "role": "editor", "password": "fake test password changer"},
     {"id": 1025, "email": "guessed@example.test", "name": "Gwen Guessed", "role": "editor", "password": "fake test password guessed"},
     {"id": 1026, "email": "neighbour@example.test", "name": "Nell Neighbour", "role": "editor", "password": "fake test password neighbour"},
-    {"id": 1027, "email": "cleared@example.test", "name": "Cleo Cleared", "role": "editor", "password": "fake test password cleared"}
+    {"id": 1027, "email": "cleared@example.test", "name": "Cleo Cleared", "role": "editor", "password": "fake test password cleared"},
+    {"id": 1028, "email": "lists-admin@example.test", "name": "Liv Lists", "role": "administrator", "password": "fake test password lists-admin"},
+    {"id": 1029, "email": "lists-article@example.test", "name": "Arlo Article", "role": "article_editor", "password": "fake test password lists-article"},
+    {"id": 1030, "email": "lists-viewer@example.test", "name": "Vera Viewer", "role": "viewer", "password": "fake test password lists-viewer"},
+    {"id": 1031, "email": "lists-trasher@example.test", "name": "Tom Trasher", "role": "viewer", "grants": ["edit_stories", "delete_stories", "delete_others_stories"], "password": "fake test password lists-trasher"},
+    {"id": 1032, "email": "lists-own@example.test", "name": "Owen Own", "role": "viewer", "grants": ["edit_stories", "delete_stories", "publish_stories"], "password": "fake test password lists-own"},
+    {"id": 1033, "email": "lists-denied@example.test", "name": "Dana Denied", "role": "administrator", "denials": ["publish_entries", "delete_others_people"], "password": "fake test password lists-denied"},
+    {"id": 1034, "email": "lists-terms@example.test", "name": "Tess Terms", "role": "viewer", "grants": ["manage_tags"], "password": "fake test password lists-terms"},
+    {"id": 1035, "email": "trash-editor@example.test", "name": "Toni Trash", "role": "editor", "password": "fake test password trash-editor"}
   ]
 }

@@ -92,7 +92,8 @@ Each account serves one part of the suite, so that one test's sessions, throttle
 ask for links, `manager` (administrator) and `limited` (`account_manager`, only `manage_users`) invite, `invitee`
 (editor) and `invited-admin` (administrator) have no password, `spaced`'s password begins and ends with spaces, and
 `long` chooses a password longer than 72 bytes. The `frame-*` accounts, `profile`, `mover`, `changer`, `guessed`,
-`neighbour` and `cleared` are the admin frame's (`admin-frame.md`, "The fixture navigation").
+`neighbour` and `cleared` are the admin frame's (`admin-frame.md`, "The fixture navigation"); the `lists-*` accounts and
+`trash-editor` are the lists' (`admin-lists.md`, "The fixture lists").
 
 ## Pages and forms
 
