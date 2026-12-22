@@ -56,8 +56,9 @@ class EntryList
 
         $pageCount = max(1, (int) ceil($total / $perPage));
 
+        /* Clamped while still a float: one past what an int holds has no int to become. */
         $wanted = (float) ($view['page'] ?? 1);
-        $page = min(max((is_finite($wanted) ? (int) floor($wanted) : 0) ?: 1, 1), $pageCount);
+        $page = is_finite($wanted) && $wanted >= 1 ? (int) min(floor($wanted), $pageCount) : 1;
         $start = ($page - 1) * $perPage;
 
         return [

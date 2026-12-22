@@ -349,9 +349,15 @@ class AdminTest extends DatabaseTestCase
             ->assertDontSee('href="/admin/flyer"', escape: false)
             ->assertDontSee('href="/admin/banner"', escape: false);
         $this->get(route('mainstay.admin'))->assertSee('"label":"Notes"', escape: false);
-        $this->get(route('mainstay.entries', 'flyer'))->assertForbidden();
-        $this->get(route('mainstay.entries.create', 'flyer'))->assertForbidden();
-        $this->get(route('mainstay.entries', 'banner'))->assertForbidden();
+        /* A type they may not open is the admin's not-found, alike to the byte with a path no screen has: nothing
+           tells a handle that is there from one that is not. */
+        $nothing = $this->get('/admin/nothing')->assertNotFound()->getContent();
+        foreach ([route('mainstay.entries', 'flyer'), route('mainstay.entries.create', 'flyer'), route('mainstay.entries.trash', 'flyer'), route('mainstay.entries', 'banner')] as $refused) {
+            $this->assertSame($nothing, $this->get($refused)->assertNotFound()->getContent(), $refused);
+        }
+        $this->assertSame($nothing, $this->post(route('mainstay.entries.trash-many', 'flyer'), ['rows' => [(string) $flyer]])->assertNotFound()->getContent());
+        $this->assertSame($nothing, $this->post(route('mainstay.entries.delete', ['flyer', $flyer]))->assertNotFound()->getContent());
+        $this->assertNull(DB::table('flyer')->where('id', $flyer)->value('deleted_at'));
 
         $note = $this->get(route('mainstay.entries.create', 'note'))->assertOk();
         $note->assertSee('Save draft')->assertDontSee('>Publish<', escape: false);
@@ -412,6 +418,69 @@ class AdminTest extends DatabaseTestCase
         }
 
         $this->post('/admin/post/1/nothing')->assertNotFound()->assertSee('There is nothing here');
+
+        /* Under a type's address too, the not-found is the same page: no item of the navigation is current. */
+        $nothing = $this->get('/admin/nothing')->getContent();
+        $this->assertStringNotContainsString('aria-current', $this->sidebarOf($nothing));
+        foreach (['/admin/post/1/nothing', '/admin/post/1/trash', '/admin/post/trash/1'] as $path) {
+            $this->assertSame($nothing, $this->get($path)->assertNotFound()->getContent(), $path);
+        }
+    }
+
+    /* The navigation of a page, where `aria-current` marks the screen's item. */
+    private function sidebarOf(string $html): string
+    {
+        preg_match('#<nav[^>]*aria-label="Sections".*?</nav>#s', $html, $sidebar);
+
+        return $sidebar[0] ?? $this->fail('The page has no navigation.');
+    }
+
+    #[Test]
+    public function a_row_action_refused_or_on_an_entry_not_there_comes_back_to_its_screen_saying_so(): void
+    {
+        $live = Mainstay::create(Post::class, $this->values(), locale: 'en', overrideAccess: true)->id;
+        $trashed = Mainstay::create(Post::class, $this->values(['slug' => 'gone']), locale: 'en', overrideAccess: true)->id;
+        Mainstay::delete(Post::class, $trashed, overrideAccess: true);
+        $state = fn () => DB::table('post')->orderBy('id')->pluck('deleted_at', 'id')->all();
+        $before = $state();
+
+        /* Not there in the state the action needs: an id no entry has, a trashed one trashed again, a live one
+           restored or deleted for good. Nothing changes, and the screen says why. */
+        $this->post(route('mainstay.entries.delete', ['post', 999]))->assertRedirect(route('mainstay.entries', 'post'))->assertSessionHasErrors();
+        $this->post(route('mainstay.entries.delete', ['post', $trashed]))->assertRedirect(route('mainstay.entries', 'post'))->assertSessionHasErrors();
+        $this->post(route('mainstay.entries.delete', ['post', 999, 'locale' => 'nl']))->assertRedirect(route('mainstay.entries', ['post', 'locale' => 'nl']));
+        foreach (['mainstay.entries.restore', 'mainstay.entries.destroy'] as $action) {
+            $this->post(route($action, ['post', $live]))->assertRedirect(route('mainstay.entries.trash', 'post'))->assertSessionHasErrors();
+            $this->post(route($action, ['post', 999]))->assertRedirect(route('mainstay.entries.trash', 'post'))->assertSessionHasErrors();
+        }
+        $this->assertSame($before, $state());
+
+        /* Refused: one who may open the list and not trash, restore or delete for good. */
+        $this->signIn($this->user(['edit_posts']));
+        $this->post(route('mainstay.entries.delete', ['post', $live]))->assertRedirect(route('mainstay.entries', 'post'))->assertSessionHasErrors();
+        $this->post(route('mainstay.entries.restore', ['post', $trashed]))->assertRedirect(route('mainstay.entries.trash', 'post'))->assertSessionHasErrors();
+        $this->post(route('mainstay.entries.destroy', ['post', $trashed]))->assertRedirect(route('mainstay.entries.trash', 'post'))->assertSessionHasErrors();
+        $this->assertSame($before, $state());
+
+        /* An id no row can have is no screen's: the not-found, never a 500. */
+        $nothing = $this->get('/admin/nothing')->getContent();
+        foreach (['delete', 'restore', 'destroy'] as $action) {
+            $this->assertSame($nothing, $this->post("/admin/post/99999999999999999999/{$action}")->assertNotFound()->getContent(), $action);
+        }
+    }
+
+    #[Test]
+    public function a_selection_moved_to_the_trash_keeps_going_past_a_row_not_there_and_reports_it(): void
+    {
+        $ids = array_map(fn (string $slug) => Mainstay::create(Post::class, $this->values(['slug' => $slug]), locale: 'en', overrideAccess: true)->id, ['a', 'b', 'c']);
+        Mainstay::delete(Post::class, $ids[1], overrideAccess: true);
+
+        $this->from(route('mainstay.entries', 'post'))
+            ->post(route('mainstay.entries.trash-many', 'post'), ['rows' => [(string) $ids[0], (string) $ids[1], '999', '99999999999999999999', (string) $ids[2]]])
+            ->assertRedirect(route('mainstay.entries', 'post'))
+            ->assertSessionHas('status', 'Moved 2 entries to the trash.')
+            ->assertSessionHasErrors();
+        $this->assertSame(3, DB::table('post')->whereIn('id', $ids)->whereNotNull('deleted_at')->count());
     }
 
     /* The admin's copy is English whatever the host's locale, and a screen

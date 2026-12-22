@@ -100,9 +100,10 @@ Route::middleware([Authenticate::class, AuthenticateSession::class])->group(func
 
     Route::get('{type}/{id}', [EntryController::class, 'edit'])->whereNumber('id')->name('mainstay.entries.edit');
     Route::post('{type}/{id}', [EntryController::class, 'update'])->whereNumber('id')->name('mainstay.entries.update');
-    Route::post('{type}/{id}/trash', [EntryController::class, 'trash'])->whereNumber('id')->name('mainstay.entries.delete');
-    Route::post('{type}/{id}/restore', [EntryController::class, 'restore'])->whereNumber('id')->name('mainstay.entries.restore');
-    Route::post('{type}/{id}/destroy', [EntryController::class, 'destroy'])->whereNumber('id')->name('mainstay.entries.destroy');
+    /* 18 digits at most, as an invitation's: a longer one is no id a row can have. */
+    Route::post('{type}/{id}/trash', [EntryController::class, 'trash'])->where('id', '[0-9]{1,18}')->name('mainstay.entries.delete');
+    Route::post('{type}/{id}/restore', [EntryController::class, 'restore'])->where('id', '[0-9]{1,18}')->name('mainstay.entries.restore');
+    Route::post('{type}/{id}/destroy', [EntryController::class, 'destroy'])->where('id', '[0-9]{1,18}')->name('mainstay.entries.destroy');
     Route::post('{type}/{id}/author', [EntryController::class, 'assign'])->whereNumber('id')->name('mainstay.entries.assign');
     Route::post('{type}/{id}/front', [EntryController::class, 'front'])->whereNumber('id')->name('mainstay.entries.front');
     Route::get('{type}/{id}/history', [EntryController::class, 'history'])->whereNumber('id')->name('mainstay.entries.history');

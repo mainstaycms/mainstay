@@ -179,6 +179,16 @@ class EntryListTest extends TestCase
         $this->assertSame([1, 0], [$broken['page'], $broken['start']]);
     }
 
+    /* A page past what an int holds, typed into the address bar, is past the end like any other. */
+    #[Test]
+    public function a_page_past_the_largest_int_is_the_last_one(): void
+    {
+        foreach ([PHP_INT_MAX, 1e30, '99999999999999999999999'] as $page) {
+            $huge = EntryList::shape(Entries::pages(), $this->view(['perPage' => 2, 'page' => $page]));
+            $this->assertSame([3, 4], [$huge['page'], $huge['start']], (string) $page);
+        }
+    }
+
     /* A decomposed title and a precomposed query are the same word. */
     #[Test]
     public function search_folds_unicode_to_one_form(): void

@@ -1,4 +1,4 @@
-@props(['title' => null, 'breadcrumb' => [], 'actions' => null, 'options' => null])
+@props(['title' => null, 'breadcrumb' => [], 'actions' => null, 'options' => null, 'showsCurrent' => true])
 
 @php
     $user = \Mainstay\Auth\Gate::user();
@@ -62,7 +62,7 @@
                  and carry the application's base path, so a `current` with it
                  stripped would match nothing on an app served from a
                  subdirectory. --}}
-            <x-mainstay::sidebar :sections="\Mainstay\Navigation::sections()" :current="request()->getRequestUri()" />
+            <x-mainstay::sidebar :sections="\Mainstay\Navigation::sections()" :current="$showsCurrent ? request()->getRequestUri() : null" />
         </x-slot:navigation>
 
         {{ $slot }}

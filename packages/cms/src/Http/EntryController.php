@@ -152,9 +152,15 @@ class EntryController
     public function trash(Request $request, string $type, int $id): RedirectResponse
     {
         $class = $this->type($type, entries: true);
-        $this->mainstay->delete($class, $id);
+        $list = redirect()->to($this->localized($request, route('mainstay.entries', $type)));
 
-        return redirect()->to($this->localized($request, route('mainstay.entries', $type)))->with('status', 'Moved to the trash.');
+        try {
+            $this->mainstay->delete($class, $id);
+        } catch (AuthorizationException|RecordNotFoundException $refused) {
+            return $list->withErrors(['entry' => $this->refusal($refused, 'That entry is not there, or is in the trash already.')]);
+        }
+
+        return $list->with('status', 'Moved to the trash.');
     }
 
     /* The list's selection, every row of it an entry -- a draft not published
@@ -170,8 +176,8 @@ class EntryController
             try {
                 $this->mainstay->delete($class, $id);
                 $moved++;
-            } catch (AuthorizationException|ValidationException $exception) {
-                $kept[] = $exception instanceof ValidationException ? collect($exception->errors())->flatten()->first() : $exception->getMessage();
+            } catch (AuthorizationException|RecordNotFoundException|ValidationException $exception) {
+                $kept[] = $exception instanceof ValidationException ? collect($exception->errors())->flatten()->first() : $this->refusal($exception, 'Some of those entries are not there, or are in the trash already.');
             }
         }
 
@@ -180,16 +186,42 @@ class EntryController
 
     public function restore(Request $request, string $type, int $id): RedirectResponse
     {
-        $paths = $this->mainstay->restore($this->type($type, entries: true), $id);
+        $class = $this->type($type, entries: true);
+
+        try {
+            $paths = $this->mainstay->restore($class, $id);
+        } catch (AuthorizationException|RecordNotFoundException $refused) {
+            return $this->backToTrash($request, $type, $refused);
+        }
 
         return back()->with('status', $paths === [] ? 'Restored.' : 'Restored at '.implode(', ', array_unique($paths)).'.');
     }
 
     public function destroy(Request $request, string $type, int $id): RedirectResponse
     {
-        $this->mainstay->destroy($this->type($type, entries: true), $id);
+        $class = $this->type($type, entries: true);
+
+        try {
+            $this->mainstay->destroy($class, $id);
+        } catch (AuthorizationException|RecordNotFoundException $refused) {
+            return $this->backToTrash($request, $type, $refused);
+        }
 
         return back()->with('status', 'Deleted for good.');
+    }
+
+    /* A restore or a delete for good that did nothing, back on the trash it was asked from. */
+    private function backToTrash(Request $request, string $type, AuthorizationException|RecordNotFoundException $refused): RedirectResponse
+    {
+        return redirect()->to($this->localized($request, route('mainstay.entries.trash', $type)))
+            ->withErrors(['entry' => $this->refusal($refused, 'That entry is not in the trash.')]);
+    }
+
+    /* What a person is told of a write the layer refused: its capability message, which names what is missing,
+       or, for an entry not there in the state the write needs, `$missing` -- the layer's own message names classes. */
+    private function refusal(AuthorizationException|RecordNotFoundException $refused, string $missing): string
+    {
+        return $refused instanceof AuthorizationException ? $refused->getMessage() : $missing;
     }
 
     /* Gives an entry, or one not published yet, to another account at once,
@@ -760,8 +792,9 @@ class EntryController
             throw $this->missing();
         }
 
+        /* The not-found, as a path no screen has: nothing tells a type that is there from one that is not. */
         if (! Navigation::writes($class)) {
-            throw new AuthorizationException('You may not change '.Navigation::label($class).'.');
+            throw $this->missing();
         }
 
         return $class;
