@@ -24,16 +24,16 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "prosemirror-commands": "^1.7.2",
-    "prosemirror-history": "^1.5.1",
+    "prosemirror-commands": "^1.7.3",
+    "prosemirror-history": "^1.5.3",
     "prosemirror-keymap": "^1.2.3",
-    "prosemirror-model": "^1.25.12",
-    "prosemirror-schema-list": "^1.5.1",
+    "prosemirror-model": "^1.26.0",
+    "prosemirror-schema-list": "^1.6.1",
     "prosemirror-state": "^1.4.4",
-    "prosemirror-view": "^1.42.8"
+    "prosemirror-view": "^1.45.0"
   },
   "devDependencies": {
-    "typescript": "^7.0.2",
-    "vite": "^8.3.5"
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5"
   }
 }
